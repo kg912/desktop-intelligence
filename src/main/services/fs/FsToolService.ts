@@ -22,7 +22,7 @@ import type { FsGrantStore } from './FsGrantStore'
 import type { FsReadLedger } from './FsReadLedger'
 import type { FsOpResult } from './fsOps'
 import { FS_TOOLS, FS_REQUEST_TOOL } from './fsToolSchemas'
-import type { LMStudioTool } from '../McpServerManager'
+import type { LMStudioTool, ToolApproval } from '../McpServerManager'
 
 export type FsOp = 'read' | 'list' | 'glob' | 'grep' | 'edit' | 'write'
 
@@ -67,8 +67,9 @@ export interface FsToolServiceOptions {
   timeouts?: { default: number; grep: number; ready: number }
   /** Test only: the worker skips its own check, so Seatbelt is the only layer left. */
   testDisableWorkerCheck?: boolean
-  /** Edit approval (McpServerManager.requestBuiltinPermission); throws McpDeniedError on denial. */
-  requestEditApproval?: (chatId: string, toolName: string, args: { path: string; summary: string; diff: string }) => Promise<void>
+  /** Edit approval (single chat: requestBuiltinPermission; a worker: requestFsEditPermission with its agent); throws
+   *  McpDeniedError on denial; may say how it was approved (multi-agent run timing). */
+  requestEditApproval?: (chatId: string, toolName: string, args: { path: string; summary: string; diff: string }, actor?: FsActor) => Promise<ToolApproval | void>
   /** fs_request_access handling (FsAccessBroker). */
   broker?: {
     request: (chatId: string, args: Record<string, unknown>, opts?: { agent?: FsAccessAgent; timeoutMs?: number }) => Promise<string>
@@ -217,6 +218,7 @@ export class FsToolService {
     const ac = new AbortController()
     this.active.set(ac, { chatId: opts.chatId, ...(opts.actor ? { runId: opts.actor.runId } : {}) })
     const run = { ...opts, signal: ac.signal, dryRun: false }
+    let approval: ToolApproval | void = undefined
     try {
       if ((op === 'edit' || op === 'write') && this.asksBeforeEdit(opts.chatId, args.path) && this.o.requestEditApproval) {
         const dry = await this.run(op, args, { ...run, dryRun: true })
@@ -226,9 +228,10 @@ export class FsToolService {
             ? [...lines.slice(0, APPROVAL_DIFF_LINES), `… ${lines.length - APPROVAL_DIFF_LINES} more lines`].join('\n')
             : (dry.diff ?? '')
         const real = resolveTarget(args.path as string, this.o.policyDeps)
-        await abortable(this.o.requestEditApproval(opts.chatId, toolName, { path: real.ok ? real.real : String(args.path), summary: dry.text, diff }), ac.signal)
+        approval = await abortable(this.o.requestEditApproval(opts.chatId, toolName, { path: real.ok ? real.real : String(args.path), summary: dry.text, diff }, opts.actor), ac.signal)
       }
-      return await this.run(op, args, run)
+      const result = await this.run(op, args, run)
+      return approval ? { ...result, approval } : result
     } finally {
       this.active.delete(ac)
     }
@@ -380,7 +383,11 @@ export class FsToolService {
   private async exec(op: FsOp, args: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<FsOpResult> {
     if (signal?.aborted) throw new FsToolError(CANCELLED)
     const w = await this.ensureWorker()
-    if (signal?.aborted) throw new FsToolError(CANCELLED)
+    if (signal?.aborted) {
+      // Cancelled while the worker started: end it too, so a cancel always leaves a fresh worker (no timing race).
+      this.kill(w)
+      throw new FsToolError(CANCELLED)
+    }
     return new Promise<FsOpResult>((resolvePromise, reject) => {
       const id = this.nextId++
       const finish = (fn: () => void): void => {

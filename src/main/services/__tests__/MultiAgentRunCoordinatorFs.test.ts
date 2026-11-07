@@ -9,7 +9,7 @@ import { MultiAgentRunCoordinator, type CoordinatorDeps } from '../MultiAgentRun
 import { McpDeniedError } from '../McpServerManager'
 import { DEFAULT_MULTI_AGENT_CONFIG } from '../../../shared/types'
 import type { AgentEvent, AgentStep, MultiAgentRunRecord } from '../../../shared/types'
-import { getWorkerFsToolSchemas } from '../fs/workerFsTools'
+import { getWorkerFsToolSchemas, type WorkerFsCallContext } from '../fs/workerFsTools'
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 const tool = (name: string) => ({ type: 'function' as const, function: { name, description: name, parameters: { type: 'object' as const, properties: {}, required: [] } } })
@@ -39,7 +39,7 @@ function setup(fsOn = true) {
     available: vi.fn(() => fsOn),
     context: vi.fn(() => ({ roots: [{ path: '/Users/you/p', access: 'write' as const }] })),
     schemas: vi.fn(() => getWorkerFsToolSchemas()),
-    call: vi.fn(async (): Promise<{ text: string; approval?: { mode: 'auto' | 'trusted' | 'asked'; waitMs: number }; toolError?: boolean }> => ({ text: 'File: /Users/you/p/a.md — lines 1–1 of 1.', approval: { mode: 'auto', waitMs: 0 } })),
+    call: vi.fn(async (_tool: string, _args: Record<string, unknown>, _ctx: WorkerFsCallContext): Promise<{ text: string; approval?: { mode: 'auto' | 'trusted' | 'asked'; waitMs: number }; toolError?: boolean }> => ({ text: 'File: /Users/you/p/a.md — lines 1–1 of 1.', approval: { mode: 'auto', waitMs: 0 } })),
     cancelRun: vi.fn(), forgetRun: vi.fn(), forgetAgent: vi.fn(),
   }
   const saved: { record: MultiAgentRunRecord | null } = { record: null }
@@ -151,5 +151,38 @@ describe('a run\'s file work ends with the run (spec 3.2, 3.3)', () => {
     await t.coordinator.resume('run-1', 'chat-1', DEFAULT_MULTI_AGENT_CONFIG)
     t.push({ type: 'run_resumed', seq: 3, finishedSteps: ['1.1'], wave: 1 })
     expect(t.fs.forgetAgent.mock.calls).toEqual([['chat-1', 'run-1', '1.2'], ['chat-1', 'run-1', '2.1']])
+  })
+})
+
+describe('declared write sets reach the file tools (spec 3.5)', () => {
+  const withWrites = (id: string, writes: string[], deps: string[] = []) => ({ ...step(id, deps), writes })
+
+  it('from the plan, the edited plan and follow-up waves, resolved through the bridge; each call carries its own step\'s set', async () => {
+    const t = setup()
+    const resolveWrites = vi.fn((entries: string[]) => entries.filter((e) => e.startsWith('/')).map((e) => e.replace('/link', '/real')))
+    Object.assign(t.fs, { resolveWrites })
+    await t.start()
+    t.push({ type: 'orchestrator_plan', seq: 2, steps: [withWrites('1.1', ['/Users/you/link/a.ts', 'rel']), withWrites('1.2', [])] })
+    t.push({ ...pause('fs_edit'), seq: 3 })
+    await tick(5)
+    expect(t.fs.call.mock.calls[0][2]).toMatchObject({ agentId: '1.1', writes: ['/Users/you/real/a.ts'] })
+    t.push({ type: 'orchestrator_plan', seq: 4, edited: true, steps: [withWrites('1.1', []), withWrites('1.2', ['/Users/you/p/b.ts'])] })
+    t.push({ ...pause('fs_edit'), seq: 5 })
+    t.push({ ...pause('fs_write'), seq: 6, agentId: '1.2' })
+    t.push({ type: 'wave_start', seq: 7, n: 2, steps: [withWrites('2.1', [])] })
+    t.push({ ...pause('fs_read'), seq: 8, agentId: '2.1' })
+    t.push({ ...pause('fs_read'), seq: 9, agentId: 'unknown' })
+    await tick(5)
+    expect(t.fs.call.mock.calls.slice(1).map((c) => [c[2].agentId, c[2].writes])).toEqual([['1.1', []], ['1.2', ['/Users/you/p/b.ts']], ['2.1', []], ['unknown', []]])
+  })
+
+  it('a resumed run takes the write sets from its saved plan', async () => {
+    const t = setup()
+    Object.assign(t.fs, { resolveWrites: (e: string[]) => e })
+    t.saved.record = { mode: 'multi-agent', runStatus: 'running', agentGraph: [withWrites('1.1', ['/Users/you/p/a.ts'])], executionTrace: [] }
+    await t.coordinator.resume('run-1', 'chat-1', DEFAULT_MULTI_AGENT_CONFIG)
+    t.push({ ...pause('fs_edit'), seq: 3 })
+    await tick(5)
+    expect(t.fs.call.mock.calls[0][2]).toMatchObject({ agentId: '1.1', writes: ['/Users/you/p/a.ts'] })
   })
 })

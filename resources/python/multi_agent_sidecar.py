@@ -13,6 +13,7 @@ import asyncio
 import hmac
 import html
 import json
+import posixpath
 import math
 import os
 import re
@@ -1023,6 +1024,7 @@ def parse_plan(text: str, config: Config) -> list[dict[str, Any]]:
             **({"covers": [str(c)[:20] for c in item["covers"] if isinstance(c, (str, int))][:CHECKLIST_MAX]} if isinstance(item.get("covers"), list) else {}),
             **({"task": str(item["task"]).strip()[:1_000]} if str(item.get("task") or "").strip() else {}),
             **({"evidence": "global"} if str(item.get("evidence") or "").strip().lower() == "global" else {}),
+            **({"writes": list(item["writes"])} if isinstance(item.get("writes"), list) else {}),  # validated by write_scope_problems
         })
     ids = {s["id"] for s in steps}
     if legacy:
@@ -1074,6 +1076,109 @@ def drop_final_merge(steps: list[dict[str, Any]]) -> tuple[list[dict[str, Any]],
 def is_pure_chain(steps: list[dict[str, Any]]) -> bool:
     """Two or more steps and no two of them can ever run at the same time."""
     return len(steps) >= 2 and len({s["phase"] for s in steps}) == len(steps)
+
+
+# ── Declared write sets (multi-agent file access spec 3.5) ───────────────────
+WRITES_MAX = 8
+WRITE_PATTERN_CHARS = set("*?[]{}")
+WRITES_CORRECTION = "Fix the steps' writes, then reply with ONLY the JSON object:"
+
+
+def write_entry_problem(entry: Any, write_roots: list[str]) -> str | None:
+    """Why one declared write entry cannot be used, or None. Structural checks only; Electron resolves the real path."""
+    shown = json.dumps(entry)
+    if not isinstance(entry, str) or not entry.startswith("/"):
+        return f"{shown} is not an absolute path."
+    if WRITE_PATTERN_CHARS & set(entry):
+        return f"{shown} is a pattern; name files or folders exactly."
+    if ".." in entry.split("/"):
+        return f'{shown} uses "..".'
+    norm = posixpath.normpath(entry)
+    if not any(norm == r or norm.startswith(r.rstrip("/") + "/") for r in write_roots):
+        return f"{shown} is not inside a folder granted read and write."
+    return None
+
+
+def write_roots_of(roots: list["FsRoot"]) -> list[str]:
+    return [posixpath.normpath(r.path) for r in roots if r.access == "write"]
+
+
+def write_scope_problems(steps: list[dict[str, Any]], roots: list["FsRoot"]) -> list[str]:
+    """Every unusable write entry, for the planner's one correction round."""
+    write_roots = write_roots_of(roots)
+    problems = []
+    for st in steps:
+        writes = st.get("writes") or []
+        problems += [f"Step {st['id']}: {why}" for why in (write_entry_problem(e, write_roots) for e in writes[:WRITES_MAX]) if why]
+        if len(writes) > WRITES_MAX:
+            problems.append(f"Step {st['id']} lists {len(writes)} writes; at most {WRITES_MAX}.")
+    return problems
+
+
+def demote_writes(steps: list[dict[str, Any]], roots: list["FsRoot"]) -> None:
+    """Fail closed: every step gets `writes` (normalised valid entries, possibly none); refused entries go in
+    `writesDropped`. A planner mistake makes a step less able to write, never more."""
+    write_roots = write_roots_of(roots)
+    for st in steps:
+        raw = st.get("writes") or []
+        kept = [posixpath.normpath(e) for e in raw[:WRITES_MAX] if write_entry_problem(e, write_roots) is None]
+        dropped = [e for e in raw[:WRITES_MAX] if write_entry_problem(e, write_roots) is not None] + list(raw[WRITES_MAX:])
+        st["writes"] = list(dict.fromkeys(kept))
+        if dropped:
+            st["writesDropped"] = dropped
+
+
+def recompute_phases(steps: list[dict[str, Any]]) -> None:
+    by_id = {st["id"]: st for st in steps}
+    depth: dict[str, int] = {}
+
+    def depth_of(step_id: str) -> int:
+        if step_id not in depth:
+            depth[step_id] = 1 + max((depth_of(d) for d in by_id[step_id]["dependsOn"] if d in by_id), default=0)
+        return depth[step_id]
+
+    for st in steps:
+        st["phase"] = depth_of(st["id"])
+
+
+def serialise_writers(steps: list[dict[str, Any]]) -> None:
+    """Steps whose write sets overlap (one path equals or contains the other) and that the plan does not already order
+    run one after the other: the later step (plan order) gains a dependency on the earlier one. Deterministic."""
+    def overlap(a: list[str], b: list[str]) -> bool:
+        return any(x == y or x.startswith(y + "/") or y.startswith(x + "/") for x in a for y in b)
+
+    by_id = {st["id"]: st for st in steps}
+
+    def ancestors(step_id: str) -> set[str]:
+        seen: set[str] = set()
+        todo = list(by_id[step_id]["dependsOn"])
+        while todo:
+            d = todo.pop()
+            if d not in seen and d in by_id:
+                seen.add(d)
+                todo += by_id[d]["dependsOn"]
+        return seen
+
+    for j, later in enumerate(steps):
+        added = []
+        for earlier in steps[:j]:
+            if (earlier.get("writes") and later.get("writes") and overlap(earlier["writes"], later["writes"])
+                    and earlier["id"] not in ancestors(later["id"]) and later["id"] not in ancestors(earlier["id"])):
+                later["dependsOn"].append(earlier["id"])
+                added.append(earlier["id"])
+        if added:
+            later["chainReason"] = f"edits files that {' and '.join(added)} also edit{'s' if len(added) == 1 else ''}"
+    recompute_phases(steps)
+
+
+def settle_writes(run: "Run", steps: list[dict[str, Any]]) -> None:
+    """After validation: demote, then serialise overlapping editors (spec 3.5). Without file tools writes mean nothing."""
+    if run.request.fs is None:
+        for st in steps:
+            st.pop("writes", None)
+        return
+    demote_writes(steps, run.request.fs.roots)
+    serialise_writers(steps)
 
 
 def partial_plan_steps(text: str) -> list[dict[str, Any]]:
@@ -1146,8 +1251,14 @@ def planner_file_access(run: Run) -> str:
         return ""
     if not fs.roots:
         return "\n\nFILE ACCESS\nNo folder is granted yet; workers can ask for one with builtin__fs_request_access."
+    writes = ("Each step has \"writes\": the absolute files or folders that step may modify, or [] for a read-only step. Use the narrowest "
+              "paths that cover the work, only inside folders granted read and write. Do not give two steps the same file; do not split one "
+              "file's edits across steps. Editing steps that touch the same files must depend on each other. Prefer one editing step per area "
+              "of the code, and sequential edits over parallel ones. Reading and analysis steps stay parallel."
+              if any(r.access == "write" for r in fs.roots)
+              else "No folder is granted read and write, so every step is read-only: give each step \"writes\": [].")
     return ("\n\nFILE ACCESS\nGranted folders: " + granted_folders(fs) + "\nWorkers can list, search and read files in these folders with "
-            "builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read.")
+            "builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read.\n" + writes)
 
 
 def worker_file_access(run: Run, step: dict[str, Any]) -> str:
@@ -1187,6 +1298,7 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
     steps: list[dict[str, Any]] | None = None
     chain_checked = False
     slicing_checked = False
+    writes_checked = run.request.fs is None
     served = ""
     fallback_reason = ""
     # The plan streams to the UI as it is written (UI Goal 5): stages, each complete subtask, any reasoning.
@@ -1254,6 +1366,11 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
             print(f"[plan] run {run.run_id}: slicing correction — {len(problems)} problem(s)", file=sys.stderr, flush=True)
             messages += [{"role": "assistant", "content": text}, {"role": "user", "content": SLICING_CORRECTION + "\n" + "\n".join(f"- {p}" for p in problems)}]
             continue
+        problems = [] if writes_checked else write_scope_problems(candidate, run.request.fs.roots)
+        if problems:  # one correction only (spec 3.5); afterwards bad entries are dropped
+            writes_checked = True
+            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": WRITES_CORRECTION + "\n" + "\n".join(f"- {p}" for p in problems)}]
+            continue
         if chain_checked:
             reason = next((s["chainReason"] for s in candidate if s.get("chainReason")), "")
             outcome = f"kept the chain ({reason or 'no reason given'})" if is_pure_chain(candidate) else "parallelised"
@@ -1274,6 +1391,7 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
     steps = steps or fallback_plan(config)
     for s in steps:
         s.pop("chainReason", None)
+    settle_writes(run, steps)
     if fallback:  # never silent: the reason reaches the plan approval screen and the run log
         print(f"[plan] run {run.run_id}: using the fallback plan — {fallback_reason}", file=sys.stderr, flush=True)
     if fallback:
@@ -1290,7 +1408,7 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
     return {**state, "steps": steps}
 
 
-def edited_plan(run: Run, text: str) -> list[dict[str, Any]] | None:
+def edited_plan(run: Run, text: str, original: list[dict[str, Any]] | None = None) -> list[dict[str, Any]] | None:
     """Spec B 7d: the plan the user edited in pre-flight ({"steps": [...]}), checked like the planner's output (known
     dependencies, no cycle, at most maxAgents) plus each step's model, budget, task, condition and covers. None when the
     approval carries no plan; ValueError when it is not valid."""
@@ -1301,6 +1419,9 @@ def edited_plan(run: Run, text: str) -> list[dict[str, Any]] | None:
     if not isinstance(doc, dict) or not isinstance(doc.get("steps"), list):
         return None
     raw = [st for st in doc["steps"] if isinstance(st, dict)]
+    approved = {st["id"]: st for st in original or []}
+    # A step edited without a "writes" key keeps the approved one; a present key (even []) is honoured (spec 3.5).
+    raw = [{**item, "writes": approved[item.get("id")].get("writes", [])} if "writes" not in item and item.get("id") in approved else item for item in raw]
     steps = parse_plan(json.dumps(raw), run.config)
     if len(steps) > run.config.maxAgents:
         raise ValueError(f"{len(steps)} steps, the maximum is {run.config.maxAgents}")
@@ -1314,6 +1435,7 @@ def edited_plan(run: Run, text: str) -> list[dict[str, Any]] | None:
         st["covers"] = [c for c in st.get("covers", []) if c in known]
         if not st["covers"]:
             st.pop("covers")
+    settle_writes(run, steps)
     return steps
 
 
@@ -1328,7 +1450,7 @@ async def approve_node(state: dict[str, Any]) -> dict[str, Any]:
         approved, reason = False, "approval timed out"
     if approved:
         try:
-            edited = edited_plan(run, reason)
+            edited = edited_plan(run, reason, state["steps"])
         except ValueError as exc:
             await run.emit("task_failed", reason=f"The edited plan is not valid: {exc}", partialOutputs={})
             return {**state, "approved": False}
@@ -2593,6 +2715,14 @@ def remaining_budget(run: Run) -> float:
     return run.config.budgetCapUsd - run.total_cost - run.synthesis_reserve()
 
 
+FS_WRITE_TOOLS = {"builtin__fs_edit", "builtin__fs_write"}
+
+
+def follow_up_tools(run: Run) -> list[dict[str, Any]]:
+    """The run's tools minus the file write tools: follow-ups are planned after approval, so they never edit (D9)."""
+    return [t for t in run.request.tools if str(t.get("name")) not in FS_WRITE_TOOLS]
+
+
 def assess_messages(run: Run) -> list[dict[str, Any]]:
     """The assess call's input: checklist with statuses, open requirements with their claims, tools, budget and waves."""
     config = run.config
@@ -2603,7 +2733,7 @@ def assess_messages(run: Run) -> list[dict[str, Any]]:
         entry = run.ledger.get(req, {"status": "pending", "claimIds": []})
         lines.append(f"- {req} ({ledger_label(entry)}):")
         lines += [f"    {ref}: {claim_text(run, ref)}" for ref in entry["claimIds"][:ASSESS_CLAIMS_PER_REQ]] or ["    no claims"]
-    tools = [f"{t.get('name')}" + (f": {preview(str(t.get('description')), 100)}" if t.get("description") else "") for t in run.request.tools]
+    tools = [f"{t.get('name')}" + (f": {preview(str(t.get('description')), 100)}" if t.get("description") else "") for t in follow_up_tools(run)]
     lines += ["", "Tools the agents have: " + ("; ".join(tools) if tools else "none"),
               f"Budget: {run.total_cost:.2f} of {config.budgetCapUsd:.2f} USD spent",
               f"Waves: {run.wave} of {config.maxWaves} used" + (f"; open requirements after the previous wave: {run.prev_open}" if run.prev_open is not None and run.wave > 1 else "")]
@@ -2623,7 +2753,7 @@ def plan_follow_up(run: Run, reply: dict[str, Any], steps: list[dict[str, Any]])
     """(follow-up steps validated like the planner's, unclosable gaps, tool coverage all|partly|none|n/a). A step that
     needs a tool the run does not have is not run: its requirements become unclosable (no spend on them)."""
     known = {item["id"] for item in run.checklist}
-    available = {str(t.get("name")) for t in run.request.tools}
+    available = {str(t.get("name")) for t in follow_up_tools(run)}
     unclosable = [{"checklistId": str(u.get("checklistId")), "reason": str(u.get("reason") or "")[:300]}
                   for u in (reply.get("unclosable") or []) if isinstance(u, dict) and str(u.get("checklistId")) in known]
     proposed = [st for st in (reply.get("steps") or []) if isinstance(st, dict) and str(st.get("title") or "").strip()]
@@ -2647,7 +2777,8 @@ def plan_follow_up(run: Run, reply: dict[str, Any], steps: list[dict[str, Any]])
         # A follow-up depends on the steps whose claims it re-checks, so it starts from their outputs.
         deps = list(dict.fromkeys(d for req in st["covers"] for d in producers.get(req, [])))
         raw.append({"id": f"{depth}.{n}", "label": str(st["title"]).strip(), "role": "Follow-up", "dependsOn": deps,
-                    "covers": st["covers"], "task": str(st.get("task") or ""), **({"condition": st["condition"]} if st.get("condition") else {})})
+                    "covers": st["covers"], "task": str(st.get("task") or ""), **({"condition": st["condition"]} if st.get("condition") else {}),
+                    **({"writes": []} if run.request.fs is not None else {})})  # follow-ups are read-only (D9)
     parsed = parse_plan(json.dumps(raw), run.config)  # the planner's checks: known ids, no cycles, depth
     new_ids = {r["id"] for r in raw[len(steps):]}
     return [dict(st, wave=run.wave + 1) for st in parsed if st["id"] in new_ids], unclosable, coverage

@@ -558,6 +558,12 @@ export interface AgentStep {
   evidence?: 'global'
   /** Spec B 7d: the step's own spend limit, set in pre-flight; once spent, its next round is the wrap-up. */
   budgetUsd?: number
+  /** Multi-agent file access (spec 3.5): absolute files or folders this step may modify ([] / absent: read-only). */
+  writes?: string[]
+  /** Declared entries the sidecar refused (not absolute, a pattern, "..", outside every write grant, past 8). */
+  writesDropped?: string[]
+  /** Why a dependency was added after planning, e.g. "edits files that 1.1 also edits". */
+  chainReason?: string
 }
 
 /** One requirement of the planner's acceptance checklist (spec B Phase 1). scope: the step it belongs to, or "global". */

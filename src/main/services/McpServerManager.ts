@@ -495,6 +495,25 @@ export class McpServerManager extends EventEmitter {
     return { mode: trust === 'trust' ? 'trusted' : 'auto', waitMs: 0 }
   }
 
+  /**
+   * A worker's fs_edit / fs_write under a folder that asks before edits (multi-agent file access spec 3.4, 3.6):
+   * bypass-all → agent trust → this chat's session allow for that tool → the edit dialog with the diff, the agent and the
+   * run's timeout. (The agent block is checked first, in authorizeWorkerFs.) Throws McpDeniedError on denial or timeout.
+   */
+  async requestFsEditPermission(toolName: string, args: Record<string, unknown>, ctx: MultiAgentToolContext): Promise<ToolApproval> {
+    if (this.bypassAllPermissions) return { mode: 'auto', waitMs: 0 }
+    if (this.agentTrust.get(agentKey(ctx.runId, ctx.agentId)) === 'trust') return { mode: 'trusted', waitMs: 0 }
+    if (this.sessionAllowList.has(`${ctx.chatId}__fs__${toolName}`)) return { mode: 'trusted', waitMs: 0 }
+    const asked = Date.now()
+    const perm = await this._awaitPermissionDialog('fs', toolName, args, ctx.chatId, {
+      agent: { runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model },
+      timeoutMs: ctx.hitlTimeoutMs,
+    })
+    const approval: ToolApproval = { mode: 'asked', waitMs: Date.now() - asked }
+    if (!perm.approved) throw new McpDeniedError(perm.userNote, approval)
+    return approval
+  }
+
   /** Drop a finished run's agent trust decisions (they are run-scoped). */
   clearRunTrust(runId: string): void {
     for (const key of this.agentTrust.keys()) {

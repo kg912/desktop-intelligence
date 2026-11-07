@@ -42,7 +42,7 @@ export function createWorkerFsBridge(d: {
       const actor = { runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs }
       try {
         const r = await d.service.call(toolName, args, { chatId: ctx.chatId, maxChars: WORKER_FS_MAX_CHARS, actor })
-        return { text: r.text, approval }
+        return { text: r.text, approval: r.approval ?? approval }
       } catch (err) {
         if (err instanceof FsToolError) return { text: err.message, toolError: true, approval }
         throw err

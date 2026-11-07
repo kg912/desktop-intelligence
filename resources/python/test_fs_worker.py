@@ -29,7 +29,11 @@ WORKER_FILE_ACCESS = (
 PLANNER_FILE_ACCESS = (
     "FILE ACCESS\n"
     "Granted folders: /Users/you/projects/foo (read and write), /Users/you/notes (read-only)\n"
-    "Workers can list, search and read files in these folders with builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read."
+    "Workers can list, search and read files in these folders with builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read.\n"
+    "Each step has \"writes\": the absolute files or folders that step may modify, or [] for a read-only step. Use the narrowest paths that "
+    "cover the work, only inside folders granted read and write. Do not give two steps the same file; do not split one file's edits across steps. "
+    "Editing steps that touch the same files must depend on each other. Prefer one editing step per area of the code, and sequential edits over "
+    "parallel ones. Reading and analysis steps stay parallel."
 )
 
 

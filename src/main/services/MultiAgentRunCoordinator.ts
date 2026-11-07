@@ -136,6 +136,8 @@ export interface CoordinatorDeps {
     cancelRun(runId: string): void
     forgetRun(chatId: string, runId: string): void
     forgetAgent(chatId: string, runId: string, agentId: string): void
+    /** A step's declared write set as real paths; unresolvable entries dropped (pathPolicy.resolveWriteSet). */
+    resolveWrites?(entries: string[]): string[]
   }
   /** Push to the renderer (MULTI_AGENT_EVENT). */
   sendEvent(event: AgentEvent): void
@@ -173,6 +175,8 @@ interface RunContext {
   search?: RunSearch
   /** callId → its search_call record summarised, until the sidecar's tool_done for it arrives. */
   searches: Map<string, WorkerSearchInfo>
+  /** stepId → its declared write set, resolved (multi-agent file access spec 3.5). No entry: read-only. */
+  writes: Map<string, string[]>
 }
 
 interface RunSearch { pin: SearchPin; snapshot: RunWebSearch | null }
@@ -195,7 +199,7 @@ export class MultiAgentRunCoordinator {
       const { config, task, observe, search } = pending
       this.starting.delete(chatId)
       this.runs.set(runId, {
-        runId, chatId, config, trace: [], pendingTokens: new Map(), openPauses: 0, flushTimer: null, search, searches: new Map(),
+        runId, chatId, config, trace: [], pendingTokens: new Map(), openPauses: 0, flushTimer: null, search, searches: new Map(), writes: new Map(),
       })
       deps.db.begin(chatId, { runId, task, config })
       if (observe) this.guard(() => deps.runLog?.begin({ runId, chatId, task, config }))
@@ -205,7 +209,9 @@ export class MultiAgentRunCoordinator {
       if (!saved) return
       this.continuing.delete(runId)
       // The same run row: its trace grows from where it stopped; no new history entry.
-      this.runs.set(runId, { runId, chatId, config: saved.config, trace: saved.trace, steps: saved.steps, pendingTokens: new Map(), openPauses: 0, flushTimer: null, search: saved.search, searches: new Map() })
+      const run: RunContext = { runId, chatId, config: saved.config, trace: saved.trace, steps: saved.steps, pendingTokens: new Map(), openPauses: 0, flushTimer: null, search: saved.search, searches: new Map(), writes: new Map() }
+      this.noteWrites(run, saved.steps) // a resumed or re-run run edits only what its approved plan declared
+      this.runs.set(runId, run)
     })
     deps.sidecar.on('event', (event) => this.onEvent(event))
     deps.sidecar.on('obsRecord', ({ runId, record }) => this.guard(() => deps.runLog?.record(runId, record)))
@@ -436,6 +442,7 @@ export class MultiAgentRunCoordinator {
     this.record(run, event)
     if (event.type === 'orchestrator_plan') run.steps = event.steps
     if (event.type === 'wave_start') run.steps = [...(run.steps ?? []), ...event.steps]
+    if (event.type === 'orchestrator_plan' || event.type === 'wave_start') this.noteWrites(run, event.steps)
     // A step that runs again starts with an empty read ledger: its earlier reads may be stale (spec 3.2).
     if (event.type === 'rerun_start') for (const id of event.steps) this.deps.fs?.forgetAgent(run.chatId, run.runId, id)
     if (event.type === 'run_resumed') {
@@ -474,6 +481,15 @@ export class MultiAgentRunCoordinator {
     const s = this.guard(() => this.deps.webSearchSettings?.())
     if (!s) return undefined
     return { pin: { webSearchProvider: s.webSearchProvider, exaSearchType: s.exaSearchType }, snapshot: runWebSearchSnapshot(s) }
+  }
+
+  /** The steps' declared write sets, resolved to real paths; a step without one is read-only (spec 3.5). */
+  private noteWrites(run: RunContext, steps: AgentStep[]): void {
+    for (const s of steps) {
+      const writes = s.writes?.length && this.deps.fs?.resolveWrites ? this.deps.fs.resolveWrites(s.writes) : []
+      if (writes.length) run.writes.set(s.id, writes)
+      else run.writes.delete(s.id)
+    }
   }
 
   private record(run: RunContext, event: AgentEvent): void {
@@ -546,7 +562,7 @@ export class MultiAgentRunCoordinator {
     }
     try {
       if (this.deps.fs && isWorkerFsTool(pause.serverName, pause.toolName)) {
-        const r = await this.deps.fs.call(pause.toolName, pause.args, { ...ctx, writes: [] })
+        const r = await this.deps.fs.call(pause.toolName, pause.args, { ...ctx, writes: run.writes.get(pause.agentId) ?? [] })
         await reply(true, sanitizeToolResult(r.text), r.approval, r.toolError)
         return
       }

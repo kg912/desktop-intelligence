@@ -25,6 +25,8 @@ export interface FsOpResult {
   removed?: number
   /** Set by FsToolService: time from enqueue to start (spec 3.10); never by the worker. */
   queueWaitMs?: number
+  /** Set by FsToolService when an edit dialog decided the call (multi-agent run timing). */
+  approval?: { mode: 'trusted' | 'asked' | 'auto'; waitMs: number }
 }
 
 /** An expected, user-facing failure: its message goes to the model as is. */

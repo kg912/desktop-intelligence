@@ -109,6 +109,21 @@ export function resolveTarget(input: string, deps: FsPolicyDeps): Resolved {
   }
 }
 
+/**
+ * A step's declared write set as real paths (multi-agent file access spec 3.5): each entry resolved like any target
+ * (symlinks followed; a file that does not exist yet keeps its deepest existing ancestor's real path). Entries that do
+ * not resolve are dropped: a declaration can only narrow.
+ */
+export function resolveWriteSet(entries: unknown[], deps: FsPolicyDeps): string[] {
+  const out: string[] = []
+  for (const e of entries) {
+    if (typeof e !== 'string') continue
+    const r = resolveTarget(e, deps)
+    if (r.ok && !out.includes(r.real)) out.push(r.real)
+  }
+  return out
+}
+
 export function describeGrants(grants: FsGrant[]): string {
   return grants.length === 0 ? 'none yet' : grants.map((g) => `${g.path} (${describeAccess(g.access)})`).join(', ')
 }

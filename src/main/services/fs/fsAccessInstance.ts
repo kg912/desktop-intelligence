@@ -11,7 +11,7 @@ import { getSandboxStatus } from '../sandbox/sandboxStatus'
 import { mcpServerManager } from '../McpServerManager'
 import { observabilityService } from '../ObservabilityService'
 import { sanitizeFsAccessSettings, type FsAccessLevel, type FsAccessSettings } from '../../../shared/fsAccess'
-import { realFsDeps } from './pathPolicy'
+import { realFsDeps, resolveWriteSet } from './pathPolicy'
 import { FsGrantStore } from './FsGrantStore'
 import { FsReadLedger } from './FsReadLedger'
 import { FsAccessBroker } from './FsAccessBroker'
@@ -52,7 +52,10 @@ export const fsToolService = new FsToolService({
   ledger: fsReadLedger,
   policyDeps: fsPolicyDeps,
   userDataDir: app.getPath('userData'),
-  requestEditApproval: (chatId, toolName, args) => mcpServerManager.requestBuiltinPermission('fs', toolName, args, chatId),
+  requestEditApproval: (chatId, toolName, args, actor) =>
+    actor
+      ? mcpServerManager.requestFsEditPermission(toolName, args, { chatId, runId: actor.runId, agentId: actor.agentId, role: actor.role, model: actor.model, requirePermissions: true, hitlTimeoutMs: actor.hitlTimeoutMs })
+      : mcpServerManager.requestBuiltinPermission('fs', toolName, args, chatId),
   broker: fsAccessBroker,
 })
 fsToolServiceRef = fsToolService
@@ -68,6 +71,7 @@ export const multiAgentFs = {
   cancelRun: (runId: string) => fsToolService.cancelRun(runId),
   forgetRun: (chatId: string, runId: string) => fsToolService.forgetRun(chatId, runId),
   forgetAgent: (chatId: string, runId: string, agentId: string) => fsToolService.forgetAgent(chatId, runId, agentId),
+  resolveWrites: (entries: string[]) => resolveWriteSet(entries, fsPolicyDeps),
 }
 
 /** A deleted chat loses its grants, denials, ledger and pending requests. */
