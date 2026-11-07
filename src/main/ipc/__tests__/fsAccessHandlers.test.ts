@@ -68,6 +68,8 @@ describe('FS_SAVE_SETTINGS', () => {
       enabled: true,
       blockedNames: ['.env'],
       roots: [{ path: join(home, 'projects/foo'), access: 'write', askBeforeEdit: false, addedAt: 2 }],
+      exfiltrationGuard: 'ask',
+      localOnlyTools: [],
     })
     expect(saved).toEqual(r.settings)
   })

@@ -10,6 +10,7 @@ import { ipcMain, dialog, BrowserWindow } from 'electron'
 import { IPC_CHANNELS } from '../../shared/types'
 import {
   sanitizeFsAccessSettings,
+  validateLocalOnlyTool,
   type FsAccessResponse,
   type FsAccessSettings,
   type FsChatGrantView,
@@ -31,6 +32,8 @@ export interface FsHandlerDeps {
   pickFolder: () => Promise<string | null>
   chatTitle: (chatId: string) => string | null
   now?: () => number
+  /** Remote (HTTP) MCP server names: their tools can never be declared local. */
+  remoteMcpServers?: () => string[]
 }
 
 function checkRoot(path: string, deps: FsPolicyDeps): { ok: true; real: string } | { ok: false; reason: string } {
@@ -42,7 +45,10 @@ function checkRoot(path: string, deps: FsPolicyDeps): { ok: true; real: string }
 
 export function createFsAccessHandlers(d: FsHandlerDeps) {
   return {
-    getSettings: (): FsSettingsView => ({ settings: d.getSettings(), dataFolder: d.policyDeps.userDataDir, home: d.policyDeps.homedir }),
+    getSettings: (): FsSettingsView => ({
+      settings: d.getSettings(), dataFolder: d.policyDeps.userDataDir, home: d.policyDeps.homedir,
+      ...(d.remoteMcpServers ? { remoteServers: d.remoteMcpServers() } : {}),
+    }),
 
     saveSettings(raw: unknown): FsSaveResult {
       const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
@@ -54,9 +60,17 @@ export function createFsAccessHandlers(d: FsHandlerDeps) {
         if (c.ok) kept.push({ ...(e as FsRoot), path: c.real })
         else rejected.push({ path: (e as FsRoot).path, reason: c.reason })
       }
-      const settings = sanitizeFsAccessSettings({ ...obj, roots: kept })
+      const remote = d.remoteMcpServers?.() ?? []
+      const tools: string[] = []
+      const rejectedTools: NonNullable<FsSaveResult['rejectedTools']> = []
+      for (const name of Array.isArray(obj.localOnlyTools) ? obj.localOnlyTools : []) {
+        const reason = validateLocalOnlyTool(name, remote)
+        if (reason === null) tools.push(name as string)
+        else if (typeof name === 'string' && name.trim()) rejectedTools.push({ name, reason })
+      }
+      const settings = sanitizeFsAccessSettings({ ...obj, roots: kept, localOnlyTools: tools })
       d.saveSettings(settings)
-      return { settings, rejected }
+      return { settings, rejected, rejectedTools }
     },
 
     async pickFolder(purpose: 'settings' | 'request'): Promise<FsPickResult> {
@@ -80,6 +94,7 @@ export function createFsAccessHandlers(d: FsHandlerDeps) {
 export async function registerFsAccessHandlers(): Promise<void> {
   const fs = await import('../services/fs/fsAccessInstance')
   const { getAllChats } = await import('../services/DatabaseService')
+  const { mcpServerManager } = await import('../services/McpServerManager')
   const h = createFsAccessHandlers({
     getSettings: fs.getFsAccessSettings,
     saveSettings: fs.saveFsAccessSettings,
@@ -93,6 +108,7 @@ export async function registerFsAccessHandlers(): Promise<void> {
       return res.canceled ? null : (res.filePaths[0] ?? null)
     },
     chatTitle: (chatId) => getAllChats().find((c) => c.id === chatId)?.title ?? null,
+    remoteMcpServers: () => mcpServerManager.remoteServerNames(),
   })
   ipcMain.handle(IPC_CHANNELS.FS_GET_SETTINGS, () => h.getSettings())
   ipcMain.handle(IPC_CHANNELS.FS_SAVE_SETTINGS, (_e, raw: unknown) => h.saveSettings(raw))

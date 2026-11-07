@@ -479,6 +479,11 @@ export class McpServerManager extends EventEmitter {
     return { ...perm, approval }
   }
 
+  /** Configured remote (HTTP) servers: their tools always send data off the computer (exfiltration guard). */
+  remoteServerNames(): string[] {
+    return [...this.servers.values()].filter((e) => isHttpMcpConfig(e.config)).map((e) => e.name)
+  }
+
   /** Drop a finished run's agent trust decisions (they are run-scoped). */
   clearRunTrust(runId: string): void {
     for (const key of this.agentTrust.keys()) {

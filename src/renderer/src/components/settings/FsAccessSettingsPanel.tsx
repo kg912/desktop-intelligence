@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Plus, ShieldAlert, X } from 'lucide-react'
 import {
   displayPath,
   validateBlockedName,
+  validateLocalOnlyTool,
   type FsAccessSettings,
   type FsChatGrantView,
   type FsRoot,
@@ -54,12 +55,17 @@ export function FsAccessSettingsPanel() {
   const [showBlocked, setShowBlocked] = useState(false)
   const [pattern, setPattern] = useState('')
   const [patternError, setPatternError] = useState<string | null>(null)
+  const [remoteServers, setRemoteServers] = useState<string[]>([])
+  const [tool, setTool] = useState('')
+  const [toolError, setToolError] = useState<string | null>(null)
+  const [rejectedTools, setRejectedTools] = useState<Array<{ name: string; reason: string }>>([])
 
   useEffect(() => {
     window.api.fsGetSettings().then((v) => {
       setSettings(v.settings)
       setHome(v.home)
       setDataFolder(v.dataFolder)
+      setRemoteServers(v.remoteServers ?? [])
     })
     window.api.getSandboxStatus().then(setSandbox).catch(() => setSandbox(null))
     window.api.fsListChatGrants().then(setGrants)
@@ -71,6 +77,7 @@ export function FsAccessSettingsPanel() {
       const r = await window.api.fsSaveSettings(next)
       setSettings(r.settings)
       setRejected(r.rejected)
+      setRejectedTools(r.rejectedTools ?? [])
     } catch (err) {
       setPickError(describeActionError(err))
     }
@@ -100,6 +107,15 @@ export function FsAccessSettingsPanel() {
     if (reason) return
     setPattern('')
     void save({ ...settings, blockedNames: [...settings.blockedNames, p] })
+  }
+
+  const addTool = (): void => {
+    const t = tool.trim()
+    const reason = validateLocalOnlyTool(t, remoteServers) ?? (settings.localOnlyTools.includes(t) ? 'Already listed.' : null)
+    setToolError(reason)
+    if (reason) return
+    setTool('')
+    void save({ ...settings, localOnlyTools: [...settings.localOnlyTools, t] })
   }
 
   const revoke = async (g: FsChatGrantView): Promise<void> => {
@@ -267,6 +283,64 @@ export function FsAccessSettingsPanel() {
         style={{ border: HAIR2 }}
       />
       {patternError && <p className="text-[11.5px] text-red-400 mt-1">{patternError}</p>}
+
+      <Section title="Multi-agent runs and the exfiltration guard" />
+      <p className="text-xs text-content-muted mb-1">
+        Multi-agent runs send file contents to the OpenRouter models they use, and to their providers (subject to the data-collection setting).
+      </p>
+      <div className="flex items-center gap-3 py-3" style={{ borderBottom: HAIR }}>
+        <Switch
+          label="Ask before a chat or agent that has read your files uses web search or other tools"
+          checked={settings.exfiltrationGuard === 'ask'}
+          disabled={off}
+          onChange={(v) => void save({ ...settings, exfiltrationGuard: v ? 'ask' : 'off' })}
+        />
+        <span className="text-[13px] text-content-primary">Ask before a chat or agent that has read your files uses web search or other tools</span>
+      </div>
+      <p className="text-xs text-content-muted mt-2">
+        {settings.exfiltrationGuard === 'ask'
+          ? 'Each such call waits for you and shows exactly what it would send. Allow it once or deny it. Bypass all permissions turns this off.'
+          : 'Off: after reading your files, a chat or agent can use web search and other tools without asking.'}
+      </p>
+
+      <p className="text-xs text-content-muted mt-3 mb-1.5">Tools that never send data off this computer</p>
+      {settings.localOnlyTools.length === 0 && <p className="text-xs text-content-muted mb-1.5">None listed.</p>}
+      <div className="flex flex-wrap">
+        {settings.localOnlyTools.map((n) => (
+          <span key={n} className="mr-1.5 mb-1.5 inline-flex items-center gap-1.5 rounded px-[7px] py-0.5 font-mono text-[11.5px] text-content-secondary" style={{ border: HAIR2 }}>
+            {n}
+            <button
+              aria-label={`Remove tool ${n}`}
+              disabled={off}
+              onClick={() => void save({ ...settings, localOnlyTools: settings.localOnlyTools.filter((x) => x !== n) })}
+              className="text-content-muted hover:text-red-400 disabled:opacity-40"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+      <input
+        value={tool}
+        disabled={off}
+        onChange={(e) => {
+          setTool(e.target.value)
+          setToolError(null)
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && addTool()}
+        placeholder="Add a tool (server__tool or server)"
+        className="mt-1.5 w-[260px] rounded-md bg-black/30 px-2.5 py-1.5 font-mono text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-red-800 disabled:opacity-40"
+        style={{ border: HAIR2 }}
+      />
+      {toolError && <p className="text-[11.5px] text-red-400 mt-1">{toolError}</p>}
+      {rejectedTools.map((x) => (
+        <p key={x.name} className="text-[11.5px] text-red-400 mt-1">
+          Not saved: {x.reason}
+        </p>
+      ))}
+      <p className="text-xs text-content-muted mt-2">
+        Calls to a listed tool skip the guard. List only a tool you trust to send nothing anywhere, such as a local calculator server. Web search and remote (HTTP) MCP servers cannot be listed.
+      </p>
     </div>
   )
 }
