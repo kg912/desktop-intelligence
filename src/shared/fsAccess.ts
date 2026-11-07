@@ -138,6 +138,19 @@ export function sanitizeFsAccessSettings(raw: unknown): FsAccessSettings {
 
 // ── IPC shapes (main ↔ renderer) ─────────────────────────────────────────────
 
+/** The multi-agent worker behind a request (multi-agent file access spec 3.11 item 3). */
+export interface FsAccessAgent {
+  runId: string
+  agentId: string
+  role: string
+  model: string
+}
+
+/** What a multi-agent run is told about file access at start (spec 3.1): the chat's granted folders. */
+export interface FsRunContext {
+  roots: Array<{ path: string; access: FsAccessLevel }>
+}
+
 /** FS_ACCESS_REQUEST (main → renderer): one fs_request_access dialog. */
 export interface FsAccessRequestEvent {
   requestId: string
@@ -148,6 +161,8 @@ export interface FsAccessRequestEvent {
   /** The model's reason, cut to 300 characters. */
   reason: string
   timeoutMs: number
+  /** Set when a multi-agent worker asks. */
+  agent?: FsAccessAgent
 }
 
 /** FS_ACCESS_RESPONSE (renderer → main). `path` differs when the person picked another folder. */

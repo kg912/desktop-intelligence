@@ -484,6 +484,17 @@ export class McpServerManager extends EventEmitter {
     return [...this.servers.values()].filter((e) => isHttpMcpConfig(e.config)).map((e) => e.name)
   }
 
+  /**
+   * Worker file tools (multi-agent file access spec 3.4): no generic prompt — the folder grant authorises reads, the
+   * access dialog is the consent for fs_request_access, and edits get their own dialog. A blocked agent is denied every
+   * file call, reads included, whatever bypass-all says (SA13). Throws McpDeniedError.
+   */
+  authorizeWorkerFs(ctx: MultiAgentToolContext): ToolApproval {
+    const trust = this.agentTrust.get(agentKey(ctx.runId, ctx.agentId))
+    if (trust === 'block') throw new McpDeniedError(`${ctx.role} is blocked for this run`, { mode: 'trusted', waitMs: 0 })
+    return { mode: trust === 'trust' ? 'trusted' : 'auto', waitMs: 0 }
+  }
+
   /** Drop a finished run's agent trust decisions (they are run-scoped). */
   clearRunTrust(runId: string): void {
     for (const key of this.agentTrust.keys()) {

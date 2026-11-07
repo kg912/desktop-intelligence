@@ -16,7 +16,7 @@ import type { ChildProcessWithoutNullStreams } from 'child_process'
 import { quote } from 'shell-quote'
 import type { SandboxRunSpec } from '../sandbox/types'
 import { memoryWatch, killProcessTree } from '../sandbox/ResourceGovernor'
-import type { FsAccessSettings } from '../../../shared/fsAccess'
+import type { FsAccessAgent, FsAccessSettings } from '../../../shared/fsAccess'
 import { resolveTarget, checkAccess, mergeGrants, isInside, type FsGrant, type FsPolicyDeps } from './pathPolicy'
 import type { FsGrantStore } from './FsGrantStore'
 import type { FsReadLedger } from './FsReadLedger'
@@ -71,7 +71,7 @@ export interface FsToolServiceOptions {
   requestEditApproval?: (chatId: string, toolName: string, args: { path: string; summary: string; diff: string }) => Promise<void>
   /** fs_request_access handling (FsAccessBroker). */
   broker?: {
-    request: (chatId: string, args: Record<string, unknown>) => Promise<string>
+    request: (chatId: string, args: Record<string, unknown>, opts?: { agent?: FsAccessAgent; timeoutMs?: number }) => Promise<string>
     cancelAll: () => void
     cancelChat?: (chatId: string) => void
     cancelRun?: (runId: string) => void
@@ -206,13 +206,14 @@ export class FsToolService {
    */
   async call(toolName: string, args: Record<string, unknown>, opts: FsCallOptions): Promise<FsOpResult> {
     this.assertAvailable()
+    if (opts.actor) this.count(opts.actor)
     if (toolName === 'fs_request_access') {
       if (!this.o.broker) throw new FsToolError(FS_UNAVAILABLE)
-      return { text: await this.o.broker.request(opts.chatId, args) }
+      const a = opts.actor
+      return { text: await this.o.broker.request(opts.chatId, args, a ? { agent: { runId: a.runId, agentId: a.agentId, role: a.role, model: a.model }, timeoutMs: a.hitlTimeoutMs } : {}) }
     }
     const op = TOOL_OPS[toolName]
     if (!op) throw new FsToolError(`Unknown file tool ${toolName}.`)
-    if (opts.actor) this.count(opts.actor)
     const ac = new AbortController()
     this.active.set(ac, { chatId: opts.chatId, ...(opts.actor ? { runId: opts.actor.runId } : {}) })
     const run = { ...opts, signal: ac.signal, dryRun: false }

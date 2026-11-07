@@ -16,6 +16,7 @@ import { FsGrantStore } from './FsGrantStore'
 import { FsReadLedger } from './FsReadLedger'
 import { FsAccessBroker } from './FsAccessBroker'
 import { FsToolService } from './FsToolService'
+import { createWorkerFsBridge, getWorkerFsToolSchemas } from './workerFsTools'
 
 export const fsGrantStore = new FsGrantStore()
 export const fsReadLedger = new FsReadLedger()
@@ -55,6 +56,19 @@ export const fsToolService = new FsToolService({
   broker: fsAccessBroker,
 })
 fsToolServiceRef = fsToolService
+
+const workerFs = createWorkerFsBridge({ service: fsToolService, authorize: (ctx) => mcpServerManager.authorizeWorkerFs(ctx) })
+
+/** MultiAgentRunCoordinator's `fs` dependency (multi-agent file access spec 3.1–3.4). */
+export const multiAgentFs = {
+  available: () => fsToolService.isAvailable(),
+  context: (chatId: string) => ({ roots: fsToolService.effectiveGrants(chatId).map((g) => ({ path: g.path, access: g.access })) }),
+  schemas: getWorkerFsToolSchemas,
+  call: workerFs.call,
+  cancelRun: (runId: string) => fsToolService.cancelRun(runId),
+  forgetRun: (chatId: string, runId: string) => fsToolService.forgetRun(chatId, runId),
+  forgetAgent: (chatId: string, runId: string, agentId: string) => fsToolService.forgetAgent(chatId, runId, agentId),
+}
 
 /** A deleted chat loses its grants, denials, ledger and pending requests. */
 export function forgetFsChat(chatId: string): void {

@@ -70,3 +70,15 @@ describe('multi-agent file access R1 golden (Phase 0)', () => {
     expect(got).toBe(readFileSync(GOLDEN_PATH, 'utf8'))
   })
 })
+
+describe('multi-agent file access R1 golden with the file bridge wired (Phase 3, SA9)', () => {
+  const bridge = (available: boolean) => ({
+    available: () => available, context: vi.fn(() => ({ roots: [] })), schemas: vi.fn(() => []), call: vi.fn(), cancelRun: vi.fn(), forgetRun: vi.fn(), forgetAgent: vi.fn(),
+  })
+  it('file access disabled or the sandbox not ready: the request still equals the Phase 0 capture byte for byte', async () => {
+    const fs = bridge(false)
+    expect(await goldenRequestJson({ fs } as Partial<CoordinatorDeps>)).toBe(readFileSync(GOLDEN_PATH, 'utf8'))
+    expect(fs.context).not.toHaveBeenCalled()
+    expect(fs.schemas).not.toHaveBeenCalled()
+  })
+})

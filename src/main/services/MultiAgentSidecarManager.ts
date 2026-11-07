@@ -17,10 +17,11 @@
  */
 import { EventEmitter } from 'events'
 import { createHash, randomBytes, randomUUID } from 'crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs'
 import { createServer } from 'net'
-import { join } from 'path'
-import { spawn } from 'child_process'
+import { homedir } from 'os'
+import { dirname, join } from 'path'
+import { execFileSync, spawn } from 'child_process'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
 import { quote } from 'shell-quote'
 import type {
@@ -34,6 +35,7 @@ import type {
   TaskFailedEvent,
 } from '../../shared/types'
 import type { ModelPricing } from '../../shared/multiAgentModels'
+import type { FsRunContext } from '../../shared/fsAccess'
 import { isTerminalAgentEvent, parseAgentEvent } from '../../shared/agentEvents'
 import type { SandboxRunSpec } from './sandbox/types'
 import { memoryWatch } from './sandbox/ResourceGovernor'
@@ -88,6 +90,8 @@ export interface RunStartRequest extends MultiAgentStartPayload {
   currentDateTime: string
   /** Running MCP servers workers are not offered, and why; echoed in run_config for the trace. */
   excludedServers?: { server: string; reason: string }[]
+  /** Multi-agent file access: the chat's granted folders, sent only when the file tools are offered. */
+  fs?: FsRunContext
 }
 
 type FetchFn = typeof fetch
@@ -101,6 +105,29 @@ export interface MultiAgentSidecarManagerOptions {
   findPort?: (preferred: number) => Promise<number>
   /** RSS watchdog registration (ResourceGovernor.memoryWatch in production). */
   watchMemory?: (pid: number, maxRssMb: number, onExceeded: () => void) => () => void
+  /** Real home folder (default: os.homedir(), resolved); the sidecar may not read under it except its own folders. */
+  home?: string
+  /** The interpreter's venv and real base install (default: asked of the interpreter once per launch). */
+  interpreterDirs?: (python: string) => string[]
+}
+
+/**
+ * What the sidecar may read under home (multi-agent file access spec 3.12, adopted after the Phase 0 spike): its
+ * script folder, its interpreter (venv and real base install) and its workspace. Outside home reads stay allowed by
+ * srt's default, so only the folders under home are listed.
+ */
+export function sidecarReadDirs(o: { home: string; scriptPath: string; interpreterDirs: string[]; workspaceDir: string }): string[] {
+  return [...new Set([dirname(o.scriptPath), ...o.interpreterDirs, o.workspaceDir])].filter((p) => p === o.home || p.startsWith(o.home + '/'))
+}
+
+/** sys.prefix and sys.base_prefix, resolved; if the interpreter cannot be asked, the folder two levels above it (its prefix). */
+function askInterpreterDirs(python: string): string[] {
+  try {
+    const out = execFileSync(python, ['-c', 'import os, sys; print(os.path.realpath(sys.prefix)); print(os.path.realpath(sys.base_prefix))'], { timeout: 15_000 })
+    return out.toString().trim().split('\n').filter(Boolean)
+  } catch {
+    return [dirname(dirname(python))]
+  }
 }
 
 interface RunState {
@@ -150,6 +177,8 @@ export class MultiAgentSidecarManager extends EventEmitter {
   private readonly healthIntervalMs: number
   private readonly findPort: (preferred: number) => Promise<number>
   private readonly watchMemory: NonNullable<MultiAgentSidecarManagerOptions['watchMemory']>
+  private readonly home: string
+  private readonly interpreterDirs: (python: string) => string[]
 
   constructor(options: MultiAgentSidecarManagerOptions = {}) {
     super()
@@ -160,6 +189,8 @@ export class MultiAgentSidecarManager extends EventEmitter {
     this.healthIntervalMs = options.healthIntervalMs ?? HEALTH_INTERVAL_MS
     this.findPort = options.findPort ?? findFreePort
     this.watchMemory = options.watchMemory ?? memoryWatch
+    this.home = options.home ?? realpathSync(homedir())
+    this.interpreterDirs = options.interpreterDirs ?? askInterpreterDirs
   }
 
   configure(config: SidecarLaunchConfig): void {
@@ -224,7 +255,8 @@ export class MultiAgentSidecarManager extends EventEmitter {
         allowedDomains: [OPENROUTER_DOMAIN],
         allowLocalBinding: true,
         allowWrite: [config.workspaceDir],
-        denyRead: [],
+        denyRead: [this.home],
+        allowRead: sidecarReadDirs({ home: this.home, scriptPath: config.scriptPath, interpreterDirs: this.interpreterDirs(python), workspaceDir: config.workspaceDir }),
         callerLabel: 'multi-agent-sidecar',
         env: {
           DI_MULTI_AGENT_PORT: String(this.port),

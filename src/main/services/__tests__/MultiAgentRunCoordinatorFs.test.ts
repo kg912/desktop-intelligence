@@ -1,0 +1,155 @@
+// Multi-agent file access Phase 3 (spec 3.1, 3.3, 3.4): the coordinator offers the worker file tools when file access
+// is available, routes their pauses to the file bridge, and cancels / forgets a run's file work at the right moments.
+import { EventEmitter } from 'events'
+import { describe, it, expect, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp/di-coordinator-fs-test' } }))
+
+import { MultiAgentRunCoordinator, type CoordinatorDeps } from '../MultiAgentRunCoordinator'
+import { McpDeniedError } from '../McpServerManager'
+import { DEFAULT_MULTI_AGENT_CONFIG } from '../../../shared/types'
+import type { AgentEvent, AgentStep, MultiAgentRunRecord } from '../../../shared/types'
+import { getWorkerFsToolSchemas } from '../fs/workerFsTools'
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+const tool = (name: string) => ({ type: 'function' as const, function: { name, description: name, parameters: { type: 'object' as const, properties: {}, required: [] } } })
+const step = (id: string, dependsOn: string[] = []): AgentStep => ({ id, label: id, stage: 'worker', role: 'Reader', model: 'm/w', dependsOn, phase: 1 })
+
+function setup(fsOn = true) {
+  const sidecar = Object.assign(new EventEmitter(), {
+    startRun: vi.fn(async (req: { chatId: string }) => {
+      sidecar.emit('runStarted', { runId: 'run-1', chatId: req.chatId })
+      return { ok: true as const, runId: 'run-1' }
+    }),
+    continueRun: vi.fn(async (runId: string, chatId: string) => {
+      sidecar.emit('runContinued', { runId, chatId })
+      return { ok: true as const, runId }
+    }),
+    respondHitl: vi.fn(async () => {}), abortRun: vi.fn(async () => {}), quickPlan: vi.fn(), isAwaitingPlanApproval: vi.fn(() => false),
+    listResumable: vi.fn(async () => []), discardRun: vi.fn(), lockStep: vi.fn(), getEvidence: vi.fn(async () => null), isAwaitingAssess: vi.fn(() => false), steer: vi.fn(),
+  })
+  const push = (e: Partial<AgentEvent> & { type: string; seq: number }): void => void sidecar.emit('event', { runId: 'run-1', ts: 1, ...e })
+  const mcp = {
+    getToolSchemasForMultiAgent: vi.fn(() => [tool('fs__read')]), getMultiAgentExclusions: vi.fn(() => []),
+    callToolForMultiAgent: vi.fn(async () => ({ text: 'mcp-output', images: [], userNote: '' })),
+    callBuiltinForMultiAgent: vi.fn(async (_t: string, _a: unknown, _c: unknown, run: () => Promise<string>) => ({ text: await run(), images: [], userNote: '' })),
+    clearRunTrust: vi.fn(), cancelRunPermissions: vi.fn(),
+  }
+  const fs = {
+    available: vi.fn(() => fsOn),
+    context: vi.fn(() => ({ roots: [{ path: '/Users/you/p', access: 'write' as const }] })),
+    schemas: vi.fn(() => getWorkerFsToolSchemas()),
+    call: vi.fn(async (): Promise<{ text: string; approval?: { mode: 'auto' | 'trusted' | 'asked'; waitMs: number }; toolError?: boolean }> => ({ text: 'File: /Users/you/p/a.md — lines 1–1 of 1.', approval: { mode: 'auto', waitMs: 0 } })),
+    cancelRun: vi.fn(), forgetRun: vi.fn(), forgetAgent: vi.fn(),
+  }
+  const saved: { record: MultiAgentRunRecord | null } = { record: null }
+  const builtin = { getToolSchemas: vi.fn(() => [tool('builtin__web_search')]), call: vi.fn(async () => 'search') }
+  const coordinator = new MultiAgentRunCoordinator({
+    sidecar: sidecar as unknown as CoordinatorDeps['sidecar'], mcp: mcp as unknown as CoordinatorDeps['mcp'], builtin, fs: fs as unknown as CoordinatorDeps['fs'],
+    sendEvent: () => {},
+    db: { begin: vi.fn(), saveTrace: vi.fn(), saveAssistantMessage: vi.fn(), getRun: vi.fn(() => saved.record), claimMode: vi.fn(() => null) },
+    observe: () => {},
+    settings: () => ({ backendProvider: 'openrouter', openRouterApiKey: 'k', openRouterModel: 'm/w' }),
+    catalogue: async () => [],
+    flushDelayMs: 5,
+  })
+  const start = () => coordinator.start({ chatId: 'chat-1', task: 't', config: { ...DEFAULT_MULTI_AGENT_CONFIG, models: { orchestrator: 'm/o', worker: 'm/w', reflection: 'm/r', synthesizer: 'm/s' } } })
+  const sent = () => sidecar.startRun.mock.calls[0][0] as unknown as { tools: Array<{ name: string }>; fs?: unknown }
+  return { coordinator, sidecar, push, mcp, fs, builtin, saved, start, sent }
+}
+
+const pause = (toolName: string, serverName = 'builtin', args: Record<string, unknown> = { path: '/Users/you/p/a.md' }) =>
+  ({ type: 'hitl_pause', seq: 5, agentId: '1.1', role: 'Reader', model: 'm/w', toolName, serverName, args, callId: 'call_1', toolRound: 0 }) as const
+
+describe('offering the worker file tools (spec 3.1)', () => {
+  it('file access available: built-ins, then the seven file tools, then MCP; the request carries the chat\'s grants', async () => {
+    const t = setup(true)
+    await t.start()
+    expect(t.sent().tools.map((x) => x.name)).toEqual(['builtin__web_search', ...getWorkerFsToolSchemas().map((x) => x.function.name), 'fs__read'])
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
+    expect(t.fs.context).toHaveBeenCalledWith('chat-1')
+  })
+
+  it('file access off or the sandbox not ready: no file tool, no fs context, nothing asked of the bridge', async () => {
+    const t = setup(false)
+    await t.start()
+    expect(t.sent().tools.map((x) => x.name)).toEqual(['builtin__web_search', 'fs__read'])
+    expect('fs' in t.sent()).toBe(false)
+    expect(t.fs.context).not.toHaveBeenCalled()
+  })
+})
+
+describe('routing a worker file tool call (spec 3.4)', () => {
+  it('builtin__fs_read goes to the bridge with the agent and its write set; the reply carries the result and timing', async () => {
+    const t = setup()
+    await t.start()
+    t.push({ type: 'orchestrator_plan', seq: 2, steps: [step('1.1')] })
+    t.push(pause('fs_read'))
+    await tick(5)
+    expect(t.fs.call).toHaveBeenCalledWith('fs_read', { path: '/Users/you/p/a.md' }, {
+      chatId: 'chat-1', runId: 'run-1', agentId: '1.1', role: 'Reader', model: 'm/w', requirePermissions: true, hitlTimeoutMs: DEFAULT_MULTI_AGENT_CONFIG.hitlTimeoutMs, writes: [],
+    })
+    expect(t.mcp.callBuiltinForMultiAgent).not.toHaveBeenCalled()
+    expect(t.builtin.call).not.toHaveBeenCalled()
+    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: true, result: 'File: /Users/you/p/a.md — lines 1–1 of 1.', approvalMode: 'auto', waitMs: 0, toolMs: expect.any(Number) })
+  })
+
+  it('a file tool error is answered as a recoverable error (toolError), not a denial', async () => {
+    const t = setup()
+    t.fs.call.mockResolvedValueOnce({ text: '/Users/you/p/x does not exist.', toolError: true, approval: { mode: 'auto', waitMs: 0 } })
+    await t.start()
+    t.push(pause('fs_read'))
+    await tick(5)
+    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: true, result: '/Users/you/p/x does not exist.', toolError: true, approvalMode: 'auto', waitMs: 0, toolMs: expect.any(Number) })
+  })
+
+  it('a denial (blocked agent) is a denial', async () => {
+    const t = setup()
+    t.fs.call.mockRejectedValueOnce(new McpDeniedError('Reader is blocked for this run', { mode: 'trusted', waitMs: 0 }))
+    await t.start()
+    t.push(pause('fs_read'))
+    await tick(5)
+    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: false, result: 'Reader is blocked for this run', approvalMode: 'trusted', waitMs: 0, toolMs: expect.any(Number) })
+  })
+
+  it('an MCP server called fs still goes to MCP', async () => {
+    const t = setup()
+    await t.start()
+    t.push(pause('read', 'fs'))
+    await tick(5)
+    expect(t.mcp.callToolForMultiAgent).toHaveBeenCalled()
+    expect(t.fs.call).not.toHaveBeenCalled()
+  })
+})
+
+describe('a run\'s file work ends with the run (spec 3.2, 3.3)', () => {
+  it('finish cancels the run\'s file calls and forgets its counters and ledgers', async () => {
+    const t = setup()
+    await t.start()
+    t.push({ type: 'task_complete', seq: 9, finalOutput: 'done', totalCostUsd: 0, totalTokens: 0 })
+    expect(t.fs.cancelRun).toHaveBeenCalledWith('run-1')
+    expect(t.fs.forgetRun).toHaveBeenCalledWith('chat-1', 'run-1')
+  })
+
+  it('abort cancels the run\'s file calls at once', async () => {
+    const t = setup()
+    await t.start()
+    await t.coordinator.abort('run-1')
+    expect(t.fs.cancelRun).toHaveBeenCalledWith('run-1')
+  })
+
+  it('rerun_start clears the ledger of every step it names', async () => {
+    const t = setup()
+    await t.start()
+    t.push({ type: 'rerun_start', seq: 3, stepId: '1.2', withDependents: true, steps: ['1.2', '2.1'], stale: [] })
+    expect(t.fs.forgetAgent.mock.calls).toEqual([['chat-1', 'run-1', '1.2'], ['chat-1', 'run-1', '2.1']])
+  })
+
+  it('run_resumed clears the ledger of every step without a finished result', async () => {
+    const t = setup()
+    t.saved.record = { mode: 'multi-agent', runStatus: 'running', agentGraph: [step('1.1'), step('1.2'), step('2.1', ['1.1'])], executionTrace: [] }
+    await t.coordinator.resume('run-1', 'chat-1', DEFAULT_MULTI_AGENT_CONFIG)
+    t.push({ type: 'run_resumed', seq: 3, finishedSteps: ['1.1'], wave: 1 })
+    expect(t.fs.forgetAgent.mock.calls).toEqual([['chat-1', 'run-1', '1.2'], ['chat-1', 'run-1', '2.1']])
+  })
+})

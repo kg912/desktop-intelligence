@@ -40,6 +40,8 @@ import type { LMStudioTool, McpToolResult, MultiAgentToolContext, ToolApproval }
 import { workerSearchInfo } from './MultiAgentRunLogger'
 import type { SearchRecord } from './MultiAgentRunLogger'
 import { runWebSearchSnapshot } from '../../shared/webSearch'
+import type { FsRunContext } from '../../shared/fsAccess'
+import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
 import type { ExaSearchType, RunWebSearch, WebSearchKeys, WebSearchProvider, WorkerSearchInfo } from '../../shared/webSearch'
 
 type TokenEvent = Extract<AgentEvent, { type: 'agent_token' | 'agent_reasoning' | 'synthesis_token' | 'plan_reasoning' }>
@@ -122,6 +124,18 @@ export interface CoordinatorDeps {
     getToolSchemas(): LMStudioTool[]
     /** ctx: which run, agent and tool round the call belongs to; `record` appends a call record to the run log. */
     call(toolName: string, args: Record<string, unknown>, ctx?: BuiltinCallContext): Promise<string>
+  }
+  /** Multi-agent file access (specs/multi-agent-file-system-access.md): absent or unavailable, runs are exactly as before. */
+  fs?: {
+    /** File access enabled in Settings and the sandbox ready. */
+    available(): boolean
+    /** The chat's effective grants at run start (persistent roots ∪ chat grants). */
+    context(chatId: string): FsRunContext
+    schemas(): LMStudioTool[]
+    call(toolName: string, args: Record<string, unknown>, ctx: WorkerFsCallContext): Promise<WorkerFsResult>
+    cancelRun(runId: string): void
+    forgetRun(chatId: string, runId: string): void
+    forgetAgent(chatId: string, runId: string, agentId: string): void
   }
   /** Push to the renderer (MULTI_AGENT_EVENT). */
   sendEvent(event: AgentEvent): void
@@ -260,13 +274,15 @@ export class MultiAgentRunCoordinator {
     const config: MultiAgentConfig = { ...payload.config, models }
     const observe = this.guard(() => this.deps.runLog?.enabled()) ?? false
     const excludedServers = this.deps.mcp.getMultiAgentExclusions()
+    // File tools are offered only while file access is on and the sandbox is ready; otherwise the request is as before (R1).
+    const fs = this.deps.fs?.available() ? this.deps.fs.context(payload.chatId) : null
     this.starting.set(payload.chatId, { config, task: payload.task, observe, search: this.searchSnapshot() })
     try {
       const result = await this.deps.sidecar.startRun({
         chatId: payload.chatId,
         task: payload.task,
         config,
-        tools: [...this.deps.builtin.getToolSchemas(), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
+        tools: [...this.deps.builtin.getToolSchemas(), ...(fs ? this.deps.fs!.schemas() : []), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
           name: tool.function.name,
           description: tool.function.description,
           parameters: tool.function.parameters as unknown as Record<string, unknown>,
@@ -279,6 +295,7 @@ export class MultiAgentRunCoordinator {
         observe,
         currentDateTime: currentDateTimeLine(),
         excludedServers,
+        ...(fs ? { fs } : {}),
       })
       if (!result.ok) return result
       // runStarted fired inside startRun, so this run is already in the history.
@@ -305,6 +322,7 @@ export class MultiAgentRunCoordinator {
   }
 
   abort(runId: string): Promise<void> {
+    this.deps.fs?.cancelRun(runId)
     return this.deps.sidecar.abortRun(runId)
   }
 
@@ -418,6 +436,11 @@ export class MultiAgentRunCoordinator {
     this.record(run, event)
     if (event.type === 'orchestrator_plan') run.steps = event.steps
     if (event.type === 'wave_start') run.steps = [...(run.steps ?? []), ...event.steps]
+    // A step that runs again starts with an empty read ledger: its earlier reads may be stale (spec 3.2).
+    if (event.type === 'rerun_start') for (const id of event.steps) this.deps.fs?.forgetAgent(run.chatId, run.runId, id)
+    if (event.type === 'run_resumed') {
+      for (const s of run.steps ?? []) if (!event.finishedSteps.includes(s.id)) this.deps.fs?.forgetAgent(run.chatId, run.runId, s.id)
+    }
     if (event.type === 'hitl_pause') run.openPauses++
     if (event.type === 'hitl_resume') run.openPauses = Math.max(0, run.openPauses - 1)
 
@@ -508,9 +531,9 @@ export class MultiAgentRunCoordinator {
     // Spec A Phase 9: how the call was approved, the person's wait, and the rest of the time (the tool itself).
     const timing = (approval: ToolApproval | undefined): Pick<HitlResponse, 'approvalMode' | 'waitMs' | 'toolMs'> =>
       approval ? { approvalMode: approval.mode, waitMs: approval.waitMs, toolMs: Math.max(0, Date.now() - started - approval.waitMs) } : {}
-    const reply = (approved: boolean, result: string, approval?: ToolApproval): Promise<void> =>
+    const reply = (approved: boolean, result: string, approval?: ToolApproval, toolError?: boolean): Promise<void> =>
       this.deps.sidecar
-        .respondHitl({ runId: run.runId, agentId: pause.agentId, approved, result, ...timing(approval) })
+        .respondHitl({ runId: run.runId, agentId: pause.agentId, approved, result, ...(toolError ? { toolError: true } : {}), ...timing(approval) })
         .catch((err) => console.warn(`[MultiAgent] ${pause.agentId} moved on before its tool result arrived:`, err))
     const ctx: MultiAgentToolContext = {
       chatId: run.chatId,
@@ -522,6 +545,11 @@ export class MultiAgentRunCoordinator {
       hitlTimeoutMs: run.config.hitlTimeoutMs,
     }
     try {
+      if (this.deps.fs && isWorkerFsTool(pause.serverName, pause.toolName)) {
+        const r = await this.deps.fs.call(pause.toolName, pause.args, { ...ctx, writes: [] })
+        await reply(true, sanitizeToolResult(r.text), r.approval, r.toolError)
+        return
+      }
       const result = pause.serverName === BUILTIN_SERVER
         ? await this.deps.mcp.callBuiltinForMultiAgent(pause.toolName, pause.args, ctx, () => this.deps.builtin.call(pause.toolName, pause.args, {
             runId: run.runId, chatId: run.chatId, agentId: pause.agentId,
@@ -550,6 +578,8 @@ export class MultiAgentRunCoordinator {
     this.flush(run)
     this.runs.delete(run.runId)
     this.deps.mcp.cancelRunPermissions(run.runId)
+    this.deps.fs?.cancelRun(run.runId)
+    this.deps.fs?.forgetRun(run.chatId, run.runId)
     this.deps.mcp.clearRunTrust(run.runId)
     try {
       this.deps.db.saveAssistantMessage(run.chatId, randomUUID(), this.finalMessage(run, terminal))

@@ -10,7 +10,7 @@ import { is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { registerRagSettingsHandlers } from './ipc/ragSettingsHandlers'
 import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
-import { fsAccessBroker } from './services/fs/fsAccessInstance'
+import { fsAccessBroker, multiAgentFs } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
 import { modelConnectionManager, mtplxConnectionManager } from './managers/ModelConnectionManager'
@@ -257,6 +257,7 @@ app.whenReady().then(async () => {
     sidecar: multiAgentSidecar,
     mcp: mcpServerManager,
     builtin: workerBuiltinTools,
+    fs: multiAgentFs,
     sendEvent: (event) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.MULTI_AGENT_EVENT, event)
     },

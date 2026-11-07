@@ -1200,6 +1200,8 @@ export interface HitlResponse {
   approvalMode?: 'trusted' | 'asked' | 'auto'
   waitMs?: number
   toolMs?: number
+  /** Multi-agent file access: the tool ran and failed recoverably; `result` is its plain message (not a denial). */
+  toolError?: boolean
 }
 
 export type SidecarStatus = 'stopped' | 'starting' | 'running' | 'error'

@@ -9,7 +9,7 @@
 
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
-import { describeAccess, type FsAccessLevel, type FsAccessRequestEvent, type FsAccessResponse } from '../../../shared/fsAccess'
+import { describeAccess, type FsAccessAgent, type FsAccessLevel, type FsAccessRequestEvent, type FsAccessResponse } from '../../../shared/fsAccess'
 import { resolveTarget, validateGrantRoot, checkAccess, type FsGrant, type FsPolicyDeps } from './pathPolicy'
 import type { FsGrantStore } from './FsGrantStore'
 import { FsToolError } from './FsToolService'
@@ -47,6 +47,7 @@ interface Pending {
   access: FsAccessLevel
   timer: ReturnType<typeof setTimeout>
   resolve: (text: string) => void
+  agent?: FsAccessAgent
 }
 
 export class FsAccessBroker extends EventEmitter {
@@ -54,6 +55,8 @@ export class FsAccessBroker extends EventEmitter {
   private queues = new Map<string, Promise<unknown>>()
   private epoch = 0
   private chatEpoch = new Map<string, number>()
+  /** Runs whose requests were cancelled (queued ones are answered "No answer" when their turn comes). */
+  private cancelledRuns = new Set<string>()
 
   constructor(private readonly d: FsAccessBrokerDeps) {
     super()
@@ -67,8 +70,9 @@ export class FsAccessBroker extends EventEmitter {
     this.d.observe?.(t)
   }
 
-  /** Resolves with the tool result for the model; rejects with FsToolError when the request itself is refused. */
-  async request(chatId: string, args: Record<string, unknown>): Promise<string> {
+  /** Resolves with the tool result for the model; rejects with FsToolError when the request itself is refused.
+   *  A multi-agent worker's request names the agent and uses the run's HITL timeout. */
+  async request(chatId: string, args: Record<string, unknown>, opts: { agent?: FsAccessAgent; timeoutMs?: number } = {}): Promise<string> {
     const access = args.access
     if (access !== 'read' && access !== 'write') throw new FsToolError('access must be "read" or "write".')
     const reason = typeof args.reason === 'string' ? args.reason.trim() : ''
@@ -79,13 +83,13 @@ export class FsAccessBroker extends EventEmitter {
     if (!v.ok) throw new FsToolError(v.reason)
 
     const epoch = this.epochOf(chatId)
-    const job = (this.queues.get(chatId) ?? Promise.resolve()).then(() => this.ask(chatId, r.real, access, reason.slice(0, 300), epoch))
+    const job = (this.queues.get(chatId) ?? Promise.resolve()).then(() => this.ask(chatId, r.real, access, reason.slice(0, 300), epoch, opts))
     this.queues.set(chatId, job.catch(() => {}))
     return job
   }
 
-  private ask(chatId: string, path: string, access: FsAccessLevel, reason: string, epoch: number): Promise<string> | string {
-    if (this.epochOf(chatId) !== epoch) {
+  private ask(chatId: string, path: string, access: FsAccessLevel, reason: string, epoch: number, opts: { agent?: FsAccessAgent; timeoutMs?: number }): Promise<string> | string {
+    if (this.epochOf(chatId) !== epoch || (opts.agent && this.cancelledRuns.has(opts.agent.runId))) {
       this.trace({ chatId, path, requested: access, decision: 'no-answer', scope: null })
       return NO_ANSWER
     }
@@ -104,11 +108,11 @@ export class FsAccessBroker extends EventEmitter {
     }
 
     const requestId = (this.d.newId ?? randomUUID)()
-    const timeoutMs = this.d.timeoutMs ?? 120_000
+    const timeoutMs = opts.timeoutMs ?? this.d.timeoutMs ?? 120_000
     return new Promise<string>((resolve) => {
       const timer = setTimeout(() => this.noAnswer(requestId), timeoutMs)
-      this.pending.set(requestId, { chatId, path, access, timer, resolve })
-      this.emit('request', { requestId, chatId, path, access, reason, timeoutMs } satisfies FsAccessRequestEvent)
+      this.pending.set(requestId, { chatId, path, access, timer, resolve, ...(opts.agent ? { agent: opts.agent } : {}) })
+      this.emit('request', { requestId, chatId, path, access, reason, timeoutMs, ...(opts.agent ? { agent: opts.agent } : {}) } satisfies FsAccessRequestEvent)
     })
   }
 
@@ -166,6 +170,12 @@ export class FsAccessBroker extends EventEmitter {
   cancelChat(chatId: string): void {
     this.chatEpoch.set(chatId, (this.chatEpoch.get(chatId) ?? 0) + 1)
     for (const [id, p] of [...this.pending]) if (p.chatId === chatId) this.noAnswer(id)
+  }
+
+  /** A multi-agent run ended: its open and queued requests get "No answer from the user."; other runs and the chat are untouched. */
+  cancelRun(runId: string): void {
+    this.cancelledRuns.add(runId)
+    for (const [id, p] of [...this.pending]) if (p.agent?.runId === runId) this.noAnswer(id)
   }
 
   cancelAll(): void {
