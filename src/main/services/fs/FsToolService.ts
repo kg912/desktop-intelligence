@@ -1,7 +1,10 @@
 // FsToolService — owns the sandboxed fs worker (spec 2.5) and applies the
 // main-process layer of the path policy per chat before every call.
 //
-// One worker, lazily started, serial queue, per-call timeout (grep longer).
+// One worker, lazily started, one operation at a time, per-call timeout (grep
+// longer). Calls wait in a fair queue: one FIFO per scope (a chat, or one agent
+// of a multi-agent run), served least-served first, so one agent's burst cannot
+// starve the others; single chat has one scope and gets a plain FIFO.
 // A timeout or abort kills the worker; the next call starts a fresh one. The
 // worker's policy is the union of every chat's grants; when that union (or the
 // blocked-name list) changes, the next call restarts the worker with the new
@@ -26,6 +29,10 @@ export type FsOp = 'read' | 'list' | 'glob' | 'grep' | 'edit' | 'write'
 export const FS_UNAVAILABLE = 'File access is unavailable: the tool sandbox is not running.'
 const FS_DISABLED = 'File access is turned off in Settings → File System Access.'
 const CANCELLED = 'The operation was cancelled.'
+const CAP_REACHED = 'File tool limit reached for this step. Write your findings now.'
+/** Per (runId, agentId) and per run, every file tool call counted (spec 3.3); attempts share them. */
+export const MAX_FS_CALLS_PER_AGENT = 80
+export const MAX_FS_CALLS_PER_RUN = 400
 const WORKER_RSS_MB = 512
 const APPROVAL_DIFF_LINES = 200
 const TOOL_OPS: Record<string, FsOp> = {
@@ -63,7 +70,23 @@ export interface FsToolServiceOptions {
   /** Edit approval (McpServerManager.requestBuiltinPermission); throws McpDeniedError on denial. */
   requestEditApproval?: (chatId: string, toolName: string, args: { path: string; summary: string; diff: string }) => Promise<void>
   /** fs_request_access handling (FsAccessBroker). */
-  broker?: { request: (chatId: string, args: Record<string, unknown>) => Promise<string>; cancelAll: () => void }
+  broker?: {
+    request: (chatId: string, args: Record<string, unknown>) => Promise<string>
+    cancelAll: () => void
+    cancelChat?: (chatId: string) => void
+    cancelRun?: (runId: string) => void
+  }
+}
+
+/** A multi-agent worker making the call (spec 3.2). `writes`: the step's declared write set as resolved real paths;
+ *  [] = a read-only step. */
+export interface FsActor {
+  runId: string
+  agentId: string
+  role: string
+  model: string
+  writes: string[]
+  hitlTimeoutMs: number
 }
 
 export interface FsCallOptions {
@@ -72,6 +95,22 @@ export interface FsCallOptions {
   signal?: AbortSignal
   /** Internal: compute the change without writing (edit approval). */
   dryRun?: boolean
+  actor?: FsActor
+}
+
+/** The read-ledger and queue scope: the chat id, or chat, run and agent joined by NUL (which no id contains). */
+export const scopeOf = (chatId: string, actor?: Pick<FsActor, 'runId' | 'agentId'>): string =>
+  actor ? [chatId, actor.runId, actor.agentId].join('\x00') : chatId
+
+interface Job {
+  scope: string
+  seq: number
+  enqueued: number
+  start: () => Promise<FsOpResult>
+  resolve: (r: FsOpResult) => void
+  reject: (e: unknown) => void
+  signal?: AbortSignal
+  onAbort: () => void
 }
 
 interface WorkerReply {
@@ -124,8 +163,13 @@ function defaultWorker(home: string): { args: string[]; codeDirs: string[] } {
 
 export class FsToolService {
   private worker: Worker | null = null
-  private active = new Set<AbortController>()
-  private chain: Promise<unknown> = Promise.resolve()
+  private active = new Map<AbortController, { chatId: string; runId?: string }>()
+  private queues = new Map<string, Job[]>()
+  /** Calls started per scope while the queue is busy; reset when it drains (fairness, bounded memory). */
+  private served = new Map<string, number>()
+  private busy = false
+  private seq = 0
+  private calls = new Map<string, { total: number; agents: Map<string, number> }>()
   private nextId = 1
   private readonly workerCmd: { args: string[]; codeDirs: string[] }
   private readonly timeouts: { default: number; grep: number; ready: number }
@@ -168,8 +212,9 @@ export class FsToolService {
     }
     const op = TOOL_OPS[toolName]
     if (!op) throw new FsToolError(`Unknown file tool ${toolName}.`)
+    if (opts.actor) this.count(opts.actor)
     const ac = new AbortController()
-    this.active.add(ac)
+    this.active.set(ac, { chatId: opts.chatId, ...(opts.actor ? { runId: opts.actor.runId } : {}) })
     const run = { ...opts, signal: ac.signal, dryRun: false }
     try {
       if ((op === 'edit' || op === 'write') && this.asksBeforeEdit(opts.chatId, args.path) && this.o.requestEditApproval) {
@@ -180,7 +225,7 @@ export class FsToolService {
             ? [...lines.slice(0, APPROVAL_DIFF_LINES), `… ${lines.length - APPROVAL_DIFF_LINES} more lines`].join('\n')
             : (dry.diff ?? '')
         const real = resolveTarget(args.path as string, this.o.policyDeps)
-        await this.o.requestEditApproval(opts.chatId, toolName, { path: real.ok ? real.real : String(args.path), summary: dry.text, diff })
+        await abortable(this.o.requestEditApproval(opts.chatId, toolName, { path: real.ok ? real.real : String(args.path), summary: dry.text, diff }), ac.signal)
       }
       return await this.run(op, args, run)
     } finally {
@@ -197,8 +242,40 @@ export class FsToolService {
 
   /** Chat aborted: cancel in-flight file work and pending access dialogs. */
   cancelAll(): void {
-    for (const ac of this.active) ac.abort()
+    for (const ac of this.active.keys()) ac.abort()
     this.o.broker?.cancelAll()
+  }
+
+  /** A multi-agent run ended: cancel only its calls (in flight, queued, awaiting approval) and its access requests. */
+  cancelRun(runId: string): void {
+    for (const [ac, who] of this.active) if (who.runId === runId) ac.abort()
+    this.o.broker?.cancelRun?.(runId)
+  }
+
+  /** Cancel one chat's calls (its runs' included) and its access requests. */
+  cancelChat(chatId: string): void {
+    for (const [ac, who] of this.active) if (who.chatId === chatId) ac.abort()
+    this.o.broker?.cancelChat?.(chatId)
+  }
+
+  /** A run is over: its call counters go and its agents' read ledgers are cleared (spec 3.2). */
+  forgetRun(chatId: string, runId: string): void {
+    this.calls.delete(runId)
+    this.o.ledger.clearScopePrefix(`${chatId}\x00${runId}\x00`)
+  }
+
+  /** One agent starts afresh (re-run, resume): its read ledger is cleared; the run's counters stay. */
+  forgetAgent(chatId: string, runId: string, agentId: string): void {
+    this.o.ledger.clearChat(scopeOf(chatId, { runId, agentId }))
+  }
+
+  private count(actor: FsActor): void {
+    const run = this.calls.get(actor.runId) ?? { total: 0, agents: new Map<string, number>() }
+    const mine = run.agents.get(actor.agentId) ?? 0
+    if (run.total >= MAX_FS_CALLS_PER_RUN || mine >= MAX_FS_CALLS_PER_AGENT) throw new FsToolError(CAP_REACHED)
+    run.total++
+    run.agents.set(actor.agentId, mine + 1)
+    this.calls.set(actor.runId, run)
   }
 
   private assertAvailable(): void {
@@ -217,18 +294,25 @@ export class FsToolService {
     const deps = this.o.policyDeps
     const r = resolveTarget(args.path as string, deps)
     if (!r.ok) throw new FsToolError(r.reason)
+    // A worker step may modify only its declared write set (spec 3.5); checked first, so a read-only step is not
+    // sent to ask for folder access it could never use.
+    if (level === 'write' && opts.actor && !opts.actor.writes.some((w) => isInside(w, r.real))) {
+      const list = opts.actor.writes.length ? opts.actor.writes.join(', ') : 'nothing (read-only step)'
+      throw new FsToolError(`This step may modify only: ${list}. Describe the change you need in your answer instead of making it.`)
+    }
     const c = checkAccess(r.real, level, this.effectiveGrants(opts.chatId), this.o.getSettings().blockedNames, deps, String(args.path))
     if (!c.ok) throw new FsToolError(c.reason)
 
     // Only known model arguments pass; ledger hash, dryRun and maxChars are ours.
     const { expectedSha256: _h, dryRun: _d, maxChars: _m, ...clean } = args
     const wargs: Record<string, unknown> = { ...clean, path: r.real }
-    if (level === 'write') wargs.expectedSha256 = this.o.ledger.get(opts.chatId, r.real)?.sha256
+    const scope = scopeOf(opts.chatId, opts.actor)
+    if (level === 'write') wargs.expectedSha256 = this.o.ledger.get(scope, r.real)?.sha256
     if (opts.dryRun) wargs.dryRun = true
     if (op === 'read' && opts.maxChars) wargs.maxChars = opts.maxChars
 
-    const result = await this.request(op, wargs, opts.signal)
-    if (result.ledger && !opts.dryRun) this.o.ledger.record(opts.chatId, r.real, result.ledger)
+    const result = await this.request(op, wargs, opts.signal, scope)
+    if (result.ledger && !opts.dryRun) this.o.ledger.record(scope, r.real, result.ledger)
     return result
   }
 
@@ -240,11 +324,56 @@ export class FsToolService {
     return this.request(op, args)
   }
 
-  private request(op: FsOp, args: Record<string, unknown>, signal?: AbortSignal): Promise<FsOpResult> {
+  private request(op: FsOp, args: Record<string, unknown>, signal?: AbortSignal, scope = ''): Promise<FsOpResult> {
     const timeoutMs = op === 'grep' ? this.timeouts.grep : this.timeouts.default
-    const job = this.chain.then(() => this.exec(op, args, timeoutMs, signal))
-    this.chain = job.catch(() => {})
-    return job
+    return new Promise<FsOpResult>((resolvePromise, reject) => {
+      if (signal?.aborted) return reject(new FsToolError(CANCELLED))
+      const job: Job = {
+        scope, seq: this.seq++, enqueued: Date.now(), resolve: resolvePromise, reject, signal,
+        start: () => this.exec(op, args, timeoutMs, signal),
+        onAbort: () => {
+          const q = this.queues.get(scope) ?? []
+          const i = q.indexOf(job)
+          if (i === -1) return // started: exec's own abort handling answers it
+          q.splice(i, 1)
+          if (!q.length) this.queues.delete(scope)
+          reject(new FsToolError(CANCELLED))
+        },
+      }
+      signal?.addEventListener('abort', job.onAbort, { once: true })
+      this.queues.set(scope, [...(this.queues.get(scope) ?? []), job])
+      this.pump()
+    })
+  }
+
+  /** Start the next call: the head of the least-served scope, ties to the earliest enqueued. */
+  private pump(): void {
+    if (this.busy) return
+    let pick: Job | undefined
+    for (const [scope, [head]] of this.queues) {
+      const mine = this.served.get(scope) ?? 0
+      const best = pick ? (this.served.get(pick.scope) ?? 0) : Infinity
+      if (mine < best || (mine === best && head.seq < pick!.seq)) pick = head
+    }
+    if (!pick) {
+      this.served.clear()
+      return
+    }
+    const job = pick
+    const q = this.queues.get(job.scope)!
+    q.shift()
+    if (!q.length) this.queues.delete(job.scope)
+    job.signal?.removeEventListener('abort', job.onAbort)
+    this.served.set(job.scope, (this.served.get(job.scope) ?? 0) + 1)
+    this.busy = true
+    const queueWaitMs = Date.now() - job.enqueued
+    job
+      .start()
+      .then((r) => job.resolve({ ...r, queueWaitMs }), job.reject)
+      .finally(() => {
+        this.busy = false
+        this.pump()
+      })
   }
 
   private async exec(op: FsOp, args: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<FsOpResult> {
@@ -398,6 +527,15 @@ export class FsToolService {
 
   async shutdown(): Promise<void> {
     if (this.worker) this.kill(this.worker)
-    this.chain = Promise.resolve()
   }
+}
+
+/** Rejects with the cancelled message when the signal fires first (an approval that is never answered). */
+function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new FsToolError(CANCELLED))
+  return new Promise<T>((res, rej) => {
+    const onAbort = (): void => rej(new FsToolError(CANCELLED))
+    signal.addEventListener('abort', onAbort, { once: true })
+    p.then(res, rej).finally(() => signal.removeEventListener('abort', onAbort))
+  })
 }

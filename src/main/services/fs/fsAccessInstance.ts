@@ -61,4 +61,5 @@ export function forgetFsChat(chatId: string): void {
   fsAccessBroker.cancelChat(chatId)
   fsGrantStore.clearChat(chatId)
   fsReadLedger.clearChat(chatId)
+  fsReadLedger.clearScopePrefix(`${chatId}\x00`) // its multi-agent runs' agents
 }

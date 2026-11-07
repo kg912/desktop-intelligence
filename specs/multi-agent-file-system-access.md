@@ -128,7 +128,8 @@ Source list: section 9.
 
 - New types in `FsToolService.ts`:
   ```ts
-  interface FsActor { runId: string; agentId: string; role: string; model: string; mode: 'read' | 'edit'; writes: string[] /* resolved real paths */; hitlTimeoutMs: number }
+  interface FsActor { runId: string; agentId: string; role: string; model: string; writes: string[] /* resolved real paths; [] = read-only step */; hitlTimeoutMs: number }
+  // As built (Phase 1): no `mode` field. All seven tools are always offered (3.1), so "read-only" is simply writes: [].
   interface FsCallOptions { chatId: string; maxChars?: number | null; signal?: AbortSignal; dryRun?: boolean; actor?: FsActor }
   // Separator: the NUL character, which cannot occur in an id (McpServerManager's agentKey uses the same).
   const scopeOf = (chatId: string, actor?: FsActor): string => actor ? [chatId, actor.runId, actor.agentId].join('\x00') : chatId
@@ -136,14 +137,15 @@ Source list: section 9.
 - `FsReadLedger` methods keep their signatures; the first argument is documented as a *scope key*. `FsToolService.run` uses `scopeOf(opts.chatId, opts.actor)` for `ledger.get` and `ledger.record`. Single-chat passes no actor, so its scope is the chat id and its behaviour is unchanged (existing tests stay untouched).
 - A successful edit or write refreshes **only the writing agent's** entry. Another agent's entry for that file keeps the old hash, so its next write fails with the existing `"The file changed since you last read it. Read it again."`.
 - The ledger persists across an agent's attempts (a repair continues the same conversation, so earlier reads still count). It is cleared for an agent when its run ends; when a `rerun_start` event names it in `steps`; on a `run_resumed` event for every agent without a finished result; and when the chat is deleted (`forgetFsChat`). New `FsReadLedger.clearScopePrefix(prefix)` supports run-wide and chat-wide clearing.
-- Interleaving tests (Phase 1) cover at least: A reads, B edits, A edits (rejected); A reads, A edits, A edits again (both pass); A reads, B reads, A edits, B edits the same region (B's `old_string` no longer matches, rejected); A and B edit different files (both pass); A reads, B creates a new file elsewhere (A unaffected); A reads, B edits, A re-reads, A edits (passes).
+- Interleaving tests (Phase 1) cover at least: A reads, B edits, A edits (rejected); A reads, A edits, A edits again (both pass); A reads, B reads, A edits, B edits the same region (B is rejected with the stale message: the hash check runs before the match); A and B edit different files (both pass); A reads, B creates a new file elsewhere (A unaffected); A reads, B edits, A re-reads, A edits (passes).
 
 ### 3.3 Execution: one sandboxed worker, fair queue, scoped cancel, caps (fixes F3, F9)
 
 - The worker, its sandbox spec and the three policy layers are unchanged. All file operations from all chats and agents still go through the one serial worker, so each operation is atomic with respect to the others. **This is the mutual-exclusion mechanism** (2.1 explains why no lock is added).
 - Replace the single `chain` promise with a **fair queue**: one FIFO per scope key, served round-robin, so one agent's burst cannot starve the others. Single-chat has one scope and behaves as a plain FIFO. Timeouts and kill behaviour are unchanged; after a kill the queue continues with a fresh worker. Each call records `queueWaitMs` (enqueue to start) for 3.10.
 - Active operations are tracked as `Map<AbortController, { chatId: string; runId?: string }>`. New `cancelRun(runId)` aborts that run's operations, its pending access dialogs and its pending edit approvals; `cancelChat(chatId)` likewise. `cancelAll()` keeps today's meaning for single-chat abort. The coordinator's `finish`, `abort` and `cancelRunPermissions` paths call `cancelRun`.
-- Caps (constants in `FsToolService.ts`): `MAX_FS_CALLS_PER_AGENT = 80` per `(runId, agentId)` and `MAX_FS_CALLS_PER_RUN = 400`. Past a cap the result is `"File tool limit reached for this step. Write your findings now."` with no worker call. Caps are per run, not per attempt (`maxToolRounds` and the retry limits already bound attempts).
+- As built (Phase 1): the queue serves the head of the least-served scope (ties to the earliest call), and the served counts reset whenever the queue drains, so memory stays bounded; queued calls are answered "The operation was cancelled." the moment their signal fires; an edit approval that is never answered is cancelled with the call. `forgetRun(chatId, runId)` drops the run's counters and agent ledgers, `forgetAgent` one agent's ledger.
+- Caps (constants in `FsToolService.ts`): `MAX_FS_CALLS_PER_AGENT = 80` per `(runId, agentId)` and `MAX_FS_CALLS_PER_RUN = 400`, every file tool call counted (`fs_request_access` included), checked before anything else. Past a cap the result is `"File tool limit reached for this step. Write your findings now."` with no worker call. Caps are per run, not per attempt (`maxToolRounds` and the retry limits already bound attempts).
 - `maxChars` for worker reads is `50_000` (the OpenRouter limit single-chat uses); `fs_read` already ends on a line boundary with a continue note.
 
 ### 3.4 Permission layers for workers (fixes F4)

@@ -34,7 +34,6 @@ describe.skipIf(!ON)('fs queue benchmark (4 agents x 25 calls, real sandbox)', (
     mkdirSync(join(base, 'ud'), { recursive: true })
     mkdirSync(grant, { recursive: true })
     for (let f = 0; f < 50; f++) writeFileSync(join(grant, `m${f}.ts`), Array.from({ length: 200 }, (_, i) => `export const v${i} = ${f * i} // line ${i}`).join('\n') + '\n')
-    const stats: Array<{ queueWaitMs?: number }> = []
     const svc = new FsToolService({
       spawn: (spec) => backend.spawnPersistent(spec),
       sandboxReady: () => true,
@@ -44,24 +43,25 @@ describe.skipIf(!ON)('fs queue benchmark (4 agents x 25 calls, real sandbox)', (
       policyDeps: realFsDeps({ homedir: realpathSync(homedir()), userDataDir: join(base, 'ud'), credentialEntries: BASELINE_DENY_READ }),
       userDataDir: join(base, 'ud'),
       timeouts: { default: 20_000, grep: 30_000, ready: 30_000 },
-      ...({ onCallStats: (s: { queueWaitMs?: number }) => stats.push(s) } as object),
     })
     await svc.run('read', { path: join(grant, 'm0.ts') }, { chatId: 'warm' }) // worker start is not queue time
-    stats.length = 0
     const latency: number[] = []
+    const waits: number[] = []
     const t0 = Date.now()
     await Promise.all(
       [0, 1, 2, 3].map(async (agent) => {
         for (let k = 0; k < 25; k++) {
           const at = Date.now()
-          if (k % 2 === 0) await svc.run('read', { path: join(grant, `m${(agent * 25 + k) % 50}.ts`) }, { chatId: 'bench' })
-          else await svc.run('grep', { pattern: `= ${agent * 7 + k}\\b`, path: grant, output_mode: 'content' }, { chatId: 'bench' })
+          const opts = { chatId: 'bench', actor: { runId: 'r', agentId: `a${agent}`, role: 'r', model: 'm', writes: [], hitlTimeoutMs: 1 } }
+          const r = k % 2 === 0
+            ? await svc.run('read', { path: join(grant, `m${(agent * 25 + k) % 50}.ts`) }, opts)
+            : await svc.run('grep', { pattern: `= ${agent * 7 + k}\\b`, path: grant, output_mode: 'content' }, opts)
           latency.push(Date.now() - at)
+          if (typeof r.queueWaitMs === 'number') waits.push(r.queueWaitMs)
         }
       })
     )
     const total = Date.now() - t0
-    const waits = stats.map((s) => s.queueWaitMs).filter((n): n is number => typeof n === 'number')
     console.log(
       `[fs bench] 100 calls in ${total} ms; latency p50 ${pct(latency, 0.5)} ms, p95 ${pct(latency, 0.95)} ms` +
         (waits.length ? `; queueWaitMs p50 ${pct(waits, 0.5)} ms, p95 ${pct(waits, 0.95)} ms` : '; queueWaitMs not recorded')
