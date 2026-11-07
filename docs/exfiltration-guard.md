@@ -1,6 +1,8 @@
 # Exfiltration guard
 
-**Status:** designed 2026-11-07, not yet implemented. Specified in `specs/multi-agent-file-system-access.md` (section 3.7). Applies to single chats and multi-agent runs. On by default.
+**Status:** designed 2026-11-07, implemented 2026-11-08 (`src/main/services/fs/ExfilGuard.ts`; progress row 479). Specified in `specs/multi-agent-file-system-access.md` (section 3.7). Applies to single chats and multi-agent runs. On by default.
+
+**As built:** the single-chat hook is `fsToolService.exfilGate(...)` at the two dispatch points in `ChatService` (the only change there); multi-agent calls pass it in `MultiAgentRunCoordinator.proxyToolCall`. The banner reads "This chat has read files…" in a single chat and "This agent has read files…" in a run. A single-chat prompt waits 60 s, a run's its HITL timeout. In the text-stream fallback a denial takes that path's existing error branch (as an MCP denial there already does): the tool is not called and the model is told the call failed. An approval lets the same call skip the next generic tool prompt once (a one-shot grant in `McpServerManager`); an agent block still denies it.
 
 ## What problem it solves
 

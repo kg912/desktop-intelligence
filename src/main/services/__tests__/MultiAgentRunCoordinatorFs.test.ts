@@ -186,3 +186,56 @@ describe('declared write sets reach the file tools (spec 3.5)', () => {
     expect(t.fs.call.mock.calls[0][2]).toMatchObject({ agentId: '1.1', writes: ['/Users/you/p/a.ts'] })
   })
 })
+
+describe('the exfiltration guard hook in proxyToolCall (spec 3.7)', () => {
+  const gated = () => {
+    const t = setup()
+    const exfilGate = vi.fn(async (_scope: unknown, _tool: string, _args: unknown) => {})
+    const taintRun = vi.fn()
+    Object.assign(t.fs, { exfilGate, taintRun })
+    return { ...t, exfilGate, taintRun }
+  }
+
+  it('every non-file tool call passes the gate first, with the agent and its dependency closure', async () => {
+    const t = gated()
+    await t.start()
+    t.push({ type: 'orchestrator_plan', seq: 2, steps: [step('1.1'), step('2.1', ['1.1']), step('3.1', ['2.1']), step('1.2')] })
+    t.push({ ...pause('web_search', 'builtin', { query: 'weather' }), seq: 3, agentId: '3.1' })
+    await tick(5)
+    expect(t.exfilGate).toHaveBeenCalledWith(
+      { chatId: 'chat-1', runId: 'run-1', agentId: '3.1', role: 'Reader', model: 'm/w', hitlTimeoutMs: DEFAULT_MULTI_AGENT_CONFIG.hitlTimeoutMs, ancestors: ['2.1', '1.1'] },
+      'builtin__web_search', { query: 'weather' })
+    expect(t.exfilGate.mock.invocationCallOrder[0]).toBeLessThan(t.mcp.callBuiltinForMultiAgent.mock.invocationCallOrder[0])
+    t.push({ ...pause('search', 'notes', { q: 'x' }), seq: 4, agentId: '1.2' })
+    await tick(5)
+    expect(t.exfilGate.mock.calls[1].slice(1)).toEqual(['notes__search', { q: 'x' }])
+    expect((t.exfilGate.mock.calls[1][0] as { ancestors: string[] }).ancestors).toEqual([])
+  })
+
+  it('a guard denial is the tool\'s denial: the tool is never called', async () => {
+    const t = gated()
+    t.exfilGate.mockRejectedValueOnce(new McpDeniedError('no'))
+    await t.start()
+    t.push(pause('web_search', 'builtin', { query: 'my notes' }))
+    await tick(5)
+    expect(t.mcp.callBuiltinForMultiAgent).not.toHaveBeenCalled()
+    expect(t.builtin.call).not.toHaveBeenCalled()
+    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: false, result: 'no' })
+  })
+
+  it('file tools are not gated (folder grants and write scopes govern them)', async () => {
+    const t = gated()
+    await t.start()
+    t.push(pause('fs_read'))
+    await tick(5)
+    expect(t.exfilGate).not.toHaveBeenCalled()
+  })
+
+  it('resume and re-run taint every agent of the run', async () => {
+    const t = gated()
+    await t.start()
+    t.push({ type: 'rerun_start', seq: 3, stepId: '1.2', withDependents: false, steps: ['1.2'], stale: [] })
+    t.push({ type: 'run_resumed', seq: 4, finishedSteps: [], wave: 1 })
+    expect(t.taintRun.mock.calls).toEqual([['run-1'], ['run-1']])
+  })
+})

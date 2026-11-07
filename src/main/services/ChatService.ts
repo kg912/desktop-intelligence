@@ -2137,6 +2137,7 @@ export class ChatService {
                 let midStreamResult: string;
                 let midSearchDone: Record<string, unknown> | null = null;
                 try {
+                  await fsToolService.exfilGate?.({ chatId: payload.chatId ?? "" }, detectedName, detectedArgs);
                   if (isMidBrave) {
                     const out = await doWebSearch(midQuery, detectedArgs);
                     midStreamResult = out.formatted;
@@ -2526,6 +2527,7 @@ export class ChatService {
 
               let searchDone: Record<string, unknown> | null = null;
               try {
+                await fsToolService.exfilGate?.({ chatId: payload.chatId ?? "" }, toolName, argsRaw || JSON.stringify({ query }));
                 let toolResult: string;
 
                 if (isTicker) {

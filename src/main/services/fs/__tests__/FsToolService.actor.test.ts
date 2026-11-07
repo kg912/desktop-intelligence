@@ -369,3 +369,15 @@ describe('write narrowing: grant ∩ declared write set (spec 3.5, SA3)', () => 
     expect(existsSync(join(root, 'new', 'other.txt'))).toBe(false)
   })
 })
+
+describe('taint for the exfiltration guard (spec 3.7)', () => {
+  it('a successful file tool result reports chat, tool and agent; failures and fs_request_access do not', async () => {
+    const seen: unknown[] = []
+    make({ onFileResult: (chatId, toolName, actor) => seen.push([chatId, toolName, actor?.agentId]), broker: { request: async () => 'Access granted', cancelAll: () => {} } })
+    await read()
+    await read(actor('A'))
+    await fail(read(undefined, join(root, 'missing.txt')))
+    await svc.call('fs_request_access', { path: root, access: 'read', reason: 'x' }, opts())
+    expect(seen).toEqual([['c1', 'fs_read', undefined], ['c1', 'fs_read', 'A']])
+  })
+})

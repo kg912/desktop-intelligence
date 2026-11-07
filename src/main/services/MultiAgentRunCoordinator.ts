@@ -42,6 +42,7 @@ import type { SearchRecord } from './MultiAgentRunLogger'
 import { runWebSearchSnapshot } from '../../shared/webSearch'
 import type { FsRunContext } from '../../shared/fsAccess'
 import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
+import type { ExfilScope } from './fs/ExfilGuard'
 import type { ExaSearchType, RunWebSearch, WebSearchKeys, WebSearchProvider, WorkerSearchInfo } from '../../shared/webSearch'
 
 type TokenEvent = Extract<AgentEvent, { type: 'agent_token' | 'agent_reasoning' | 'synthesis_token' | 'plan_reasoning' }>
@@ -138,6 +139,10 @@ export interface CoordinatorDeps {
     forgetAgent(chatId: string, runId: string, agentId: string): void
     /** A step's declared write set as real paths; unresolvable entries dropped (pathPolicy.resolveWriteSet). */
     resolveWrites?(entries: string[]): string[]
+    /** The exfiltration guard (spec 3.7): resolves when a non-file tool call may run; throws McpDeniedError otherwise. */
+    exfilGate?(scope: ExfilScope, toolName: string, args: Record<string, unknown>): Promise<void>
+    /** Resume or re-run: taint lives in memory, so every agent of the run counts as tainted. */
+    taintRun?(runId: string): void
   }
   /** Push to the renderer (MULTI_AGENT_EVENT). */
   sendEvent(event: AgentEvent): void
@@ -444,6 +449,7 @@ export class MultiAgentRunCoordinator {
     if (event.type === 'wave_start') run.steps = [...(run.steps ?? []), ...event.steps]
     if (event.type === 'orchestrator_plan' || event.type === 'wave_start') this.noteWrites(run, event.steps)
     // A step that runs again starts with an empty read ledger: its earlier reads may be stale (spec 3.2).
+    if (event.type === 'rerun_start' || event.type === 'run_resumed') this.deps.fs?.taintRun?.(run.runId)
     if (event.type === 'rerun_start') for (const id of event.steps) this.deps.fs?.forgetAgent(run.chatId, run.runId, id)
     if (event.type === 'run_resumed') {
       for (const s of run.steps ?? []) if (!event.finishedSteps.includes(s.id)) this.deps.fs?.forgetAgent(run.chatId, run.runId, s.id)
@@ -481,6 +487,20 @@ export class MultiAgentRunCoordinator {
     const s = this.guard(() => this.deps.webSearchSettings?.())
     if (!s) return undefined
     return { pin: { webSearchProvider: s.webSearchProvider, exaSearchType: s.exaSearchType }, snapshot: runWebSearchSnapshot(s) }
+  }
+
+  /** Every step `stepId` depends on, directly or through others, nearest first (the approved plan's dependsOn). */
+  private ancestors(run: RunContext, stepId: string): string[] {
+    const byId = new Map((run.steps ?? []).map((s) => [s.id, s]))
+    const out: string[] = []
+    const todo = [...(byId.get(stepId)?.dependsOn ?? [])]
+    while (todo.length) {
+      const id = todo.shift()!
+      if (out.includes(id)) continue
+      out.push(id)
+      todo.push(...(byId.get(id)?.dependsOn ?? []))
+    }
+    return out
   }
 
   /** The steps' declared write sets, resolved to real paths; a step without one is read-only (spec 3.5). */
@@ -566,6 +586,9 @@ export class MultiAgentRunCoordinator {
         await reply(true, sanitizeToolResult(r.text), r.approval, r.toolError)
         return
       }
+      // Exfiltration guard (spec 3.7): before any other tool runs, whatever trust or session allow say.
+      const scope: ExfilScope = { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, hitlTimeoutMs: ctx.hitlTimeoutMs, ancestors: this.ancestors(run, pause.agentId) }
+      await this.deps.fs?.exfilGate?.(scope, `${pause.serverName}__${pause.toolName}`, pause.args)
       const result = pause.serverName === BUILTIN_SERVER
         ? await this.deps.mcp.callBuiltinForMultiAgent(pause.toolName, pause.args, ctx, () => this.deps.builtin.call(pause.toolName, pause.args, {
             runId: run.runId, chatId: run.chatId, agentId: pause.agentId,

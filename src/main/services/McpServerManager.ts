@@ -165,6 +165,8 @@ interface PendingPermission {
   chatId:     string
   /** `${runId}\u0000${agentId}` for multi-agent requests (per-agent trust). */
   agentKey?:  string
+  /** Exfiltration guard dialog: Allow once / Deny only; no session allow, no trust from its answer. */
+  exfil?:     boolean
   resolve:    (result: { approved: boolean; userNote: string }) => void
   timer:      ReturnType<typeof setTimeout>
 }
@@ -194,6 +196,8 @@ export class McpServerManager extends EventEmitter {
   private pendingPermissions = new Map<string, PendingPermission>()
   private sessionAllowList     = new Set<string>()
   private bypassAllPermissions = false
+  /** One-shot approvals from the exfiltration guard (`chatId__server__tool` → count), consumed by the next generic prompt. */
+  private onceGrants           = new Map<string, number>()
   /** serverName → agentIds with a proxied call in flight (for violation attribution). */
   private activeMultiAgentWorkers = new Map<string, Map<string, number>>()
   /**
@@ -460,10 +464,12 @@ export class McpServerManager extends EventEmitter {
     requiresApproval: boolean,
   ): Promise<{ approved: boolean; userNote: string; approval: ToolApproval }> {
     const trust = this.agentTrust.get(agentKey(ctx.runId, ctx.agentId))
+    const guardApproved = this._takeGrant(`${ctx.chatId}__${serverName}__${toolName}`)
     let perm: { approved: boolean; userNote: string }
     let approval: ToolApproval = { mode: 'auto', waitMs: 0 }
     if (this.bypassAllPermissions) perm = { approved: true, userNote: '' }
     else if (trust === 'block') { perm = { approved: false, userNote: `${ctx.role} is blocked for this run` }; approval = { mode: 'trusted', waitMs: 0 } }
+    else if (guardApproved) { perm = { approved: true, userNote: '' }; approval = { mode: 'asked', waitMs: 0 } }
     else if (trust === 'trust') { perm = { approved: true, userNote: '' }; approval = { mode: 'trusted', waitMs: 0 } }
     else if (this.sessionAllowList.has(`${ctx.chatId}__${serverName}__${toolName}`)) { perm = { approved: true, userNote: '' }; approval = { mode: 'trusted', waitMs: 0 } }
     else if (!ctx.requirePermissions && !requiresApproval) perm = { approved: true, userNote: '' }
@@ -477,6 +483,38 @@ export class McpServerManager extends EventEmitter {
     }
     if (!perm.approved) throw new McpDeniedError(perm.userNote, approval)
     return { ...perm, approval }
+  }
+
+  /**
+   * The exfiltration guard's dialog (docs/exfiltration-guard.md): the tool and its full arguments, Allow once or Deny.
+   * A model-facing name `server__tool` is shown as server and tool; a single-chat built-in as server "builtin".
+   */
+  requestExfilPermission(req: { chatId: string; toolName: string; args: Record<string, unknown>; agent?: McpToolPermissionRequest['agent']; timeoutMs?: number }): Promise<{ approved: boolean; userNote: string }> {
+    const [server, tool] = this._splitTool(req.toolName)
+    return this._awaitPermissionDialog(server, tool, req.args, req.chatId, { agent: req.agent, timeoutMs: req.timeoutMs, exfil: true })
+  }
+
+  /** After a guard approval, the same call's next generic prompt is skipped once. */
+  grantOnce(chatId: string, toolName: string): void {
+    const [server, tool] = this._splitTool(toolName)
+    const key = `${chatId}__${server}__${tool}`
+    this.onceGrants.set(key, (this.onceGrants.get(key) ?? 0) + 1)
+  }
+
+  isBypassAll(): boolean {
+    return this.bypassAllPermissions
+  }
+
+  private _splitTool(name: string): [string, string] {
+    const i = name.indexOf('__')
+    return i === -1 ? [BUILTIN_SERVER, name] : [name.slice(0, i), name.slice(i + 2)]
+  }
+
+  private _takeGrant(key: string): boolean {
+    const n = this.onceGrants.get(key) ?? 0
+    if (n <= 1) this.onceGrants.delete(key)
+    else this.onceGrants.set(key, n - 1)
+    return n > 0
   }
 
   /** Configured remote (HTTP) servers: their tools always send data off the computer (exfiltration guard). */
@@ -539,6 +577,11 @@ export class McpServerManager extends EventEmitter {
     if (!pending) return
     clearTimeout(pending.timer)
     this.pendingPermissions.delete(response.requestId)
+    if (pending.exfil) {
+      // The guard dialog offers Allow once / Deny only: no standing allow, no trust or block from its answer.
+      pending.resolve({ approved: response.approved, userNote: response.userNote })
+      return
+    }
     if (pending.agentKey && response.agentTrust) {
       this.agentTrust.set(pending.agentKey, response.agentTrust)
       if (response.agentTrust === 'block') {
@@ -852,10 +895,12 @@ export class McpServerManager extends EventEmitter {
     args:       Record<string, unknown>,
     chatId:     string,
   ): Promise<{ approved: boolean; userNote: string }> {
+    const sessionKey = `${chatId}__${serverName}__${toolName}`
+    const guardApproved = this._takeGrant(sessionKey)
     if (this.bypassAllPermissions) return { approved: true, userNote: '' }
     const entry = this.servers.get(serverName)
     if (!entry?.requiresApproval) return { approved: true, userNote: '' }
-    const sessionKey = `${chatId}__${serverName}__${toolName}`
+    if (guardApproved) return { approved: true, userNote: '' }
     if (this.sessionAllowList.has(sessionKey)) return { approved: true, userNote: '' }
     return this._awaitPermissionDialog(serverName, toolName, args, chatId)
   }
@@ -865,7 +910,7 @@ export class McpServerManager extends EventEmitter {
     toolName:   string,
     args:       Record<string, unknown>,
     chatId:     string,
-    options:    { agent?: McpToolPermissionRequest['agent']; timeoutMs?: number } = {},
+    options:    { agent?: McpToolPermissionRequest['agent']; timeoutMs?: number; exfil?: boolean } = {},
   ): Promise<{ approved: boolean; userNote: string }> {
     const requestId = randomUUID()
     const timeoutMs = options.timeoutMs ?? PERMISSION_TIMEOUT_MS
@@ -873,20 +918,22 @@ export class McpServerManager extends EventEmitter {
       const timer = setTimeout(() => {
         this.pendingPermissions.delete(requestId)
         this.emit('permissionExpired', requestId)
-        // Agents get a reason they can act on; single-model keeps its silent deny.
-        resolve({ approved: false, userNote: options.agent ? 'Approval timed out' : '' })
+        // Agents (and the guard) get a reason they can act on; single-model keeps its silent deny.
+        resolve({ approved: false, userNote: options.agent || options.exfil ? 'Approval timed out' : '' })
       }, timeoutMs)
       this.pendingPermissions.set(requestId, {
         serverName,
         toolName,
         chatId,
         agentKey: options.agent ? agentKey(options.agent.runId, options.agent.agentId) : undefined,
+        ...(options.exfil ? { exfil: true } : {}),
         resolve,
         timer,
       })
       const request: McpToolPermissionRequest = {
         serverName, toolName, args, requestId, chatId,
         ...(options.agent ? { agent: options.agent } : {}),
+        ...(options.exfil ? { exfil: true } : {}),
         timeoutMs,
       }
       this.emit('permissionRequest', request)
