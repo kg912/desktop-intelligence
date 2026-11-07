@@ -3,7 +3,7 @@
 // checks its path with pathPolicy first (the worker's own layer of the
 // three-layer boundary), then works only on the resolved real path.
 
-import { promises as fsp, type Dirent } from 'fs'
+import { promises as fsp, realpathSync, type Dirent } from 'fs'
 import { basename, dirname, join, relative, matchesGlob } from 'path'
 import { createHash, randomBytes } from 'crypto'
 import { resolveTarget, checkAccess, type FsGrant, type FsPolicyDeps } from './pathPolicy'
@@ -101,6 +101,11 @@ async function statOrNull(p: string): Promise<import('fs').Stats | null> {
   }
 }
 
+/** FIFOs, sockets and devices: reading one can block forever, so file tools refuse them. */
+function regularOnly(real: string, st: import('fs').Stats): void {
+  if (!st.isFile() && !st.isDirectory()) throw new FsOpError(`${real} is not a regular file; file tools work on regular files only.`)
+}
+
 function checkLedger(expected: unknown, buf: Buffer): void {
   if (typeof expected !== 'string') throw new FsOpError('Read the file with fs_read before editing it.')
   if (expected !== sha256(buf)) throw new FsOpError('The file changed since you last read it. Read it again.')
@@ -113,12 +118,16 @@ export async function atomicWrite(
   targetPath: string,
   data: Buffer,
   mode: number,
-  io: { rename?: (from: string, to: string) => Promise<void> } = {}
+  io: { rename?: (from: string, to: string) => Promise<void>; beforeOpen?: () => Promise<void> } = {}
 ): Promise<void> {
   const tmp = join(dirname(targetPath), `.${basename(targetPath)}.di-tmp-${randomBytes(4).toString('hex')}`)
   let fh: fsp.FileHandle | undefined
   try {
+    await io.beforeOpen?.()
     fh = await fsp.open(tmp, 'wx', mode)
+    // A parent swapped for a symlink since the path was checked would put the file elsewhere (Seatbelt still bounds
+    // it to the write grants); refuse before anything is renamed into place.
+    if (realpathSync.native(dirname(targetPath)) !== dirname(targetPath)) throw new FsOpError('The folder changed during the write; nothing was written.')
     await fh.writeFile(data)
     await fh.sync()
     await fh.close()
@@ -210,6 +219,7 @@ export async function fsRead(ctx: FsOpsContext, args: { path: unknown; offset?: 
   const { real, exists } = target(ctx, args.path, 'read')
   if (!exists) throw new FsOpError(`${real} does not exist.`)
   const st = await fsp.stat(real)
+  regularOnly(real, st)
   if (st.isDirectory()) throw new FsOpError(`${real} is a folder; use fs_list to see what is in it.`)
   if (st.size > READ_MAX_FILE) {
     throw new FsOpError(`${real} is too large to read (${(st.size / 1024 / 1024).toFixed(1)} MB; the limit is 20 MB).`)
@@ -381,7 +391,9 @@ export async function fsGrep(
   const max = int(args.max_results, 100, 1, 500)
   const fileGlob = typeof args.glob === 'string' && args.glob !== '' ? args.glob : null
 
-  const isDir = (await fsp.stat(real)).isDirectory()
+  const rootSt = await fsp.stat(real)
+  regularOnly(real, rootSt)
+  const isDir = rootSt.isDirectory()
   let files: string[] = [real]
   if (isDir) {
     files = []
@@ -489,6 +501,7 @@ export async function fsEdit(
   const { real, exists } = target(ctx, args.path, 'write')
   if (!exists) throw new FsOpError(`${real} does not exist. Use fs_write to create a file.`)
   const st = await fsp.stat(real)
+  regularOnly(real, st)
   if (st.isDirectory()) throw new FsOpError(`${real} is a folder; fs_edit edits files.`)
   const buf = await fsp.readFile(real)
   if (isBinary(buf)) throw new FsOpError(`${real} is a binary file; fs_edit edits text files only.`)
@@ -557,6 +570,7 @@ export async function fsWrite(
   let mode = 0o644
   if (exists) {
     const st = await fsp.stat(real)
+    regularOnly(real, st)
     if (st.isDirectory()) throw new FsOpError(`${real} is a folder; fs_write writes files.`)
     const buf = await fsp.readFile(real)
     checkLedger(args.expectedSha256, buf)
