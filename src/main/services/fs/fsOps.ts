@@ -27,6 +27,10 @@ export interface FsOpResult {
   queueWaitMs?: number
   /** Set by FsToolService when an edit dialog decided the call (multi-agent run timing). */
   approval?: { mode: 'trusted' | 'asked' | 'auto'; waitMs: number }
+  /** Dry run with capturePre (the change journal, spec 3.9): the file before the change (sha null = it does not exist;
+   *  base64 only up to capturePre bytes) and the hash of what the write would leave. */
+  pre?: { sha256: string | null; size: number; base64?: string }
+  postSha256?: string
 }
 
 /** An expected, user-facing failure: its message goes to the model as is. */
@@ -108,6 +112,23 @@ async function statOrNull(p: string): Promise<import('fs').Stats | null> {
 /** FIFOs, sockets and devices: reading one can block forever, so file tools refuse them. */
 function regularOnly(real: string, st: import('fs').Stats): void {
   if (!st.isFile() && !st.isDirectory()) throw new FsOpError(`${real} is not a regular file; file tools work on regular files only.`)
+}
+
+const CHANGED_DURING_APPROVAL = 'The file changed while waiting for approval. Read it again.'
+
+/** A journaled write carries the dry run's pre-image hash (null: the file must still not exist). */
+function checkPre(args: { expectedPreSha256?: unknown }, current: Buffer | null): void {
+  if (!('expectedPreSha256' in args)) return
+  if ((current ? sha256(current) : null) !== args.expectedPreSha256) throw new FsOpError(CHANGED_DURING_APPROVAL)
+}
+
+function captured(args: { capturePre?: unknown }, before: Buffer | null, after: Buffer): Pick<FsOpResult, 'pre' | 'postSha256'> {
+  if (typeof args.capturePre !== 'number') return {}
+  const size = before?.length ?? 0
+  return {
+    pre: { sha256: before ? sha256(before) : null, size, ...(before && size <= args.capturePre ? { base64: before.toString('base64') } : {}) },
+    postSha256: sha256(after),
+  }
 }
 
 function checkLedger(expected: unknown, buf: Buffer): void {
@@ -497,7 +518,7 @@ function snippet(text: string, regions: Array<[number, number]>): string {
 
 export async function fsEdit(
   ctx: FsOpsContext,
-  args: { path: unknown; old_string: unknown; new_string: unknown; replace_all?: unknown; expectedSha256?: unknown; dryRun?: boolean }
+  args: { path: unknown; old_string: unknown; new_string: unknown; replace_all?: unknown; expectedSha256?: unknown; dryRun?: boolean; capturePre?: unknown; expectedPreSha256?: unknown }
 ): Promise<FsOpResult> {
   if (typeof args.old_string !== 'string' || typeof args.new_string !== 'string') {
     throw new FsOpError('old_string and new_string must be strings.')
@@ -510,6 +531,7 @@ export async function fsEdit(
   const buf = await fsp.readFile(real)
   if (isBinary(buf)) throw new FsOpError(`${real} is a binary file; fs_edit edits text files only.`)
   checkLedger(args.expectedSha256, buf)
+  checkPre(args, buf)
   if (args.old_string === '') throw new FsOpError('old_string must not be empty.')
   if (args.old_string === args.new_string) throw new FsOpError('old_string and new_string are the same; nothing to change.')
 
@@ -544,9 +566,9 @@ export async function fsEdit(
       : `lines ${regions.map((r) => r[0]).join(', ')}`
   const summary = `Edited ${real}: replaced ${plural(used.length, 'occurrence')} (${where}).`
   const diff = unifiedDiff(text, next, basename(real), true)
-  if (args.dryRun) return { text: summary, diff: diff.text, added: diff.added, removed: diff.removed }
-
   const out = Buffer.concat([bom ? BOM : Buffer.alloc(0), Buffer.from(next, 'utf8')])
+  if (args.dryRun) return { text: summary, diff: diff.text, added: diff.added, removed: diff.removed, ...captured(args, buf, out) }
+
   await atomicWrite(real, out, st.mode & 0o7777)
   const after = await fsp.stat(real)
   const snip = snippet(next, regions)
@@ -563,7 +585,7 @@ export async function fsEdit(
 
 export async function fsWrite(
   ctx: FsOpsContext,
-  args: { path: unknown; content: unknown; expectedSha256?: unknown; dryRun?: boolean }
+  args: { path: unknown; content: unknown; expectedSha256?: unknown; dryRun?: boolean; capturePre?: unknown; expectedPreSha256?: unknown }
 ): Promise<FsOpResult> {
   if (typeof args.content !== 'string') throw new FsOpError('content must be a string.')
   const bytes = Buffer.byteLength(args.content, 'utf8')
@@ -572,26 +594,29 @@ export async function fsWrite(
 
   let before = ''
   let mode = 0o644
+  let current: Buffer | null = null
   if (exists) {
     const st = await fsp.stat(real)
     regularOnly(real, st)
     if (st.isDirectory()) throw new FsOpError(`${real} is a folder; fs_write writes files.`)
     const buf = await fsp.readFile(real)
     checkLedger(args.expectedSha256, buf)
+    current = buf
     before = stripBom(buf).text
     mode = st.mode & 0o7777
   } else if (ctx.deps.isDirectory(grant.path) !== true) {
     // Never create the granted folder itself (or anything above it).
     throw new FsOpError(`The granted folder ${grant.path} no longer exists.`)
   }
+  checkPre(args, current)
 
   const n = displayLines(args.content).length
   const summary = `${exists ? 'Overwrote' : 'Created'} ${real} (${plural(n, 'line')}).`
   const diff = unifiedDiff(before, args.content, basename(real), exists)
-  if (args.dryRun) return { text: summary, diff: diff.text, added: diff.added, removed: diff.removed }
+  const out = Buffer.from(args.content, 'utf8')
+  if (args.dryRun) return { text: summary, diff: diff.text, added: diff.added, removed: diff.removed, ...captured(args, current, out) }
 
   if (!exists) await fsp.mkdir(dirname(real), { recursive: true })
-  const out = Buffer.from(args.content, 'utf8')
   await atomicWrite(real, out, mode)
   const after = await fsp.stat(real)
   return {
@@ -601,4 +626,39 @@ export async function fsWrite(
     added: diff.added,
     removed: diff.removed,
   }
+}
+
+// ── restore (internal: the change journal's revert, never a model tool) ───────
+
+/**
+ * Put back a file a multi-agent run changed (spec 3.9), only while it is exactly what the run wrote (`expectedSha256`).
+ * `contentBase64` absent with `remove`: the run created it, so it is removed. `unchangedSha256` (an intent with no
+ * commit): a file still at that hash was never written, so there is nothing to undo.
+ */
+export async function fsRestore(
+  ctx: FsOpsContext,
+  args: { path: unknown; contentBase64?: unknown; remove?: unknown; expectedSha256?: unknown; unchangedSha256?: unknown }
+): Promise<FsOpResult & { outcome: 'restored' | 'unchanged' }> {
+  const { real, exists } = target(ctx, args.path, 'write')
+  let current: Buffer | null = null
+  let mode = 0o644
+  if (exists) {
+    const st = await fsp.stat(real)
+    regularOnly(real, st)
+    if (st.isDirectory()) throw new FsOpError(`${real} is a folder.`)
+    current = await fsp.readFile(real)
+    mode = st.mode & 0o7777
+  }
+  const now = current ? sha256(current) : null
+  if (now !== args.expectedSha256) {
+    if ('unchangedSha256' in args && now === args.unchangedSha256) return { text: `${real} was never changed.`, outcome: 'unchanged' }
+    throw new FsOpError('Changed after this run edited it; left as it is.')
+  }
+  if (args.remove === true) {
+    await fsp.rm(real)
+    return { text: `Removed ${real}.`, outcome: 'restored' }
+  }
+  if (typeof args.contentBase64 !== 'string') throw new FsOpError('Nothing to restore.')
+  await atomicWrite(real, Buffer.from(args.contentBase64, 'base64'), mode)
+  return { text: `Restored ${real}.`, outcome: 'restored' }
 }

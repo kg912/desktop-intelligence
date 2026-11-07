@@ -205,3 +205,9 @@ export function findQuoteRanges(text: string, quote: string): Array<[number, num
   }
   return out
 }
+
+/** A chat message is the run's answer when it is its final output, or that output followed by the deterministic
+ *  "Files changed in this run" block the coordinator appends from the change journal (multi-agent file access 3.9). */
+export function isRunAnswer(content: string, finalOutput: string | undefined): boolean {
+  return finalOutput !== undefined && (content === finalOutput || content.startsWith(`${finalOutput}\n\nFiles changed in this run:\n`))
+}

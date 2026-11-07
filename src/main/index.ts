@@ -10,7 +10,7 @@ import { is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { registerRagSettingsHandlers } from './ipc/ragSettingsHandlers'
 import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
-import { fsAccessBroker, multiAgentFs } from './services/fs/fsAccessInstance'
+import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
 import { modelConnectionManager, mtplxConnectionManager } from './managers/ModelConnectionManager'
@@ -414,6 +414,9 @@ app.whenReady().then(async () => {
   // Built-in file access requests (fs_request_access) — same queue as MCP approvals.
   fsAccessBroker.on('request', (req: FsAccessRequestEvent) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.FS_ACCESS_REQUEST, req)
+  })
+  fsJournalEvents.on('changed', (runId: string) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.FS_RUN_CHANGED, { runId })
   })
   fsAccessBroker.on('expired', (requestId: string) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.FS_ACCESS_EXPIRED, requestId)

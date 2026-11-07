@@ -5,6 +5,7 @@
  * AI    → left-aligned, transparent bg, full markdown + LaTeX + stats bar
  */
 
+import { isRunAnswer } from '../../lib/claimsView'
 import { useState, useEffect, useRef, useMemo, memo } from 'react'
 import { Paperclip, Plug, FileText } from 'lucide-react'
 import { isFsTool } from '../../lib/fsToolLabel'
@@ -919,7 +920,7 @@ function AssistantBubble({
             {/* Markdown content */}
             {content && (
               // Spec B 7a: the multi-agent run's answer message gets claim chips (only when it is that run's answer).
-              <ClaimLinkedMarkdown text={content} isStreaming={isStreaming} onlyIf={(links) => !isStreaming && content === links.view.finalOutput} />
+              <ClaimLinkedMarkdown text={content} isStreaming={isStreaming} onlyIf={(links) => !isStreaming && isRunAnswer(content, links.view.finalOutput)} />
             )}
           </>
         )}

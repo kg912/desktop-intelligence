@@ -239,3 +239,29 @@ describe('the exfiltration guard hook in proxyToolCall (spec 3.7)', () => {
     expect(t.taintRun.mock.calls).toEqual([['run-1'], ['run-1']])
   })
 })
+
+describe('the saved answer lists the files the run changed (spec 3.9)', () => {
+  it('appends the journal\'s block to the saved message, for a completed and a failed run; nothing when no file changed', async () => {
+    const t = setup()
+    const block = vi.fn((_c: string, _r: string) => 'Files changed in this run:\n- /Users/you/p/a.ts (+1 −1, 1.1)')
+    Object.assign(t.fs, { changedFilesBlock: block })
+    await t.start()
+    t.push({ type: 'task_complete', seq: 9, finalOutput: 'Done [1.1].', totalCostUsd: 0, totalTokens: 0 })
+    const db = (t.coordinator as unknown as { deps: { db: { saveAssistantMessage: ReturnType<typeof vi.fn> } } }).deps.db
+    expect(db.saveAssistantMessage.mock.calls[0][2]).toBe('Done [1.1].\n\nFiles changed in this run:\n- /Users/you/p/a.ts (+1 −1, 1.1)')
+    expect(block).toHaveBeenCalledWith('chat-1', 'run-1')
+
+    const f = setup()
+    Object.assign(f.fs, { changedFilesBlock: () => 'Files changed in this run:\n- /x (+1 −0, 1.1)' })
+    await f.start()
+    f.push({ type: 'task_failed', seq: 9, reason: 'boom', partialOutputs: {} })
+    const fdb = (f.coordinator as unknown as { deps: { db: { saveAssistantMessage: ReturnType<typeof vi.fn> } } }).deps.db
+    expect(fdb.saveAssistantMessage.mock.calls[0][2]).toBe('**Multi-agent run failed:** boom\n\nFiles changed in this run:\n- /x (+1 −0, 1.1)')
+
+    const n = setup()
+    Object.assign(n.fs, { changedFilesBlock: () => '' })
+    await n.start()
+    n.push({ type: 'task_complete', seq: 9, finalOutput: 'Done.', totalCostUsd: 0, totalTokens: 0 })
+    expect((n.coordinator as unknown as { deps: { db: { saveAssistantMessage: ReturnType<typeof vi.fn> } } }).deps.db.saveAssistantMessage.mock.calls[0][2]).toBe('Done.')
+  })
+})

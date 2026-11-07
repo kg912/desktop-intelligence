@@ -214,5 +214,23 @@ export function displayPath(path: string, home: string, max = 56): string {
   return tail.length + head.length + 3 > max ? `…/${parts.at(-1)}` : `${head}/…/${tail}`
 }
 
+/** FS_RUN_CHANGES row: one file a multi-agent run changed (from the change journal; spec 3.9, 3.11 item 5). */
+export interface FsFileChange {
+  path: string
+  created: boolean
+  added: number
+  removed: number
+  agents: string[]
+  /** Every change to it was reverted. */
+  reverted: boolean
+  changes: Array<{ seq: number; agentId: string; diff: string; state: 'intent' | 'commit' | 'abort' | 'reverted' }>
+}
+
+/** FS_REVERT_RUN result. */
+export interface FsRevertResult {
+  reverted: string[]
+  skipped: Array<{ path: string; reason: string }>
+}
+
 /** The built-in file tool names (main's fsToolSchemas is the source; a test keeps them equal). */
 export const FS_TOOL_NAME_LIST: readonly string[] = ['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write']

@@ -14,6 +14,8 @@ import {
   type FsAccessResponse,
   type FsAccessSettings,
   type FsChatGrantView,
+  type FsFileChange,
+  type FsRevertResult,
   type FsPickResult,
   type FsRoot,
   type FsSaveResult,
@@ -34,6 +36,9 @@ export interface FsHandlerDeps {
   now?: () => number
   /** Remote (HTTP) MCP server names: their tools can never be declared local. */
   remoteMcpServers?: () => string[]
+  /** The change journal's rows for a run, and its user-initiated revert (multi-agent file access 3.9). */
+  runChanges?: (runId: string) => FsFileChange[]
+  revertRun?: (runId: string, paths?: string[]) => Promise<FsRevertResult>
 }
 
 function checkRoot(path: string, deps: FsPolicyDeps): { ok: true; real: string } | { ok: false; reason: string } {
@@ -88,6 +93,15 @@ export function createFsAccessHandlers(d: FsHandlerDeps) {
     revokeChatGrant: (chatId: string, path: string): boolean => d.grants.revoke(chatId, path),
 
     respondAccess: (r: FsAccessResponse): void => d.respond(r),
+
+    runChanges: (runId: unknown): FsFileChange[] => (typeof runId === 'string' && d.runChanges ? d.runChanges(runId) : []),
+
+    async revertRun(req: { runId: unknown; paths?: unknown }): Promise<FsRevertResult> {
+      const paths = req?.paths
+      const valid = typeof req?.runId === 'string' && (paths === undefined || (Array.isArray(paths) && paths.every((p) => typeof p === 'string')))
+      if (!valid || !d.revertRun) return { reverted: [], skipped: [] }
+      return d.revertRun(req.runId as string, paths as string[] | undefined)
+    },
   }
 }
 
@@ -109,6 +123,8 @@ export async function registerFsAccessHandlers(): Promise<void> {
     },
     chatTitle: (chatId) => getAllChats().find((c) => c.id === chatId)?.title ?? null,
     remoteMcpServers: () => mcpServerManager.remoteServerNames(),
+    runChanges: fs.runChanges,
+    revertRun: fs.revertFsRun,
   })
   ipcMain.handle(IPC_CHANNELS.FS_GET_SETTINGS, () => h.getSettings())
   ipcMain.handle(IPC_CHANNELS.FS_SAVE_SETTINGS, (_e, raw: unknown) => h.saveSettings(raw))
@@ -116,4 +132,6 @@ export async function registerFsAccessHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.FS_LIST_CHAT_GRANTS, () => h.listChatGrants())
   ipcMain.handle(IPC_CHANNELS.FS_REVOKE_CHAT_GRANT, (_e, chatId: string, path: string) => h.revokeChatGrant(chatId, path))
   ipcMain.handle(IPC_CHANNELS.FS_ACCESS_RESPONSE, (_e, r: FsAccessResponse) => h.respondAccess(r))
+  ipcMain.handle(IPC_CHANNELS.FS_RUN_CHANGES, (_e, runId: unknown) => h.runChanges(runId))
+  ipcMain.handle(IPC_CHANNELS.FS_REVERT_RUN, (_e, req: { runId: unknown; paths?: unknown }) => h.revertRun(req))
 }

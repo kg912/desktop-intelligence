@@ -24,8 +24,11 @@ import type { FsOpResult } from './fsOps'
 import { FS_TOOLS, FS_REQUEST_TOOL } from './fsToolSchemas'
 import type { LMStudioTool, ToolApproval } from '../McpServerManager'
 import type { ExfilScope } from './ExfilGuard'
+import type { FsChangeJournal } from './FsChangeJournal'
 
-export type FsOp = 'read' | 'list' | 'glob' | 'grep' | 'edit' | 'write'
+const fmtBytes = (n: number): string => (n < 1024 * 1024 ? `${n} B` : `${Math.round(n / 1024 / 1024)} MB`)
+
+export type FsOp = 'read' | 'list' | 'glob' | 'grep' | 'edit' | 'write' | 'restore'
 
 export const FS_UNAVAILABLE = 'File access is unavailable: the tool sandbox is not running.'
 const FS_DISABLED = 'File access is turned off in Settings → File System Access.'
@@ -75,6 +78,10 @@ export interface FsToolServiceOptions {
   onFileResult?: (chatId: string, toolName: string, actor?: FsActor) => void
   /** The exfiltration guard (ExfilGuard.gate); single chat reaches it through fsToolService.exfilGate. */
   exfilGate?: (scope: ExfilScope, toolName: string, args: unknown) => Promise<void>
+  /** The change journal (spec 3.9): a worker's (actor's) writes are journaled; single chat never. */
+  journal?: FsChangeJournal
+  /** A journaled change was committed (the renderer's Files changed panel refreshes; FS_RUN_CHANGED). */
+  onJournal?: (runId: string) => void
   /** fs_request_access handling (FsAccessBroker). */
   broker?: {
     request: (chatId: string, args: Record<string, unknown>, opts?: { agent?: FsAccessAgent; timeoutMs?: number }) => Promise<string>
@@ -102,6 +109,10 @@ export interface FsCallOptions {
   /** Internal: compute the change without writing (edit approval). */
   dryRun?: boolean
   actor?: FsActor
+  /** Internal (journal): the dry run also returns the pre-image, up to this many bytes. */
+  capturePre?: number
+  /** Internal (journal): the real write must still find this pre-image hash (null: the file must not exist). */
+  expectedPre?: string | null
 }
 
 /** The read-ledger and queue scope: the chat id, or chat, run and agent joined by NUL (which no id contains). */
@@ -224,23 +235,71 @@ export class FsToolService {
     this.active.set(ac, { chatId: opts.chatId, ...(opts.actor ? { runId: opts.actor.runId } : {}) })
     const run = { ...opts, signal: ac.signal, dryRun: false }
     let approval: ToolApproval | void = undefined
+    const writes = op === 'edit' || op === 'write'
+    // A worker's writes are journaled (spec 3.9): dry run → approval (if asked) → intent → guarded write → commit.
+    const journal = writes && opts.actor ? this.o.journal : undefined
+    const asks = writes && !!this.o.requestEditApproval && this.asksBeforeEdit(opts.chatId, args.path)
     try {
-      if ((op === 'edit' || op === 'write') && this.asksBeforeEdit(opts.chatId, args.path) && this.o.requestEditApproval) {
-        const dry = await this.run(op, args, { ...run, dryRun: true })
+      let dry: FsOpResult | undefined
+      if (asks || journal) dry = await this.run(op, args, { ...run, dryRun: true, ...(journal ? { capturePre: journal.maxFileBytes } : {}) })
+      const real = resolveTarget(args.path as string, this.o.policyDeps)
+      const realPath = real.ok ? real.real : String(args.path)
+      if (asks && dry) {
         const lines = (dry.diff ?? '').split('\n')
         const diff =
           lines.length > APPROVAL_DIFF_LINES
             ? [...lines.slice(0, APPROVAL_DIFF_LINES), `… ${lines.length - APPROVAL_DIFF_LINES} more lines`].join('\n')
             : (dry.diff ?? '')
-        const real = resolveTarget(args.path as string, this.o.policyDeps)
-        approval = await abortable(this.o.requestEditApproval(opts.chatId, toolName, { path: real.ok ? real.real : String(args.path), summary: dry.text, diff }, opts.actor), ac.signal)
+        approval = await abortable(this.o.requestEditApproval!(opts.chatId, toolName, { path: realPath, summary: dry.text, diff }, opts.actor), ac.signal)
       }
-      const result = await this.run(op, args, run)
+      let result: FsOpResult
+      if (journal && dry?.pre && opts.actor) {
+        const pre = dry.pre
+        if (pre.sha256 !== null && pre.base64 === undefined) {
+          throw new FsToolError(`${realPath} is too large to change in a multi-agent run (the undo journal keeps at most ${fmtBytes(journal.maxFileBytes)} per file). Nothing was changed.`)
+        }
+        let seq: number
+        try {
+          seq = journal.intent({
+            chatId: opts.chatId, runId: opts.actor.runId, agentId: opts.actor.agentId, tool: toolName, path: realPath,
+            pre: pre.base64 === undefined ? null : Buffer.from(pre.base64, 'base64'), postSha256: dry.postSha256 ?? '', diff: dry.diff ?? '', added: dry.added ?? 0, removed: dry.removed ?? 0,
+          })
+        } catch (err) {
+          throw new FsToolError((err as Error).message)
+        }
+        try {
+          result = await this.run(op, args, { ...run, expectedPre: pre.sha256 })
+        } catch (err) {
+          journal.abort(opts.chatId, opts.actor.runId, seq)
+          throw err
+        }
+        journal.commit(opts.chatId, opts.actor.runId, seq, result.ledger?.sha256 ?? dry.postSha256 ?? '')
+        this.o.onJournal?.(opts.actor.runId)
+      } else {
+        result = await this.run(op, args, run)
+      }
       this.o.onFileResult?.(opts.chatId, toolName, opts.actor)
       return approval ? { ...result, approval } : result
     } finally {
       this.active.delete(ac)
     }
+  }
+
+  /**
+   * The change journal's revert (spec 3.9): put a file back through the worker's internal restore op, after the usual
+   * main-process write check against the chat's grants. Not reachable from any tool name.
+   */
+  async restore(chatId: string, path: string, content: Buffer | null, expectedSha256: string, unchangedSha256?: string | null): Promise<'restored' | 'unchanged'> {
+    this.assertAvailable()
+    const r = resolveTarget(path, this.o.policyDeps)
+    if (!r.ok) throw new FsToolError(r.reason)
+    const c = checkAccess(r.real, 'write', this.effectiveGrants(chatId), this.o.getSettings().blockedNames, this.o.policyDeps, path)
+    if (!c.ok) throw new FsToolError(c.reason)
+    const out = await this.request('restore', {
+      path: r.real, expectedSha256, ...(content ? { contentBase64: content.toString('base64') } : { remove: true }),
+      ...(unchangedSha256 !== undefined ? { unchangedSha256 } : {}),
+    }, undefined, chatId)
+    return (out as FsOpResult & { outcome?: 'restored' | 'unchanged' }).outcome ?? 'restored'
   }
 
   private asksBeforeEdit(chatId: string, path: unknown): boolean {
@@ -321,12 +380,14 @@ export class FsToolService {
     const c = checkAccess(r.real, level, this.effectiveGrants(opts.chatId), this.o.getSettings().blockedNames, deps, String(args.path))
     if (!c.ok) throw new FsToolError(c.reason)
 
-    // Only known model arguments pass; ledger hash, dryRun and maxChars are ours.
-    const { expectedSha256: _h, dryRun: _d, maxChars: _m, ...clean } = args
+    // Only known model arguments pass; ledger hash, dryRun, maxChars and the journal's fields are ours.
+    const { expectedSha256: _h, dryRun: _d, maxChars: _m, capturePre: _c, expectedPreSha256: _p, ...clean } = args
     const wargs: Record<string, unknown> = { ...clean, path: r.real }
     const scope = scopeOf(opts.chatId, opts.actor)
     if (level === 'write') wargs.expectedSha256 = this.o.ledger.get(scope, r.real)?.sha256
     if (opts.dryRun) wargs.dryRun = true
+    if (opts.dryRun && opts.capturePre !== undefined) wargs.capturePre = opts.capturePre
+    if (!opts.dryRun && opts.expectedPre !== undefined) wargs.expectedPreSha256 = opts.expectedPre
     if (op === 'read' && opts.maxChars) wargs.maxChars = opts.maxChars
 
     const result = await this.request(op, wargs, opts.signal, scope)

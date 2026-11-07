@@ -6,7 +6,7 @@ import { contextBridge, ipcRenderer, shell, webUtils, webFrame } from 'electron'
 import { IPC_CHANNELS } from '../shared/types'
 import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
-import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsPickResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
+import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type {
   ConnectionState,
   DaemonState,
@@ -264,6 +264,13 @@ const api = {
   fsListChatGrants: (): Promise<FsChatGrantView[]> => ipcRenderer.invoke(IPC_CHANNELS.FS_LIST_CHAT_GRANTS),
   fsRevokeChatGrant: (chatId: string, path: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.FS_REVOKE_CHAT_GRANT, chatId, path),
   fsRespondAccess: (response: FsAccessResponse): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.FS_ACCESS_RESPONSE, response),
+  fsRunChanges: (runId: string): Promise<FsFileChange[]> => ipcRenderer.invoke(IPC_CHANNELS.FS_RUN_CHANGES, runId),
+  fsRevertRun: (runId: string, paths?: string[]): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.FS_REVERT_RUN, { runId, ...(paths ? { paths } : {}) }),
+  onFsRunChanged: (cb: (e: { runId: string }) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, payload: { runId: string }): void => cb(payload)
+    ipcRenderer.on(IPC_CHANNELS.FS_RUN_CHANGED, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.FS_RUN_CHANGED, handler)
+  },
   onFsAccessRequest: (cb: (req: FsAccessRequestEvent) => void): (() => void) => {
     const h = (_: Electron.IpcRendererEvent, req: FsAccessRequestEvent): void => cb(req)
     ipcRenderer.on(IPC_CHANNELS.FS_ACCESS_REQUEST, h)

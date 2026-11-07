@@ -261,6 +261,9 @@ export const mockApi: ElectronAPI = {
   fsListChatGrants: async () => [],
   fsRevokeChatGrant: async () => true,
   fsRespondAccess: async () => {},
+  fsRunChanges: async () => [],
+  fsRevertRun: async () => ({ reverted: [], skipped: [] }),
+  onFsRunChanged: () => () => {},
   onFsAccessRequest: () => () => {},
   onFsAccessExpired: () => () => {},
 

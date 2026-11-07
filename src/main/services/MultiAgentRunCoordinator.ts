@@ -143,6 +143,8 @@ export interface CoordinatorDeps {
     exfilGate?(scope: ExfilScope, toolName: string, args: Record<string, unknown>): Promise<void>
     /** Resume or re-run: taint lives in memory, so every agent of the run counts as tainted. */
     taintRun?(runId: string): void
+    /** "Files changed in this run: …" from the change journal ('' when nothing changed); appended to the saved answer. */
+    changedFilesBlock?(chatId: string, runId: string): string
   }
   /** Push to the renderer (MULTI_AGENT_EVENT). */
   sendEvent(event: AgentEvent): void
@@ -621,7 +623,8 @@ export class MultiAgentRunCoordinator {
     this.deps.fs?.forgetRun(run.chatId, run.runId)
     this.deps.mcp.clearRunTrust(run.runId)
     try {
-      this.deps.db.saveAssistantMessage(run.chatId, randomUUID(), this.finalMessage(run, terminal))
+      const files = this.guard(() => this.deps.fs?.changedFilesBlock?.(run.chatId, run.runId)) ?? ''
+      this.deps.db.saveAssistantMessage(run.chatId, randomUUID(), files ? `${this.finalMessage(run, terminal)}\n\n${files}` : this.finalMessage(run, terminal))
     } catch (err) {
       console.warn('[MultiAgent] could not save the final message:', err)
     }

@@ -18,6 +18,10 @@ import { FsAccessBroker } from './FsAccessBroker'
 import { FsToolService } from './FsToolService'
 import { createWorkerFsBridge, getWorkerFsToolSchemas } from './workerFsTools'
 import { ExfilGuard } from './ExfilGuard'
+import { FsChangeJournal, revertRun, filesChangedBlock } from './FsChangeJournal'
+import { EventEmitter } from 'events'
+import { join } from 'path'
+import type { FsRevertResult } from '../../../shared/fsAccess'
 
 export const fsGrantStore = new FsGrantStore()
 export const fsReadLedger = new FsReadLedger()
@@ -45,6 +49,16 @@ export const fsAccessBroker = new FsAccessBroker({
   observe: (t) => observabilityService.emitFsAccess(t),
 })
 
+/** The change journal for multi-agent edits (spec 3.9); runs older than 14 days are purged at start. */
+export const fsChangeJournal = new FsChangeJournal(join(app.getPath('userData'), 'fs-journal'))
+try {
+  fsChangeJournal.purge()
+} catch (err) {
+  console.warn('[fs-journal] purge failed:', err)
+}
+/** 'changed' (runId): the renderer's Files changed panel refreshes (FS_RUN_CHANGED). */
+export const fsJournalEvents = new EventEmitter()
+
 export const fsToolService = new FsToolService({
   spawn: (spec) => sandboxService.spawnPersistent(spec),
   sandboxReady: () => getSandboxStatus().ready,
@@ -59,6 +73,8 @@ export const fsToolService = new FsToolService({
       : mcpServerManager.requestBuiltinPermission('fs', toolName, args, chatId),
   broker: fsAccessBroker,
   onFileResult: (chatId, toolName, actor) => exfilGuard.noteFileResult(chatId, toolName, actor),
+  journal: fsChangeJournal,
+  onJournal: (runId) => fsJournalEvents.emit('changed', runId),
   exfilGate: (scope, toolName, args) => exfilGuard.gate(scope, toolName, args),
 })
 fsToolServiceRef = fsToolService
@@ -90,8 +106,24 @@ export const multiAgentFs = {
   },
   exfilGate: (scope: Parameters<ExfilGuard['gate']>[0], toolName: string, args: Record<string, unknown>) => exfilGuard.gate(scope, toolName, args),
   taintRun: (runId: string) => exfilGuard.taintRun(runId),
+  changedFilesBlock: (chatId: string, runId: string) => filesChangedBlock(fsChangeJournal.changes(chatId, runId)),
   forgetAgent: (chatId: string, runId: string, agentId: string) => fsToolService.forgetAgent(chatId, runId, agentId),
   resolveWrites: (entries: string[]) => resolveWriteSet(entries, fsPolicyDeps),
+}
+
+/** FS_RUN_CHANGES: the journal's rows for a run (any chat). */
+export function runChanges(runId: string) {
+  const chatId = fsChangeJournal.findChat(runId)
+  return chatId ? fsChangeJournal.changes(chatId, runId) : []
+}
+
+/** FS_REVERT_RUN: user-initiated, through the sandboxed worker's restore op (never a model tool). */
+export async function revertFsRun(runId: string, paths?: string[]): Promise<FsRevertResult> {
+  const chatId = fsChangeJournal.findChat(runId)
+  if (!chatId) return { reverted: [], skipped: [] }
+  const result = await revertRun(fsChangeJournal, chatId, runId, (path, content, expected, unchanged) => fsToolService.restore(chatId, path, content, expected, unchanged), paths)
+  fsJournalEvents.emit('changed', runId)
+  return result
 }
 
 /** A deleted chat loses its grants, denials, ledger and pending requests. */
@@ -101,4 +133,5 @@ export function forgetFsChat(chatId: string): void {
   fsReadLedger.clearChat(chatId)
   fsReadLedger.clearScopePrefix(`${chatId}\x00`) // its multi-agent runs' agents
   exfilGuard.forgetChat(chatId)
+  fsChangeJournal.forgetChat(chatId)
 }

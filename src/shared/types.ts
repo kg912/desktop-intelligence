@@ -480,6 +480,9 @@ export const IPC_CHANNELS = {
   FS_ACCESS_REQUEST:    'fs:accessRequest',   // main→renderer
   FS_ACCESS_RESPONSE:   'fs:accessResponse',  // renderer→main
   FS_ACCESS_EXPIRED:    'fs:accessExpired',   // main→renderer (timed out / chat aborted)
+  FS_RUN_CHANGES:       'fs:runChanges',      // multi-agent run: files it changed (change journal)
+  FS_REVERT_RUN:        'fs:revertRun',
+  FS_RUN_CHANGED:       'fs:runChanged',      // main→renderer: a run's journal changed
 
   // ── Sandbox violations — observability panel (Phase 3) ────────
   OBS_LIST_SANDBOX_VIOLATIONS:  'obs:listSandboxViolations',
