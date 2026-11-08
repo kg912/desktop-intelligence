@@ -44,11 +44,12 @@ function accessStatus(text: string): FsPillLabel['status'] {
 }
 
 export function fsToolLabel(
-  toolName: string,
+  name: string,
   args: Record<string, unknown> = {},
-  result: { formattedContent?: string; toolDiff?: string } = {}
+  result: { formattedContent?: string; toolDiff?: string; added?: number; removed?: number } = {}
 ): FsPillLabel {
   const out = result.formattedContent ?? ''
+  const toolName = name.replace(/^builtin__/, '') // a multi-agent worker's name for the same tool
   switch (toolName) {
     case 'fs_read': {
       const head = out.split('\n')[0]
@@ -59,8 +60,9 @@ export function fsToolLabel(
     case 'fs_edit':
     case 'fs_write': {
       const verb = toolName === 'fs_edit' ? 'Edited' : 'Wrote'
-      if (!result.toolDiff) return { icon: 'edit', text: `${verb} ${base(args.path, 'file')}` }
-      const { added, removed } = diffCounts(result.toolDiff)
+      const counts = result.toolDiff ? diffCounts(result.toolDiff) : result.added !== undefined ? { added: result.added, removed: result.removed ?? 0 } : null
+      if (!counts) return { icon: 'edit', text: `${verb} ${base(args.path, 'file')}` }
+      const { added, removed } = counts
       return { icon: 'edit', text: `${verb} ${base(args.path, 'file')} · +${added} −${removed}`, added, removed }
     }
     case 'fs_grep':
@@ -76,4 +78,24 @@ export function fsToolLabel(
       return { icon: 'access', text: `Requested access to ${displayPath(p, '', 40)}`, status: accessStatus(out) }
     }
   }
+}
+
+/** A multi-agent worker's tool row (multi-agent file access spec 3.11 item 4): the pill label for a built-in file tool,
+ *  else null. The path and edit counts Electron attached to tool_done win over the args preview, which may be cut. */
+export function workerFsLabel(item: {
+  tool: string
+  server: string
+  argsPreview: string
+  done?: { resultPreview: string; fs?: { path: string; added?: number; removed?: number } }
+}): FsPillLabel | null {
+  if (item.server !== 'builtin' || !isFsTool(item.tool)) return null
+  let args: Record<string, unknown> = {}
+  try {
+    const parsed = JSON.parse(item.argsPreview)
+    if (parsed && typeof parsed === 'object') args = parsed
+  } catch {
+    /* a preview cut mid-way: rely on Electron's summary */
+  }
+  const fs = item.done?.fs
+  return fsToolLabel(item.tool, fs ? { ...args, path: fs.path } : args, { formattedContent: item.done?.resultPreview, added: fs?.added, removed: fs?.removed })
 }

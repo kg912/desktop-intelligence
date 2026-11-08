@@ -329,7 +329,7 @@ export function FsAccessSettingsPanel() {
         }}
         onKeyDown={(e) => e.key === 'Enter' && addTool()}
         placeholder="Add a tool (server__tool or server)"
-        className="mt-1.5 w-[260px] rounded-md bg-black/30 px-2.5 py-1.5 font-mono text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-red-800 disabled:opacity-40"
+        className="mt-1.5 w-[300px] max-w-full rounded-md bg-black/30 px-2.5 py-1.5 font-mono text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-red-800 disabled:opacity-40"
         style={{ border: HAIR2 }}
       />
       {toolError && <p className="text-[11.5px] text-red-400 mt-1">{toolError}</p>}

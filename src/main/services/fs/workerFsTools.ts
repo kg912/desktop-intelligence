@@ -29,6 +29,9 @@ export interface WorkerFsResult {
   approval?: ToolApproval
   /** A recoverable file tool error: its message goes to the worker as is, not as a denial. */
   toolError?: true
+  /** An edit or write: its line counts (the agent view's pill). */
+  added?: number
+  removed?: number
 }
 
 export function createWorkerFsBridge(d: {
@@ -42,7 +45,7 @@ export function createWorkerFsBridge(d: {
       const actor = { runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs }
       try {
         const r = await d.service.call(toolName, args, { chatId: ctx.chatId, maxChars: WORKER_FS_MAX_CHARS, actor })
-        return { text: r.text, approval: r.approval ?? approval }
+        return { text: r.text, approval: r.approval ?? approval, ...(r.added !== undefined ? { added: r.added, removed: r.removed ?? 0 } : {}) }
       } catch (err) {
         if (err instanceof FsToolError) return { text: err.message, toolError: true, approval }
         throw err

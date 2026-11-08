@@ -184,6 +184,8 @@ interface RunContext {
   searches: Map<string, WorkerSearchInfo>
   /** stepId → its declared write set, resolved (multi-agent file access spec 3.5). No entry: read-only. */
   writes: Map<string, string[]>
+  /** callId → a worker file call's path and counts, until the sidecar's tool_done for it arrives (the agent view's pill). */
+  fsCalls?: Map<string, { path: string; added?: number; removed?: number }>
 }
 
 interface RunSearch { pin: SearchPin; snapshot: RunWebSearch | null }
@@ -481,6 +483,11 @@ export class MultiAgentRunCoordinator {
         run.searches.delete(event.callId)
         return { ...event, search }
       }
+      const fs = run.fsCalls?.get(event.callId)
+      if (fs) {
+        run.fsCalls!.delete(event.callId)
+        return { ...event, fs }
+      }
     }
     return event
   }
@@ -585,6 +592,10 @@ export class MultiAgentRunCoordinator {
     try {
       if (this.deps.fs && isWorkerFsTool(pause.serverName, pause.toolName)) {
         const r = await this.deps.fs.call(pause.toolName, pause.args, { ...ctx, writes: run.writes.get(pause.agentId) ?? [] })
+        if (pause.callId && typeof pause.args.path === 'string') {
+          run.fsCalls = run.fsCalls ?? new Map()
+          run.fsCalls.set(pause.callId, { path: pause.args.path, ...(r.added !== undefined ? { added: r.added, removed: r.removed ?? 0 } : {}) })
+        }
         await reply(true, sanitizeToolResult(r.text), r.approval, r.toolError)
         return
       }

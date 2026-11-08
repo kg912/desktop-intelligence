@@ -3,6 +3,7 @@
 // opening or closing it never touches the agent. Permissions come from the same request
 // list as the agent rows, so resolving here or there is one action.
 
+import { workerFsLabel } from '../../lib/fsToolLabel'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { ClaimLinkedMarkdown } from './ClaimLinks'
@@ -261,13 +262,16 @@ function LiveOutput({ agent, pending }: { agent: AgentView; pending: number }) {
 }
 
 function ToolCard({ item, state, expanded = false }: { item: ToolItem; state: string; expanded?: boolean }) {
+  const fsLabel = workerFsLabel(item)
   const tone = state === 'allowed' ? 'text-[#4ade80]' : state === 'waiting' ? 'text-[#e6b422]' : state === 'queued' ? 'text-ma-mute' : state === 'running' ? 'text-ma-redtext' : 'text-[#ff8c88]'
   return (
     <div className="overflow-hidden rounded-[10px] border-[0.5px] border-white/[0.07]" data-testid={`focus-tool-${item.callId}`}>
       <div className="flex items-center gap-2.5 bg-white/[0.03] px-3.5 py-2">
-        <span className={cn('flex-none font-mono text-[12px]', tone)}>{item.tool}</span>
+        {fsLabel
+          ? <span className={cn('min-w-0 flex-1 truncate font-mono text-[12px]', tone)} title={item.argsPreview}>{fsLabel.text}</span>
+          : <span className={cn('flex-none font-mono text-[12px]', tone)}>{item.tool}</span>}
         {item.done?.search && <ProviderChip provider={item.done.search.provider} label={webSearchLabel(item.done.search.provider)} />}
-        <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ma-mute" title={item.argsPreview}>{item.argsPreview}</span>
+        {!fsLabel && <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ma-mute" title={item.argsPreview}>{item.argsPreview}</span>}
         <span className={cn('flex-none font-mono text-[11px]', tone)}>{state}</span>
       </div>
       {item.done && (

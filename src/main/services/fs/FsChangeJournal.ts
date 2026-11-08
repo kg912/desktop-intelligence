@@ -12,7 +12,6 @@ export const JOURNAL_MAX_FILE_BYTES = 5 * 1024 * 1024
 export const JOURNAL_MAX_RUN_BYTES = 200 * 1024 * 1024
 export const JOURNAL_RETENTION_MS = 14 * 24 * 3600 * 1000
 const DIFF_MAX_LINES = 2000
-export const CHANGED_AFTER = 'Changed after this run edited it; left as it is.'
 
 /** intent: about to write; commit: written; abort: the write failed (nothing changed); reverted: undone by the person. */
 export type JournalState = 'intent' | 'commit' | 'abort' | 'reverted'

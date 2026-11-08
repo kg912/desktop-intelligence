@@ -66,7 +66,7 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
                 ? 'DI wants to change a file in a folder you allowed.'
                 : agent
                   ? `${agent.role} Agent (${agent.model || 'default model'}) is requesting access to ${displayToolName}.`
-                  : 'The assistant wants to call an MCP tool.'}
+                  : guard ? `The assistant wants to call ${displayToolName}.` : 'The assistant wants to call an MCP tool.'}
             </p>
             {remaining !== null && (
               <p className="text-[10px] text-content-muted mt-1">Auto-denies in {remaining}</p>
@@ -82,6 +82,13 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
 
         {fileEdit && (
           <div>
+            {agent && (
+              <div className="flex items-center gap-2 text-xs mb-2">
+                <Bot className="w-3.5 h-3.5 text-accent-500 flex-shrink-0" />
+                <span className="text-content-muted">Agent:</span>
+                <span data-testid="fs-edit-agent" className="text-content-primary font-mono">{agent.agentId} · {agent.role}</span>
+              </div>
+            )}
             <div
               data-testid="fs-edit-path"
               className="font-mono text-[12.5px] text-content-primary bg-black/35 rounded-[7px] px-2.5 py-2 break-all"
@@ -119,7 +126,7 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
         </div>}
 
         {guard && (
-          <pre data-testid="exfil-args" className="text-xs font-mono text-content-secondary bg-black/40 rounded-lg px-3 py-2.5 overflow-auto max-h-56 border border-surface-border/50 whitespace-pre-wrap break-all">
+          <pre data-testid="exfil-args" className="text-xs font-mono text-content-secondary bg-black/40 rounded-lg px-3 py-2.5 overflow-auto max-h-56 border border-surface-border/50 whitespace-pre-wrap break-words">
             {argsJson}
           </pre>
         )}
@@ -174,7 +181,7 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
               className="px-3 py-1.5 text-xs rounded border border-surface-border text-content-secondary
                          hover:text-content-primary disabled:opacity-40 transition-colors"
             >
-              Allow all from this agent
+              {fileEdit ? 'Allow all edits from this agent' : 'Allow all from this agent'}
             </button>
           </div>
         )}

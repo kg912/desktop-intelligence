@@ -8,7 +8,7 @@ import { basename, dirname, join, relative, matchesGlob } from 'path'
 import { createHash, randomBytes } from 'crypto'
 import { resolveTarget, checkAccess, type FsGrant, type FsPolicyDeps } from './pathPolicy'
 import type { LedgerEntry } from './FsReadLedger'
-import type { FsAccessLevel } from '../../../shared/fsAccess'
+import { REVERT_CHANGED_AFTER, type FsAccessLevel } from '../../../shared/fsAccess'
 
 export interface FsOpsContext {
   grants: FsGrant[]
@@ -652,7 +652,7 @@ export async function fsRestore(
   const now = current ? sha256(current) : null
   if (now !== args.expectedSha256) {
     if ('unchangedSha256' in args && now === args.unchangedSha256) return { text: `${real} was never changed.`, outcome: 'unchanged' }
-    throw new FsOpError('Changed after this run edited it; left as it is.')
+    throw new FsOpError(REVERT_CHANGED_AFTER)
   }
   if (args.remove === true) {
     await fsp.rm(real)

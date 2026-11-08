@@ -226,6 +226,9 @@ export interface FsFileChange {
   changes: Array<{ seq: number; agentId: string; diff: string; state: 'intent' | 'commit' | 'abort' | 'reverted' }>
 }
 
+/** Why a revert left a file alone (worker restore op; the Files changed panel shortens it). */
+export const REVERT_CHANGED_AFTER = 'Changed after this run edited it; left as it is.'
+
 /** FS_REVERT_RUN result. */
 export interface FsRevertResult {
   reverted: string[]

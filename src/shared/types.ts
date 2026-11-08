@@ -1009,6 +1009,8 @@ export interface ToolDoneEvent extends AgentEventBase {
   toolMs?:       number
   /** Added by Electron for a worker web search: its search_call record, summarised. Absent on older traces. */
   search?:       WorkerSearchInfo
+  /** Added by Electron for a worker file tool: the target path and, for an edit or write, the line counts. */
+  fs?:           { path: string; added?: number; removed?: number }
 }
 
 export interface RetryEvent extends AgentEventBase {

@@ -43,7 +43,7 @@ export type TimelineItem =
   | { kind: 'reasoning'; attempt: number; text: string; startedAt: number; endedAt: number }
   | {
       kind: 'tool'; attempt: number; callId: string; tool: string; server: string; argsPreview: string; startedAt: number
-      done?: { ok: boolean; durationMs: number; resultPreview: string; resultChars: number; search?: WorkerSearchInfo }
+      done?: { ok: boolean; durationMs: number; resultPreview: string; resultChars: number; search?: WorkerSearchInfo; fs?: { path: string; added?: number; removed?: number } }
     }
   | { kind: 'output'; attempt: number; text: string }
   | ({ kind: 'gate' } & ReflectionView)
@@ -357,7 +357,7 @@ function applyEvent(view: RunView, event: AgentEvent): RunView {
       return updateAgent(next, event.agentId, (a) => ({
         timeline: a.timeline.map((item) =>
           item.kind === 'tool' && item.callId === event.callId && item.attempt === event.attempt
-            ? { ...item, done: { ok: event.ok, durationMs: event.durationMs, resultPreview: event.resultPreview, resultChars: event.resultChars, ...(event.search && { search: event.search }) } }
+            ? { ...item, done: { ok: event.ok, durationMs: event.durationMs, resultPreview: event.resultPreview, resultChars: event.resultChars, ...(event.search && { search: event.search }), ...(event.fs && { fs: event.fs }) } }
             : item
         ),
       }))

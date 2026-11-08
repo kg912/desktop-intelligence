@@ -16,7 +16,10 @@ import type { ClaimTarget } from './ClaimsDrawer'
 import { ClaimLinkedMarkdown } from './ClaimLinks'
 import { CoverageSection } from './CoveragePanel'
 import { GanttView } from './GanttView'
+import { displayPath } from '../../../../shared/fsAccess'
+import { workerFsLabel } from '../../lib/fsToolLabel'
 import { PlanEditor } from './PlanEditor'
+import { FsRunChangesPanel } from './FsRunChangesPanel'
 import { RunActionsContext } from './RunActions'
 import { approvalQueues, argsSummary, bareTool, inboxSummary, nextWaiting, trustToolResponses } from '../../lib/approvalQueue'
 import { PlanningStage, PlanningStepper } from './PlanningStage'
@@ -207,6 +210,7 @@ export function MultiAgentSidebarView(props: Props) {
           <AgentCards view={view} now={now} config={config} requestsByAgent={requestsByAgent} onRespondPermission={onRespondPermission} focusAgentId={focusAgentId} onOpenAgent={props.onOpenAgent} />
         )}
         <CoverageSection view={view} config={config} readOnly={readOnly} onAssess={props.onAssess} />
+        {view.runId && <FsRunChangesPanel runId={view.runId} live={live} />}
         {view.phase === 'failed' && view.failureReason && view.steps.length > 0 && (
           <p className="rounded-xl border-[0.5px] border-ma-red/35 bg-ma-red/[0.08] p-3 text-[12.5px] text-ma-redtext">Run failed: {view.failureReason}</p>
         )}
@@ -379,7 +383,19 @@ export function Preflight({ view, config, estimate, onApprove, onCancel }: {
               <span className="block font-mono text-[11.5px] text-ma-mute">
                 {s.role}{s.dependsOn?.length ? ` · after ${s.dependsOn.join(', ')}` : ' · starts immediately'}
                 {s.condition && <span className="text-ma-amber" data-testid={`preflight-condition-${s.id}`}> · {s.condition}; skipped automatically when the condition fails</span>}
+                {s.chainReason && <span data-testid={`preflight-chain-${s.id}`} className="block">{s.chainReason}</span>}
               </span>
+              {/* Multi-agent file access 3.11 item 2: what this step may modify; read-only steps show nothing. */}
+              {!!s.writes?.length && (
+                <span data-testid={`preflight-writes-${s.id}`} className="mt-1 flex flex-wrap gap-1">
+                  {s.writes.map((w) => (
+                    <span key={w} data-testid="write-chip" title={w} className="max-w-full truncate rounded-[5px] border-[0.5px] border-white/[0.09] px-1.5 font-mono text-[10.5px] leading-[18px] text-ma-soft">{displayPath(w, '', 48)}</span>
+                  ))}
+                </span>
+              )}
+              {!!s.writesDropped?.length && (
+                <span data-testid={`preflight-writes-dropped-${s.id}`} className="mt-0.5 block font-mono text-[11px] text-ma-amber">not allowed: {s.writesDropped.join(', ')}</span>
+              )}
             </span>
           </li>
         ))}
@@ -817,14 +833,16 @@ function TraceItem({ item, attemptLabel, streaming, agentId, webSearch }: { item
       const done = item.done
       // The call's own record wins; while it runs, the run snapshot says which provider it goes to.
       const provider = done?.search?.provider ?? (webSearch && isWebSearchToolName(item.tool) ? webSearch.provider : undefined)
+      // Multi-agent file access 3.11 item 4: a built-in file tool reads like the single-chat pill.
+      const fsLabel = workerFsLabel(item)
       return (
         <div className="ma-ev" data-k="tool">
           <i className="ma-k" />
           <div className="flex gap-2 text-[12px] text-ma-mute">Tool call{attemptLabel}{done && <span className="font-mono">· {(done.durationMs / 1000).toFixed(1)}s</span>}</div>
           <button onClick={() => setExpanded((x) => !x)} className="mt-1.5 flex w-full items-center gap-2.5 rounded-lg border-[0.5px] border-white/[0.09] bg-ma-bg2 px-2.5 py-2 text-left font-mono text-[12px]">
-            <span className="text-[#ff9a97]">{item.tool}</span>
+            {fsLabel ? <span className="min-w-0 flex-1 truncate text-[#ff9a97]" title={item.argsPreview}>{fsLabel.text}</span> : <span className="text-[#ff9a97]">{item.tool}</span>}
             {provider && <ProviderChip provider={provider} label={webSearchLabel(provider)} />}
-            <span className="min-w-0 flex-1 truncate text-ma-mute">{item.argsPreview}</span>
+            {!fsLabel && <span className="min-w-0 flex-1 truncate text-ma-mute">{item.argsPreview}</span>}
             <span className={done && !done.ok ? 'text-[#ff8c88]' : 'text-ma-mute'}>
               {!done ? 'running…' : done.ok ? `${done.resultChars.toLocaleString()} chars` : 'not run'}
             </span>

@@ -65,6 +65,11 @@ export function FsAccessDialog({ request, onRespond, pickFolder }: FsAccessDialo
           </div>
         </div>
 
+        {request.agent && (
+          <p data-testid="fs-access-agent" className="font-mono text-[11.5px] text-content-secondary mt-1">
+            {request.agent.agentId} · {request.agent.role} is asking
+          </p>
+        )}
         <div data-testid="fs-access-path" className="font-mono text-[12.5px] text-content-primary bg-black/35 rounded-[7px] px-2.5 py-2 mt-1.5 mb-1 break-all" style={{ border: HAIR2 }}>
           {path}
         </div>
@@ -77,6 +82,9 @@ export function FsAccessDialog({ request, onRespond, pickFolder }: FsAccessDialo
           </p>
         )}
 
+        {request.agent && (
+          <p data-testid="fs-access-openrouter" className="text-[11.5px] text-content-muted mt-2">Multi-agent runs send file contents to the OpenRouter models they use.</p>
+        )}
         <p className="font-mono text-[10.5px] text-content-muted mt-2.5">Reason from the model</p>
         <blockquote className="text-xs text-content-secondary border-l-2 border-white/[0.12] pl-2.5 py-0.5 my-2.5">{request.reason}</blockquote>
 
