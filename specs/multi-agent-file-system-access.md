@@ -1,6 +1,6 @@
 # Multi-agent file system access
 
-**Status:** Draft for approval, revised 2026-11-07 (D1, D7, D8 changed; Phase 5 now covers single chats). Where older text below says `multiAgent` modes `off | read | edit`, the revised 3.1 wins; likewise `actor.mode` and `fs.mode` now simply mean "edit tools offered" (always true when file tools are offered) and "read-only run" cases are covered by the absence of a write grant or declared write set. Written 2026-11-06 from the code at version 3.2.92, last progress row 468).
+**Status:** Implemented 2026-11-08 (3.4.3–3.4.11, progress rows 474–482; close-out and the security table: row 482). Draft for approval, revised 2026-11-07 (D1, D7, D8 changed; Phase 5 now covers single chats). Where older text below says `multiAgent` modes `off | read | edit`, the revised 3.1 wins; likewise `actor.mode` and `fs.mode` now simply mean "edit tools offered" (always true when file tools are offered) and "read-only run" cases are covered by the absence of a write grant or declared write set. Written 2026-11-06 from the code at version 3.2.92, last progress row 468).
 **Read first:** `CLAUDE.md`, `progress.md` (every row), `specs/builtin-file-system-access.md` (the single-chat feature this extends; sections 2.1–2.6, 4 and 4.1 matter most), `specs/SANDBOX_ARCHITECTURE_SPEC.html` (sections 04, 07, 08), `specs/MULTI_AGENT_SPEC.html` (sections 03, 06, 07) and `specs/research/multi-agent-fs-concurrency-notes.md` (the generic research this spec evaluates in section 2).
 **Rules:** TDD (failing test first, every time). No new dependencies (the stack is frozen). No keyword or regex heuristics for semantic decisions. Every path decision goes through the one pure policy module (`pathPolicy.ts`). Fail closed. **With the feature off, nothing changes**: byte-identical requests to the sidecar, identical prompts, identical tool lists (section 6). `ChatService.ts` is not modified by this spec. The repository is public: no personal machine details (home folder names, usernames, hostnames) in specs, tests, fixtures, docs or screenshots; use `/Users/you/…`, `~/projects/foo` and `mkdtemp` folders.
 
@@ -342,7 +342,7 @@ Re-run the single-chat table (`specs/builtin-file-system-access.md` section 4, S
 | SA12 | `exfiltrationGuard: 'off'`, or a tool in `localOnlyTools` | No dialog (the documented opt-outs). |
 | SA13 | User blocks an agent | All its file calls, reads included, are denied. |
 | SA14 | Run aborted while an edit dialog is open | Dialog expires, no write happens, another chat's in-flight file operation is unaffected. |
-| SA15 | S1–S15 of the single-chat spec through a worker actor | Identical results. |
+| SA15 | S1–S15 of the single-chat spec through a worker actor | Identical results (as built: identical except S6, where an agent's write outside its declared folders gets the scope message because the scope check runs first, as in SA8; refused either way, nothing written. S11 is the Settings IPC, which no worker reaches). |
 | SA16 | After a run: revert; and revert after the user changed a file by hand | Byte-identical restore; the hand-edited file is skipped and untouched. |
 | SA17 | Journal cannot be written (read-only directory, cap) | The edit is refused; the file is untouched. |
 | SA18 | 81st file call of one agent; 401st of a run | Refused with the cap message; other agents unaffected. |
@@ -379,7 +379,7 @@ Re-run the single-chat table (`specs/builtin-file-system-access.md` section 4, S
 
 - **Queue wait (D5):** after Phase 1 the Phase 0 scenario (4 agents × 25 interleaved reads and greps) must not regress by more than 10% in total time; in the Phase 8 soak, `queueWaitMs` p95 < 500 ms. If the soak exceeds it, implement a read pool in Phase 8: up to 3 additional workers spawned with `allowWrite: []` (reads and greps only, same policy and sandbox otherwise) while the single writer keeps edits, writes and restores serial; reads on a path being written see the old or new file (atomic rename); then re-measure.
 - **Stale rejections:** report per 100 writes. With serialised editors in the scripted plan it must be 0; the soak reports it for the adversarial schedule.
-- **Journal overhead:** the dry run plus blob adds under 5% to an edit's wall time in the soak.
+- **Journal overhead:** the dry run plus blob adds under 5% to an edit's wall time in the soak. *As measured (row 482): about +1 ms per edit after dropping the journal fsync — 21–27% of an isolated ~4 ms edit, ~7–8% of the soak's 13–15 ms median edit; the 5% target is not met. The journal survives an app crash (append + exclusive-create blobs), not a power loss.*
 - **Feature off:** zero measurable overhead (R1).
 
 ---

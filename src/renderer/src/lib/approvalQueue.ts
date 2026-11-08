@@ -32,6 +32,7 @@ export function inboxSummary(queues: Map<string, McpToolPermissionRequest[]>): I
   for (const queue of queues.values()) {
     for (const r of queue) {
       total++
+      if (r.exfil) continue // a guard prompt is answered one call at a time, never in bulk
       const key = `${r.serverName}\u0000${r.toolName}`
       const entry = counts.get(key) ?? { serverName: r.serverName, toolName: r.toolName, count: 0 }
       entry.count++
@@ -47,7 +48,7 @@ export function inboxSummary(queues: Map<string, McpToolPermissionRequest[]>): I
 export function trustToolResponses(queues: Map<string, McpToolPermissionRequest[]>, tool: InboxSummary['topTool']): McpToolPermissionResponse[] {
   if (!tool) return []
   return [...queues.values()].flat()
-    .filter((r) => r.serverName === tool.serverName && r.toolName === tool.toolName)
+    .filter((r) => !r.exfil && r.serverName === tool.serverName && r.toolName === tool.toolName)
     .map((r) => ({ requestId: r.requestId, approved: true, alwaysAllow: 'session' as const, userNote: '' }))
 }
 

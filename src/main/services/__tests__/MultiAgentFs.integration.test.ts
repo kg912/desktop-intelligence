@@ -181,3 +181,88 @@ describe.skipIf(!ENABLED)('multi-agent file access — write scope and serialise
     expect(stack.permissionRequests).toEqual([])
   })
 })
+
+describe.skipIf(!ENABLED)('multi-agent file access — full run with the journal, the Files changed data and the saved answer (Phase 8)', () => {
+  const base = join(home, `.di-mafs-it-${randomBytes(4).toString('hex')}`)
+  const proj = join(base, 'proj')
+  const settings: FsAccessSettings = { ...defaultFsAccessSettings(), roots: [{ path: proj, access: 'write', askBeforeEdit: true, addedAt: 0 }] }
+  // Four workers: two read-only reviewers in parallel, two editors of different files, one of them creating a file.
+  const plan = { steps: [
+    { id: '1.1', label: 'Review the parser', role: 'Reviewer', dependsOn: [], writes: [] },
+    { id: '1.2', label: 'Review the docs', role: 'Reviewer', dependsOn: [], writes: [] },
+    { id: '2.1', label: 'Fix the parser', role: 'Editor', dependsOn: ['1.1'], writes: [join(proj, 'parser.ts')] },
+    { id: '2.2', label: 'Write the notes', role: 'Editor', dependsOn: ['1.2'], writes: [join(proj, 'notes')] },
+  ], checklist: [] }
+  let stack: Stack
+  let events: AgentEvent[]
+  const saved: string[] = []
+  let journal: import('../fs/FsChangeJournal').FsChangeJournal
+
+  beforeAll(async () => {
+    const { FsChangeJournal, filesChangedBlock } = await import('../fs/FsChangeJournal')
+    mkdirSync(proj, { recursive: true })
+    mkdirSync(join(base, 'ud'), { recursive: true })
+    writeFileSync(join(proj, 'parser.ts'), 'const tokens = split(input)\nreturn tokens\n')
+    writeFileSync(join(proj, 'README.md'), '# Parser\n')
+    journal = new FsChangeJournal(join(base, 'ud', 'fs-journal'))
+    stack = await startStack({
+      base, home, settings: () => settings,
+      service: { journal },
+      // The person approves every edit dialog.
+      onPermission: (r, mcp) => mcp.resolvePermission({ requestId: r.requestId, approved: true, alwaysAllow: false, userNote: '' }),
+      coordinator: {
+        db: { begin: () => {}, saveTrace: () => {}, saveAssistantMessage: (_c, _id, content) => void saved.push(content), getRun: () => null, claimMode: () => null },
+      },
+      route: (body) => {
+        const role = roleOf(body)
+        if (role === 'planner') return { content: JSON.stringify(plan) }
+        if (role === 'judge') return JUDGE_OK
+        if (role === 'synth') return { content: 'Fixed the parser [2.1] and wrote notes [2.2].' }
+        const id = subtaskOf(body)
+        const done = toolMessages(body).length
+        if (id === '1.1' || id === '1.2') {
+          if (done === 0) return { toolCalls: [{ id: `r_${id}`, name: 'builtin__fs_read', args: JSON.stringify({ path: join(proj, id === '1.1' ? 'parser.ts' : 'README.md') }) }] }
+          return { content: answer(`Step ${id} reviewed the file and reports what it found there.`, []) }
+        }
+        if (id === '2.1') {
+          if (done === 0) return { toolCalls: [{ id: 'r21', name: 'builtin__fs_read', args: JSON.stringify({ path: join(proj, 'parser.ts') }) }] }
+          if (done === 1) return { toolCalls: [{ id: 'e21', name: 'builtin__fs_edit', args: JSON.stringify({ path: join(proj, 'parser.ts'), old_string: 'split(input)', new_string: 'split(input.trim())' }) }] }
+          return { content: answer('Step 2.1 trimmed the input with a successful fs_edit and reports it here.', []) }
+        }
+        if (done === 0) return { toolCalls: [{ id: 'w22', name: 'builtin__fs_write', args: JSON.stringify({ path: join(proj, 'notes', 'parser.md'), content: '# Notes\nInputs are trimmed.\n' }) }] }
+        return { content: answer('Step 2.2 wrote the notes file with a successful fs_write and reports it here.', []) }
+      },
+    })
+    Object.assign((stack.coordinator as unknown as { deps: { fs: object } }).deps.fs, {
+      changedFilesBlock: (chatId: string, runId: string) => filesChangedBlock(journal.changes(chatId, runId)),
+    })
+    events = await stack.run('chat-full', 'Fix the parser and write notes', baseConfig({ maxAgents: 4 }))
+  }, 120_000)
+  afterAll(async () => {
+    await stack?.stop()
+    rmSync(base, { recursive: true, force: true })
+  })
+
+  it('completes; two edit dialogs named their agents; the files changed exactly', () => {
+    expect(events.at(-1)?.type).toBe('task_complete')
+    expect(stack.permissionRequests.map((r) => [r.serverName, r.toolName, r.agent?.agentId]).sort((a, b) => String(a[2]).localeCompare(String(b[2])))).toEqual([['fs', 'fs_edit', '2.1'], ['fs', 'fs_write', '2.2']])
+    expect(readFileSync(join(proj, 'parser.ts'), 'utf8')).toBe('const tokens = split(input.trim())\nreturn tokens\n')
+    expect(readFileSync(join(proj, 'notes', 'parser.md'), 'utf8')).toBe('# Notes\nInputs are trimmed.\n')
+  })
+
+  it('the journal and the Files changed rows hold exactly the two changes, with their agents; reviewers wrote nothing', () => {
+    const runId = events.at(-1)!.runId
+    const rows = journal.changes('chat-full', runId)
+    expect(rows.map((r) => [r.path, r.created, r.added, r.removed, r.agents]).sort((a, b) => String(a[4]).localeCompare(String(b[4])))).toEqual([
+      [join(proj, 'parser.ts'), false, 1, 1, ['2.1']], [join(proj, 'notes', 'parser.md'), true, 2, 0, ['2.2']],
+    ])
+    expect(journal.entries('chat-full', runId).every((e) => e.state === 'commit')).toBe(true)
+  })
+
+  it('the saved answer ends with the block built from the journal, and agrees with the rows', () => {
+    const runId = events.at(-1)!.runId
+    const rows = journal.changes('chat-full', runId)
+    const lines = rows.map((r) => `- ${r.path} (${r.created ? 'created, ' : ''}+${r.added} −${r.removed}, ${r.agents.join(', ')})`)
+    expect(saved).toEqual([`Fixed the parser [2.1] and wrote notes [2.2].\n\nFiles changed in this run:\n${lines.join('\n')}`])
+  })
+})

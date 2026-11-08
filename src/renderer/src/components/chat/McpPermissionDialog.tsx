@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ShieldQuestion, ShieldAlert, Plug, ChevronDown, ChevronUp, Bot, FilePen } from 'lucide-react'
 import { DiffView } from './DiffView'
+import { ExfilNotice } from './ExfilNotice'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { displayPath } from '../../../../shared/fsAccess'
 import type { McpToolPermissionRequest, McpToolPermissionResponse } from '../../../../shared/types'
@@ -74,11 +75,7 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
           </div>
         </div>
 
-        {guard && (
-          <p data-testid="exfil-banner" className="text-xs text-red-300 bg-red-950/30 border border-red-900/50 rounded-lg px-3 py-2">
-            {agent ? 'This agent' : 'This chat'} has read files from your folders. This call can send data off your computer.
-          </p>
-        )}
+        {guard && <ExfilNotice request={request} />}
 
         {fileEdit && (
           <div>
@@ -125,11 +122,6 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
           </div>
         </div>}
 
-        {guard && (
-          <pre data-testid="exfil-args" className="text-xs font-mono text-content-secondary bg-black/40 rounded-lg px-3 py-2.5 overflow-auto max-h-56 border border-surface-border/50 whitespace-pre-wrap break-words">
-            {argsJson}
-          </pre>
-        )}
 
         {/* Args (collapsible) */}
         {hasArgs && !fileEdit && !guard && (

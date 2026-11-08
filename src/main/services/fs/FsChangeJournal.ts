@@ -3,7 +3,7 @@
 // Node fs is right here; user files are only ever touched through the sandboxed worker (the injected `restore`).
 // Fail closed: if the journal cannot be written, the edit is refused before the file is touched.
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync } from 'fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { createHash } from 'crypto'
 import type { FsFileChange } from '../../../shared/fsAccess'
@@ -41,15 +41,11 @@ export type FileChange = FsFileChange
 const fmtBytes = (n: number): string => (n < 1024 * 1024 ? `${n} B` : `${Math.round(n / 1024 / 1024)} MB`)
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 
-/** Append one line and fsync it: an intent must be on disk before the write it announces. */
-function appendDurable(file: string, line: string): void {
-  const fd = openSync(file, 'a')
-  try {
-    writeSync(fd, line + '\n')
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
+/** Append one line. Written (not fsync'd) before the write it announces: that survives an app crash, the case the
+ *  journal is for; a power loss can drop the newest lines, while the edit itself stays atomic. fsync cost ~3 ms a call
+ *  (measured), ten times the edit, against the 5% budget (spec section 7). */
+function appendLine(file: string, line: string): void {
+  appendFileSync(file, line + '\n')
 }
 
 export class FsChangeJournal {
@@ -61,6 +57,20 @@ export class FsChangeJournal {
     this.maxFileBytes = o.maxFileBytes ?? JOURNAL_MAX_FILE_BYTES
     this.maxRunBytes = o.maxRunBytes ?? JOURNAL_MAX_RUN_BYTES
     this.now = o.now ?? Date.now
+  }
+
+  /** chat\0run → next seq and pre-image bytes so far (read from disk once per run, then kept here). */
+  private runs = new Map<string, { seq: number; bytes: number }>()
+
+  private totals(chatId: string, runId: string): { seq: number; bytes: number } {
+    const key = `${chatId}\0${runId}`
+    let t = this.runs.get(key)
+    if (!t) {
+      const all = this.entries(chatId, runId)
+      t = { seq: all.at(-1)?.seq ?? 0, bytes: all.reduce((n, x) => n + x.preSize, 0) }
+      this.runs.set(key, t)
+    }
+    return t
   }
 
   private dir(chatId: string, runId: string): string {
@@ -92,30 +102,24 @@ export class FsChangeJournal {
     if (preSize > this.maxFileBytes) {
       throw new Error(`${e.path} is too large to change in a multi-agent run (the undo journal keeps at most ${fmtBytes(this.maxFileBytes)} per file). Nothing was changed.`)
     }
-    const all = this.entries(e.chatId, e.runId)
-    if (all.reduce((n, x) => n + x.preSize, 0) + preSize > this.maxRunBytes) {
+    const totals = this.totals(e.chatId, e.runId)
+    if (totals.bytes + preSize > this.maxRunBytes) {
       throw new Error(`The undo journal for this run is full (${fmtBytes(this.maxRunBytes)}). Nothing was changed.`)
     }
     const dir = this.dir(e.chatId, e.runId)
-    const seq = (all.at(-1)?.seq ?? 0) + 1
+    const seq = totals.seq + 1
     try {
       mkdirSync(join(dir, 'blobs'), { recursive: true })
-      if (e.pre) {
-        const fd = openSync(join(dir, 'blobs', `${seq}.pre`), 'wx')
-        try {
-          writeSync(fd, e.pre)
-          fsyncSync(fd)
-        } finally {
-          closeSync(fd)
-        }
-      }
+      if (e.pre) writeFileSync(join(dir, 'blobs', `${seq}.pre`), e.pre, { flag: 'wx' })
       const lines = e.diff.split('\n')
       const diff = lines.length > DIFF_MAX_LINES ? [...lines.slice(0, DIFF_MAX_LINES), `… ${lines.length - DIFF_MAX_LINES} more lines`].join('\n') : e.diff
       const entry: JournalEntry = {
         seq, ts: this.now(), chatId: e.chatId, runId: e.runId, agentId: e.agentId, tool: e.tool, path: e.path, created: e.pre === null,
         preSha256: e.pre ? sha(e.pre) : null, postSha256: e.postSha256, preSize, added: e.added, removed: e.removed, diff, state: 'intent',
       }
-      appendDurable(join(dir, 'journal.jsonl'), JSON.stringify(entry))
+      appendLine(join(dir, 'journal.jsonl'), JSON.stringify(entry))
+      totals.seq = seq
+      totals.bytes += preSize
     } catch (err) {
       throw new Error(`The undo journal could not be written (${(err as NodeJS.ErrnoException).code ?? (err as Error).message}). Nothing was changed.`)
     }
@@ -123,7 +127,7 @@ export class FsChangeJournal {
   }
 
   private mark(chatId: string, runId: string, seq: number, state: JournalState, extra: Partial<JournalEntry> = {}): void {
-    appendDurable(join(this.dir(chatId, runId), 'journal.jsonl'), JSON.stringify({ seq, ts: this.now(), state, ...extra }))
+    appendLine(join(this.dir(chatId, runId), 'journal.jsonl'), JSON.stringify({ seq, ts: this.now(), state, ...extra }))
   }
 
   commit(chatId: string, runId: string, seq: number, postSha256: string): void {
@@ -174,6 +178,7 @@ export class FsChangeJournal {
         const at = existsSync(file) ? statSync(file).mtimeMs : 0
         if (this.now() - at > JOURNAL_RETENTION_MS) {
           rmSync(this.dir(chatId, runId), { recursive: true, force: true })
+          this.runs.delete(`${chatId}\0${runId}`)
           n++
         }
       }
@@ -183,6 +188,7 @@ export class FsChangeJournal {
   }
 
   forgetChat(chatId: string): void {
+    for (const key of this.runs.keys()) if (key.startsWith(`${chatId}\0`)) this.runs.delete(key)
     rmSync(join(this.root, chatId), { recursive: true, force: true })
   }
 }

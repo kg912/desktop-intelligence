@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 // Dev-only page for the browser preview (npx vite --config vite.preview.config.ts →
-// http://localhost:5174/fsMaGallery.html#settings | #plan | #dialogs | #panel | #rows): the multi-agent file access
+// http://localhost:5174/fsMaGallery.html#settings | #plan | #dialogs | #panel | #rows | #approvals): the multi-agent file access
 // surfaces (specs/multi-agent-file-system-access.md 3.11) with sample data. No mockup exists; these reuse the app's
 // components and design language. Screenshots: specs/designs/fs-access-multi-agent/. Not part of the app build.
 import ReactDOM from 'react-dom/client'
@@ -121,6 +121,29 @@ function Rows() {
   )
 }
 
-const SECTIONS: Record<string, () => JSX.Element> = { settings: Settings, plan: Plan, dialogs: Dialogs, panel: Panel, rows: Rows }
+function Approvals() {
+  seq = 0
+  const view = reduceRunEvents('run-1', [
+    ev({ type: 'orchestrator_plan', steps: STEPS }),
+    ev({ type: 'agent_start', agentId: '1.1', role: 'Editor', model: 'deepseek/deepseek-v4.1-flash', attempt: 0 }),
+    ev({ type: 'agent_start', agentId: '1.3', role: 'Reviewer', model: 'deepseek/deepseek-v4.1-flash', attempt: 0 }),
+    ev({ type: 'hitl_pause', agentId: '1.1', role: 'Editor', model: 'm', toolName: 'fs_edit', serverName: 'fs', args: {} }),
+    ev({ type: 'hitl_pause', agentId: '1.3', role: 'Reviewer', model: 'm', toolName: 'get_ticker_price', serverName: 'builtin', args: {} }),
+  ])
+  const agent = (agentId: string, role: string) => ({ runId: 'run-1', agentId, role, model: 'deepseek/deepseek-v4.1-flash' })
+  const requests = [
+    { requestId: 'e1', chatId: 'c1', serverName: 'fs', toolName: 'fs_edit', timeoutMs: 280_000, agent: agent('1.1', 'Editor'),
+      args: { path: `${P}/src/parser.ts`, summary: 'Edited …', diff: diff('const tokens = split(input)', 'const tokens = split(input.trim())') } },
+    { requestId: 'g1', chatId: 'c1', serverName: 'builtin', toolName: 'get_ticker_price', timeoutMs: 280_000, agent: agent('1.3', 'Reviewer'), exfil: true as const, args: { symbol: 'AAPL' } },
+  ]
+  return (
+    <div className="ma-root" style={{ height: '100vh', background: '#0a0a0a' }}>
+      <MultiAgentSidebarView view={view} task="Fix the parser and document it" config={config} readOnly={false} estimate={null} permissionRequests={requests} onRespondPermission={() => {}}
+        onApprove={() => {}} onCancel={() => {}} onAbort={() => {}} focusAgentId={null} onSelectAgent={() => {}} onClose={() => {}} />
+    </div>
+  )
+}
+
+const SECTIONS: Record<string, () => JSX.Element> = { settings: Settings, plan: Plan, dialogs: Dialogs, panel: Panel, rows: Rows, approvals: Approvals }
 const Section = SECTIONS[location.hash.slice(1)] ?? Settings
 ReactDOM.createRoot(document.getElementById('root')!).render(<Section />)
