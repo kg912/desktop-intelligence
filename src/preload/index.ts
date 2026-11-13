@@ -5,7 +5,7 @@
 import { contextBridge, ipcRenderer, shell, webUtils, webFrame } from 'electron'
 import { IPC_CHANNELS } from '../shared/types'
 import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
-import type { WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
+import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type {
   ConnectionState,
@@ -175,6 +175,16 @@ const api = {
 
   mcpSaveSettings: (patch: Partial<WebSearchSettingsPayload>): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.MCP_SAVE_SETTINGS, patch),
+
+  exaUsageGet: (): Promise<ExaUsageSummary> =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXA_USAGE_GET),
+
+  exaUsageReset: (): Promise<ExaUsageSummary> =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXA_USAGE_RESET),
+
+  /** null removes the starting credit. */
+  exaUsageSetCredit: (usd: number | null): Promise<ExaUsageSummary> =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXA_USAGE_SET_CREDIT, usd),
 
   mcpGetEnvKeyStatus: (): Promise<{ hasEnvKey: boolean }> =>
     ipcRenderer.invoke(IPC_CHANNELS.MCP_GET_ENV_KEY_STATUS),

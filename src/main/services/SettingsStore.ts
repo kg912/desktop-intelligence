@@ -17,7 +17,7 @@ import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import type { BackendProvider, MultiAgentConfig } from '../../shared/types'
 import type { FsAccessSettings } from '../../shared/fsAccess'
-import type { ExaContentMode, ExaFreshness, ExaSearchType, WebSearchProvider } from '../../shared/webSearch'
+import type { ExaContentMode, ExaFreshness, ExaSearchType, ExaStartingCredit, WebSearchProvider } from '../../shared/webSearch'
 
 export interface AppSettings {
   /** Context length (n_ctx) to use when loading the model. */
@@ -42,6 +42,8 @@ export interface AppSettings {
   exaNumResults?: number
   /** contents.maxAgeHours: 'default' sends none, '24h' → 24, 'always' → 0. Ignored for lite. */
   exaFreshness?: ExaFreshness
+  /** Optional starting credit for the Usage estimate (the spend itself lives in exa-usage.json). */
+  exaStartingCredit?: ExaStartingCredit
   /** Maximum number of mid-stream search rounds before forcing a final answer. Default: 4. */
   maxSearchLoops?: number
   /** When true, previous tool (search result) messages are kept verbatim in context. Default: false. */

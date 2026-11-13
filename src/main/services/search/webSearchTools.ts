@@ -6,6 +6,7 @@ import {
 } from '../../../shared/webSearch'
 import { braveProviderSearch } from './BraveProvider'
 import { exaSearch } from './ExaProvider'
+import { recordExaOutOfCredits, recordExaSearch } from './ExaUsageLedger'
 import type { SearchCap, SearchCallRecord, SearchOutcome } from './SearchProvider'
 
 export interface RunWebSearchOptions {
@@ -31,7 +32,14 @@ export async function runWebSearch(query: string, opts: RunWebSearchOptions = {}
   }
   const type = opts.worker ? workerExaType(ws.exaSearchType) : ws.exaSearchType
   const caps = [...(opts.caps ?? []), ...(type !== ws.exaSearchType ? [{ kind: 'worker_depth_cap' as const, from: ws.exaSearchType, to: type }] : [])]
-  return exaSearch(buildExaRequest(ws, query, opts.objective, type), key, { signal: opts.signal, caps, requestedType: ws.exaSearchType })
+  try {
+    const out = await exaSearch(buildExaRequest(ws, query, opts.objective, type), key, { signal: opts.signal, caps, requestedType: ws.exaSearchType })
+    recordExaSearch(out.normalized.costDollars)
+    return out
+  } catch (err) {
+    if ((err as { record?: SearchCallRecord }).record?.status === 402) recordExaOutOfCredits()
+    throw err
+  }
 }
 
 const DESCRIPTION =

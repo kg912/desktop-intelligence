@@ -178,3 +178,55 @@ export interface WorkerSearchInfo {
   costUsd: number | null
   results: number | null
 }
+
+// ── Exa spend tracker (Settings > Web Search > Usage) ─────────────────────────
+// Exa has no balance API for a normal key, so DI shows the spend it recorded itself
+// (costDollars of each search) and, optionally, an estimate from a starting credit.
+
+/** Optional starting credit (AppSettings.exaStartingCredit): the amount and the all-time spend when it was entered. */
+export interface ExaStartingCredit {
+  usd: number
+  spentAtStart: number
+}
+
+export interface ExaSpend {
+  usd: number
+  /** Searches with a reported cost. */
+  searches: number
+  /** Searches whose response carried no cost: counted here, never as $0. */
+  unreported: number
+}
+
+export interface ExaUsageSummary {
+  today: ExaSpend
+  last30: ExaSpend
+  allTime: ExaSpend
+  /** 30 entries, oldest first, the last is today. */
+  daily: ExaSpend[]
+  /** Exa answered 402 and no search has succeeded since. */
+  outOfCredits: boolean
+  startingCredit: ExaStartingCredit | null
+}
+
+export const EXA_DASHBOARD_URL = 'https://dashboard.exa.ai'
+/** Below this share of the starting credit the estimate turns amber. */
+export const EXA_CREDIT_LOW_PCT = 25
+
+/** Starting credit minus spend recorded since it was entered. An estimate, never the account balance. */
+export function exaCreditEstimate(credit: ExaStartingCredit, allTimeUsd: number): { left: number; pct: number; level: 'ok' | 'low' | 'out' } {
+  const spent = Math.max(0, allTimeUsd - credit.spentAtStart)
+  const left = Math.max(0, credit.usd - spent)
+  const pct = credit.usd > 0 ? Math.min(100, (left / credit.usd) * 100) : 0
+  return { left, pct, level: pct <= 0 ? 'out' : pct < EXA_CREDIT_LOW_PCT ? 'low' : 'ok' }
+}
+
+/** A typed starting credit: a positive finite amount (up to $1M), else null. */
+export function parseStartingCredit(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim()) : NaN
+  return Number.isFinite(n) && n > 0 && n <= 1_000_000 ? n : null
+}
+
+/** "$0.084" under a dollar, "$11.20" above. */
+export function formatUsd(n: number): string {
+  return '$' + (n < 1 ? n.toFixed(3) : n.toFixed(2))
+}

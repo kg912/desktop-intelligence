@@ -62,6 +62,8 @@ import { sanitizeMultiAgentConfig } from '../../shared/multiAgentModels'
 import type { OpenRouterModelInfo } from '../../shared/multiAgentModels'
 import { DEFAULT_MODEL_ID } from '../../shared/types'
 import type { AgentStep } from '../../shared/types'
+import { exaUsageSummary, resetExaUsage, setExaStartingCredit } from '../services/search/ExaUsageLedger'
+import { parseStartingCredit } from '../../shared/webSearch'
 import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
@@ -1004,6 +1006,19 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     // Validated and clamped here; only defined fields are written (undefined would erase a key).
     async (_, patch: Partial<WebSearchSettingsPayload>) => writeSettings(sanitizeWebSearchPatch(patch ?? {}))
   )
+
+  // Exa Usage (Settings > Web Search): spend recorded by DI; Exa has no balance API for a normal key.
+  ipcMain.handle(IPC_CHANNELS.EXA_USAGE_GET, () => exaUsageSummary())
+  ipcMain.handle(IPC_CHANNELS.EXA_USAGE_RESET, () => { resetExaUsage(); return exaUsageSummary() })
+  ipcMain.handle(IPC_CHANNELS.EXA_USAGE_SET_CREDIT, (_, usd: unknown) => {
+    if (usd === null) setExaStartingCredit(null)
+    else {
+      const n = parseStartingCredit(usd)
+      if (n === null) throw new Error('Starting credit must be a positive amount')
+      setExaStartingCredit(n)
+    }
+    return exaUsageSummary()
+  })
 
   ipcMain.handle(IPC_CHANNELS.MCP_GET_ENV_KEY_STATUS, () => ({
     hasEnvKey: !!(process.env.BRAVE_SEARCH_API_KEY?.trim()),

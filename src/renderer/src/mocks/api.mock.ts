@@ -6,6 +6,7 @@
 
 import type { ElectronAPI } from '../../../preload/index'
 import { DEFAULT_MULTI_AGENT_CONFIG } from '../../../shared/types'
+import type { ExaUsageSummary } from '../../../shared/webSearch'
 import { defaultFsAccessSettings, type FsAccessSettings } from '../../../shared/fsAccess'
 import { multiAgentDemoApi, seedAgentChats } from './multiAgentDemo'
 import { observabilityMock } from './observabilityDemo'
@@ -158,6 +159,11 @@ const DAEMON_READY: DaemonState = {
   stderr: null,
 }
 
+const MOCK_EXA_USAGE: ExaUsageSummary = {
+  today: { usd: 0, searches: 0, unreported: 0 }, last30: { usd: 0, searches: 0, unreported: 0 }, allTime: { usd: 0, searches: 0, unreported: 0 },
+  daily: Array.from({ length: 30 }, () => ({ usd: 0, searches: 0, unreported: 0 })), outOfCredits: false, startingCredit: null,
+}
+
 export const mockApi: ElectronAPI = {
   // ── Connection (always ready in mock) ────────────────────────
   getModelStatus:      async () => READY_STATE,
@@ -245,6 +251,9 @@ export const mockApi: ElectronAPI = {
   }),
   mcpSaveSettings:   async () => {},
   mcpGetEnvKeyStatus: async () => ({ hasEnvKey: false }),
+  exaUsageGet:       async () => MOCK_EXA_USAGE,
+  exaUsageReset:     async () => MOCK_EXA_USAGE,
+  exaUsageSetCredit: async () => MOCK_EXA_USAGE,
 
   // ── MCP Custom Servers stubs ──────────────────────────────────
   mcpListCustomServers:       async () => ({}),

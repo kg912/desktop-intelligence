@@ -400,6 +400,9 @@ export const IPC_CHANNELS = {
   MCP_GET_SETTINGS:    'mcp:getSettings',
   MCP_SAVE_SETTINGS:   'mcp:saveSettings',
   MCP_GET_ENV_KEY_STATUS: 'mcp:getEnvKeyStatus',
+  EXA_USAGE_GET:       'exaUsage:get',
+  EXA_USAGE_RESET:     'exaUsage:reset',
+  EXA_USAGE_SET_CREDIT: 'exaUsage:setCredit',
 
   PLOT_STORE:          'plot:store',
 
