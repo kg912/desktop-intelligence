@@ -19,6 +19,8 @@ const SAVED: WebSearchSettingsPayload = {
   exaMaxCharacters: 3000, exaNumResults: 5, exaFreshness: 'default',
 }
 let save: ReturnType<typeof vi.fn>
+const zero = { usd: 0, searches: 0, unreported: 0 }
+const EMPTY_USAGE = { today: zero, last30: zero, allTime: zero, daily: Array(30).fill(zero), outOfCredits: false, startingCredit: null }
 
 beforeEach(() => {
   save = vi.fn(async () => {})
@@ -26,6 +28,7 @@ beforeEach(() => {
     mcpGetSettings: vi.fn(async () => ({ ...SAVED })),
     mcpSaveSettings: save,
     openExternal: vi.fn(async () => {}),
+    exaUsageGet: vi.fn(async () => EMPTY_USAGE),
   }
 })
 

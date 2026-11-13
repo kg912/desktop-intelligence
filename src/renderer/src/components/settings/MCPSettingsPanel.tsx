@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/utils'
+import { ExaUsageSection } from './ExaUsageSection'
 import {
   buildExaRequest, effectiveSearchRounds, isDeepExaType, normalizeWebSearchSettings,
   EXA_MODES, EXA_TYPES, EXA_MAX_CHARACTERS_RANGE, EXA_NUM_RESULTS_RANGE, DEEP_SEARCH_MAX_ROUNDS,
@@ -195,6 +196,8 @@ export function MCPSettingsPanel() {
                   </Muted>
                   {keyStatus}
                 </Section>
+
+                <ExaUsageSection />
 
                 <Section>
                   <Label>Search depth</Label>
