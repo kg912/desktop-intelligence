@@ -1,0 +1,177 @@
+<title>Exa Usage Mockups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout concept: the Exa pane of Settings > Web Search with a new "Usage" section, shown in each state. Same tokens and card language as the app. */
+:root{
+  --bg:#0a0a0a; --panel:#0f0f0f; --nav:#111111; --card:#141414; --input:#111111;
+  --hair:rgba(255,255,255,.05); --line:rgba(255,255,255,.09);
+  --fg:rgba(255,255,255,.88); --fg2:rgba(255,255,255,.62); --muted:rgba(255,255,255,.4); --faint:rgba(255,255,255,.22);
+  --red:#e53935; --red-60:rgba(229,57,53,.6); --red-12:rgba(229,57,53,.12); --red-btn:#991b1b; --red-btn-h:#b91c1c;
+  --green:#10b981; --amber:#f59e0b; --exa:#7aa2f7; --exa-12:rgba(122,162,247,.12);
+  --sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:13px;line-height:1.5;
+  padding-block:24px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:15px;font-weight:600;margin:0}
+.sub{color:var(--muted);font-size:12px;margin:2px 0 0}
+.note{color:var(--muted);font-size:12px;margin:0;max-width:76ch}
+button:focus-visible,input:focus-visible{outline:1px solid var(--red-60);outline-offset:2px}
+.bench{display:flex;gap:4px;flex-wrap:wrap;border-bottom:.5px solid var(--line)}
+.bench button{font:500 12px var(--mono);color:var(--muted);background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;cursor:pointer}
+.bench button:hover{color:var(--fg2)}
+.bench button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--red)}
+.frame{background:var(--panel);border:.5px solid var(--line);border-radius:10px;overflow:hidden}
+.win{display:grid;grid-template-columns:200px minmax(0,1fr)}
+.snav{background:var(--nav);border-right:1px solid #1f1f1f;padding-top:48px}
+.snav div{display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:.5px solid rgba(255,255,255,.03);border-left:2px solid transparent;font-size:12px;color:var(--muted)}
+.snav div.on{border-left-color:var(--red-60);color:var(--fg);font-weight:500}
+.snav i{width:12px;height:12px;border-radius:3px;background:rgba(255,255,255,.18);display:block}
+.snav div.on i{background:var(--red)}
+.spane{padding:32px 36px 36px;min-width:0}
+.inner{max-width:660px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0}
+.card{background:var(--card);border:.5px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 18px}
+.sec{padding:16px 18px 18px;border-top:.5px solid var(--hair);display:flex;flex-direction:column;gap:12px;min-width:0}
+.tile{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font:600 12px var(--mono);flex:none;background:var(--exa-12);color:var(--exa)}
+.ttl{font-size:13px;font-weight:500;color:#fff;margin:0}
+.mut{font-size:12px;color:var(--muted);margin:0}
+.fld{height:34px;border-radius:8px;background:var(--input);border:.5px solid var(--line);color:var(--faint);font:400 12px var(--mono);display:flex;align-items:center;padding:0 12px}
+.dim{opacity:.55}
+
+/* usage section */
+.uh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.uh b{font-size:13px;font-weight:500;color:#fff}
+.src{font:400 10.5px var(--mono);color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.st{background:var(--input);border:.5px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.st .k{font:400 10.5px var(--mono);color:var(--muted)}
+.st .v{font:500 18px var(--mono);color:#fff;letter-spacing:-.01em}
+.st .d{font:400 10.5px var(--mono);color:var(--faint)}
+.unrep{font:400 10.5px var(--mono);color:var(--amber)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:56px;padding-top:6px}
+.chart i{flex:1;min-width:3px;background:rgba(122,162,247,.5);border-radius:2px 2px 0 0;display:block}
+.chart i.today{background:var(--exa)}
+.chart i.z{background:rgba(255,255,255,.08);height:2px!important}
+.axis{display:flex;justify-content:space-between;font:400 10px var(--mono);color:var(--faint)}
+.est{display:flex;flex-direction:column;gap:8px;background:var(--input);border:.5px solid var(--line);border-radius:10px;padding:12px}
+.est .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.est .big{font:500 16px var(--mono);color:#fff} .est .big small{font:400 11px var(--mono);color:var(--muted);margin-left:6px}
+.pill{font:500 10px var(--mono);border-radius:5px;padding:1px 7px;border:.5px solid var(--line);color:var(--muted)}
+.pill.est-t{color:var(--exa);border-color:rgba(122,162,247,.4)}
+.bar{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
+.bar b{display:block;height:100%;border-radius:99px;background:var(--green);transition:width .3s}
+.bar.low b{background:var(--amber)} .bar.out b{background:var(--red)}
+.hint{font-size:11px;color:var(--muted);margin:0;line-height:1.5}
+.inl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cur{display:flex;align-items:center;gap:6px;height:30px;border-radius:8px;background:#0c0c0c;border:.5px solid var(--line);padding:0 10px;font:400 12px var(--mono);color:var(--fg2)}
+.cur input{background:none;border:0;color:var(--fg);font:400 12px var(--mono);width:76px;outline:none}
+.btn{font:500 11px var(--sans);border-radius:8px;padding:6px 12px;cursor:pointer;border:.5px solid var(--line);background:var(--input);color:var(--fg2)}
+.btn:hover{color:var(--fg);border-color:rgba(255,255,255,.18)}
+.btn.red{background:var(--red-btn);border-color:transparent;color:#fff} .btn.red:hover{background:var(--red-btn-h)}
+.lnk{font:400 11px var(--mono);color:var(--muted);background:none;border:0;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.2)}
+.lnk:hover{color:var(--fg2)}
+.lnk.dng:hover{color:var(--red)}
+.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;border-top:.5px solid var(--hair);padding-top:12px}
+.alert{display:flex;gap:10px;align-items:flex-start;border-radius:10px;padding:10px 12px;background:rgba(229,57,53,.08);border:.5px solid rgba(229,57,53,.4);color:#f0928e;font-size:12px}
+.alert b{font-weight:500;color:#f7b0ac}
+.alert a{color:#f7b0ac}
+.empty{display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:var(--input);border:.5px dashed var(--line);border-radius:10px;padding:14px}
+.confirm{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:rgba(229,57,53,.06);border:.5px solid rgba(229,57,53,.35);border-radius:10px;padding:8px 12px;font-size:12px;color:var(--fg2)}
+.kicker{font:500 9px var(--mono);color:var(--red);border:.5px solid var(--red-60);border-radius:3px;padding:0 4px;margin-left:6px;vertical-align:middle}
+@media (max-width:760px){.win{grid-template-columns:minmax(0,1fr)}.snav{display:none}.spane{padding:20px 14px 24px}}
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>Exa usage · mockups</h1>
+    <p class="sub">Settings &gt; Web Search, Exa pane. Interactive, example numbers only. Exa has no balance API, so this shows spend recorded by Desktop Intelligence.</p>
+  </div>
+  <div class="bench" role="tablist" id="bench"></div>
+  <p class="note" id="note"></p>
+  <div class="frame"><div class="win">
+    <aside class="snav"><div><i></i>General</div><div><i></i>Models</div><div class="on"><i></i>Web Search</div><div><i></i>Multi-Agent</div></aside>
+    <main class="spane"><div class="inner">
+      <p class="eyebrow">Web Search</p>
+      <div class="card">
+        <div class="row"><div style="display:flex;gap:12px;align-items:center"><span class="tile">Ex</span><div><p class="ttl">Exa</p><p class="mut">Neural search, page text included · from $4 / 1k</p></div></div></div>
+        <div class="sec dim"><span class="mut" style="font-weight:500;color:var(--fg2)">API key</span><div class="fld">exa_••••••••••••••••••••</div></div>
+        <div class="sec" id="usage"></div>
+        <div class="sec dim"><span class="mut" style="font-weight:500;color:var(--fg2)">Search depth, page content, results, freshness (unchanged)</span></div>
+      </div>
+    </div></main>
+  </div></div>
+</div>
+
+<script>
+(function(){
+  var $=function(s){return document.querySelector(s)};
+  var DAY=[0,0,0.021,0.063,0.14,0.098,0,0,0.035,0.21,0.34,0.182,0.077,0,0.049,0.119,0.266,0.301,0.084,0.056,0,0.133,0.175,0.224,0.098,0.07,0.147,0.231,0.105,0.084];
+  var SR=DAY.map(function(d){return Math.round(d/0.007)});
+  var ALL_EXTRA=11.2, ALL_SR_EXTRA=1590;
+  function sum(a,n){return a.slice(-n).reduce(function(x,y){return x+y},0)}
+  function usd(n){return '$'+(n<1?n.toFixed(3):n.toFixed(2))}
+  var STATES=[
+    ['data','Spend only','Default view once the user has searched with Exa. No starting credit entered, so there is no "remaining" figure. Shows today, 30 days, all time, a 30-day bar chart, and a link to the Exa dashboard for the real balance.'],
+    ['est','With estimate','The user entered a starting credit. The bar shows an estimate of what is left: starting credit minus spend recorded since it was entered. It is always labelled an estimate. Updating the amount restarts the count from that moment. Try a small amount like 3 to see the low state.'],
+    ['out','Out of credits','Exa answered 402. The estimate is cleared and replaced by a plain alert with the dashboard link. Cleared again automatically after the next successful search.'],
+    ['empty','No data yet','Fresh install or after Reset. Explains what will appear and nothing else.'],
+    ['unrep','Unreported cost','Some responses carried no cost field (for example an older cached response). They are counted separately and never as zero.']
+  ];
+  var cur='data', credit=130, since=ALL_EXTRA, confirm=false;
+  $('#bench').innerHTML=STATES.map(function(s){return '<button role="tab" data-s="'+s[0]+'" aria-selected="'+(s[0]===cur)+'">'+s[1]+'</button>'}).join('');
+  $('#bench').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;cur=b.dataset.s;confirm=false;draw()});
+
+  function chart(){
+    var mx=Math.max.apply(null,DAY);
+    return '<div class="chart" aria-label="Daily spend, last 30 days">'+DAY.map(function(d,i){var t=i===DAY.length-1;return d===0?'<i class="z" title="No searches"></i>':'<i class="'+(t?'today':'')+'" style="height:'+Math.max(6,Math.round(d/mx*100))+'%" title="'+usd(d)+'"></i>'}).join('')+'</div><div class="axis"><span>30 days ago</span><span>today</span></div>';
+  }
+  function stats(unrep){
+    var t=DAY[DAY.length-1], m=sum(DAY,30), all=m+ALL_EXTRA, n30=SR.reduce(function(a,b){return a+b},0), nAll=n30+ALL_SR_EXTRA;
+    return '<div class="stats"><div class="st"><span class="k">Today</span><span class="v">'+usd(t)+'</span><span class="d">'+SR[SR.length-1]+' searches</span></div><div class="st"><span class="k">Last 30 days</span><span class="v">'+usd(m)+'</span><span class="d">'+n30.toLocaleString('en-US')+' searches</span></div><div class="st"><span class="k">All time</span><span class="v">'+usd(all)+'</span><span class="d">'+nAll.toLocaleString('en-US')+' searches</span></div></div>'+(unrep?'<span class="unrep">3 searches this month returned no cost and are not included above.</span>':'');
+  }
+  function footer(){
+    if(confirm)return '<div class="confirm"><span>Clear all recorded usage on this device? This cannot be undone.</span><span class="inl"><button class="btn red" data-a="reset-yes">Clear usage</button><button class="btn" data-a="reset-no">Cancel</button></span></div>';
+    return '<div class="foot"><button class="lnk" data-a="dash">Open Exa dashboard ↗</button><button class="lnk dng" data-a="reset">Reset usage</button></div>';
+  }
+  function creditBox(withVal){
+    var spent=sum(DAY,30)+ALL_EXTRA-since, left=Math.max(0,credit-spent), pct=credit>0?Math.max(0,Math.min(100,left/credit*100)):0, cls=pct<=0?'out':pct<25?'low':'';
+    return '<div class="est"><div class="top"><span class="big">≈ '+usd(left)+'<small>of '+usd(credit)+' starting credit</small></span><span class="pill est-t">estimate</span></div><div class="bar '+cls+'" role="progressbar" aria-valuenow="'+Math.round(pct)+'" aria-valuemin="0" aria-valuemax="100"><b style="width:'+pct+'%"></b></div><p class="hint">Starting credit minus spend recorded by this app since you entered it. Other tools using the same key are not counted, so check the dashboard for the exact balance.</p><div class="inl"><span class="mut">Starting credit</span><label class="cur">$<input id="cr" inputmode="decimal" value="'+credit+'" aria-label="Starting credit in dollars"></label><button class="btn" data-a="cr-set">Update</button><button class="lnk" data-a="cr-clear">Remove</button></div></div>';
+  }
+  function addCredit(){
+    return '<div class="inl"><button class="btn" data-a="cr-add">Add starting credit</button><span class="hint" style="flex:1;min-width:200px">Optional. Enter what you started with to see an estimate of what is left. Exa does not expose the balance through its API.</span></div>';
+  }
+  function draw(){
+    $('#note').textContent=STATES.filter(function(s){return s[0]===cur})[0][2];
+    $('#bench').querySelectorAll('button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.s===cur)});
+    var h='<div class="uh"><b>Usage<span class="kicker">NEW</span></b><span class="src">spend recorded by Desktop Intelligence, this device only</span></div>';
+    if(cur==='empty'){
+      h+='<div class="empty"><b style="font-weight:500;color:var(--fg)">No Exa searches recorded yet</b><span class="mut">Today, 30-day and all-time spend will appear here after your first search. The exact account balance is only visible in the Exa dashboard.</span><button class="lnk" data-a="dash">Open Exa dashboard ↗</button></div>';
+    } else if(cur==='out'){
+      h+='<div class="alert" role="alert"><span aria-hidden="true">●</span><span><b>Exa says you are out of credits.</b> Searches fail until you add credits or switch to Brave. <a href="#" data-a="dash">Open Exa dashboard ↗</a></span></div>'+stats(false)+chart()+footer();
+    } else {
+      h+=stats(cur==='unrep')+chart();
+      h+=(cur==='est')?creditBox():addCredit();
+      h+=footer();
+    }
+    $('#usage').innerHTML=h;
+  }
+  $('#usage').addEventListener('click',function(e){
+    var b=e.target.closest('[data-a]');if(!b)return;e.preventDefault();var a=b.dataset.a;
+    if(a==='reset'){confirm=true}
+    if(a==='reset-no'){confirm=false}
+    if(a==='reset-yes'){cur='empty';confirm=false}
+    if(a==='cr-add'){cur='est'}
+    if(a==='cr-clear'){cur='data'}
+    if(a==='cr-set'){var v=parseFloat(document.getElementById('cr').value);if(v>0){credit=v;since=sum(DAY,30)+ALL_EXTRA}}
+    draw();
+  });
+  draw();
+})();
+</script>
