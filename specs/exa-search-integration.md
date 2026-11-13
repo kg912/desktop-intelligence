@@ -158,6 +158,15 @@ Phase 2 (deep research):
 - Out of credits or a key over its budget returns `402`.
 - DI should treat 429 as retry-once-after-short-delay, then surface the error. A single-user desktop app is unlikely to approach 10 QPS.
 
+### 8b. Spend tracker (Settings > Web Search > Exa > Usage; mockup `specs/designs/exa-usage-mockups.html`)
+
+Exa has no API that returns the balance or remaining credits for a normal key. The only related endpoint (`GET https://admin-api.exa.ai/team-management/api-keys/{id}/usage`) returns spend per period, needs a separate Team Management service key and has no balance field, so DI does not call it. Instead:
+
+- `search/ExaUsageLedger.ts` records the `costDollars.total` of every successful Exa search (single chat and multi-agent workers, both through `runWebSearch`) in `userData/exa-usage.json`, keyed by local day. A response without a cost is counted as unreported, never as $0. Amounts and counts only: no queries, results or keys. Ledger errors are logged and never fail a search.
+- A `402` sets an out-of-credits flag (alert in the Usage section, estimate hidden); the next successful search clears it.
+- Optional starting credit (`AppSettings.exaStartingCredit = { usd, spentAtStart }`): estimate = `usd - (allTime - spentAtStart)`, amber below 25 %, always labelled an estimate. Updating the amount restarts the count; Reset clears the ledger and restarts the count from $0.
+- IPC: `exaUsage:get`, `exaUsage:reset`, `exaUsage:setCredit` (null removes; the amount is validated in the main process).
+
 ## 8a. Observability: see everything the agents see
 
 Requirement: for every web search, the logs show the question asked, the exact request sent to the provider, the raw response, the exact text the model received, plus cost and timing. Everything follows the existing `observabilityEnabled` toggle (off by default, nothing captured when off). Record from the objects actually sent and received; never reconstruct afterwards.
