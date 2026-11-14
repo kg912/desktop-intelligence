@@ -1,0 +1,38 @@
+// Agent shell, no-regression contract (specs/agent-shell-and-parity.md section 6, X22): with the shell setting off,
+// the startRun request (worker tool list, RunRequest JSON) with file access ON stays byte-identical to the Phase 0
+// capture. The file-access-off case is pinned by MultiAgentFsGolden.test.ts.
+// Regenerate only on purpose: DI_WRITE_GOLDENS=1 npx vitest run <this file> (and name the reason in progress.md).
+import { readFileSync, writeFileSync, mkdirSync } from 'fs'
+import { join } from 'path'
+import { describe, it, expect, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp/di-shell-golden-test' } }))
+vi.mock('../SystemPromptService', () => ({ currentDateTimeLine: () => 'Current date and time: Monday, November 9, 2026, 9:00 AM GMT.' }))
+
+import { goldenRequestJson } from './MultiAgentFsGolden.test'
+import { getWorkerFsToolSchemas } from '../fs/workerFsTools'
+import type { CoordinatorDeps } from '../MultiAgentRunCoordinator'
+
+export const MA_SHELL_GOLDEN = join(__dirname, 'fixtures', 'agent-shell-golden', 'startRun-fs.json')
+
+/** File access on with one write root and one read root (the case the shell extends). */
+export const fsOnBridge = () => ({
+  available: () => true,
+  context: vi.fn(() => ({ roots: [{ path: '/Users/you/projects/app', access: 'write' }, { path: '/Users/you/notes', access: 'read' }] })),
+  schemas: vi.fn(() => getWorkerFsToolSchemas()),
+  call: vi.fn(),
+  cancelRun: vi.fn(),
+  forgetRun: vi.fn(),
+  forgetAgent: vi.fn(),
+})
+
+describe('agent shell X22 golden: multi-agent request with file access on and the shell off (Phase 0)', () => {
+  it('equals the Phase 0 capture', async () => {
+    const got = await goldenRequestJson({ fs: fsOnBridge() } as Partial<CoordinatorDeps>)
+    if (process.env.DI_WRITE_GOLDENS === '1') {
+      mkdirSync(join(MA_SHELL_GOLDEN, '..'), { recursive: true })
+      writeFileSync(MA_SHELL_GOLDEN, got)
+    }
+    expect(got).toBe(readFileSync(MA_SHELL_GOLDEN, 'utf8'))
+  })
+})

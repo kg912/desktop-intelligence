@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Agent shell settings mockups</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Concept: where the shell tooling settings live. Option A: its own Settings tab. Option B: a section inside File System Access. Same tokens as the app. */
+:root{
+  --bg:#0a0a0a; --panel:#0f0f0f; --nav:#111111; --card:#141414; --input:#111111;
+  --hair:rgba(255,255,255,.05); --line:rgba(255,255,255,.09);
+  --fg:rgba(255,255,255,.88); --fg2:rgba(255,255,255,.62); --muted:rgba(255,255,255,.4); --faint:rgba(255,255,255,.22);
+  --red:#e53935; --red-60:rgba(229,57,53,.6); --red-12:rgba(229,57,53,.12); --red-btn:#991b1b;
+  --green:#10b981; --amber:#f59e0b;
+  --sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:13px;line-height:1.5;margin:0;padding:24px max(16px,env(safe-area-inset-left,0px)) 56px}
+.wrap{max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:15px;font-weight:600;margin:0}
+.sub,.note{color:var(--muted);font-size:12px;margin:2px 0 0;max-width:78ch}
+button{font-family:inherit}
+button:focus-visible,input:focus-visible{outline:1px solid var(--red-60);outline-offset:2px}
+.bench{display:flex;gap:4px;flex-wrap:wrap;border-bottom:.5px solid var(--line)}
+.bench button{font:500 12px var(--mono);color:var(--muted);background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;cursor:pointer}
+.bench button:hover{color:var(--fg2)}
+.bench button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--red)}
+.frame{background:var(--panel);border:.5px solid var(--line);border-radius:10px;overflow:hidden}
+.win{display:grid;grid-template-columns:190px minmax(0,1fr)}
+.snav{background:var(--nav);border-right:1px solid #1f1f1f;padding-top:40px}
+.snav div{display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:.5px solid rgba(255,255,255,.03);border-left:2px solid transparent;font-size:12px;color:var(--muted)}
+.snav div.on{border-left-color:var(--red-60);color:var(--fg);font-weight:500}
+.snav div.new{color:var(--fg2)}
+.snav i{width:12px;height:12px;border-radius:3px;background:rgba(255,255,255,.18);display:block;flex:none}
+.snav div.on i{background:var(--red)}
+.tag{margin-left:auto;font:500 9px var(--mono);color:var(--red);border:.5px solid var(--red-60);border-radius:4px;padding:0 5px}
+.spane{padding:28px 34px 36px;min-width:0}
+.inner{max-width:640px;margin:0 auto}
+h2{font-size:15px;font-weight:600;margin:0 0 4px;color:var(--fg)}
+.lead{color:var(--muted);font-size:12px;margin:0 0 16px}
+.sec{margin-top:26px}
+.sh{font-size:12px;font-weight:500;color:var(--fg2);margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:.5px solid var(--hair);flex-wrap:wrap}
+.row .t{font-size:13px;color:var(--fg)}
+.help{font-size:12px;color:var(--muted);margin:8px 0 0}
+.help b{color:var(--fg2);font-weight:500}
+.mono{font-family:var(--mono)}
+.sw{position:relative;width:30px;height:17px;border-radius:99px;border:0;background:#2a2a2a;cursor:pointer;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:99px;background:#737373;transition:transform .15s,background .15s}
+.sw[aria-checked=true]{background:#b91c1c}
+.sw[aria-checked=true]::after{transform:translateX(13px);background:#f5f5f5}
+.sw:disabled{opacity:.4;cursor:not-allowed}
+.seg{display:inline-flex;border:.5px solid var(--line);border-radius:7px;overflow:hidden;font:400 11px var(--mono)}
+.seg button{background:none;border:0;color:var(--muted);padding:4px 10px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--red-12);color:var(--fg)}
+.path{flex:1;min-width:190px;font:400 12.5px var(--mono);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{font:500 10.5px var(--mono);border-radius:5px;padding:1px 7px;border:.5px solid var(--line);color:var(--muted);white-space:nowrap}
+.st.w{color:var(--green);border-color:rgba(16,185,129,.4)}
+.st.r{color:var(--amber);border-color:rgba(245,158,11,.4)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:.5px solid var(--line);border-radius:5px;padding:1px 7px;font:400 11.5px var(--mono);color:var(--fg2);margin:0 6px 6px 0}
+.chip u{text-decoration:none;color:var(--muted);cursor:default}
+.field{height:30px;border-radius:7px;background:var(--input);border:.5px solid var(--line);color:var(--fg);font:400 12px var(--mono);padding:0 10px;width:90px}
+.field.wide{width:300px;color:var(--faint)}
+.btn{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--fg2);background:none;border:.5px solid var(--line);border-radius:7px;padding:5px 10px;cursor:default}
+.link{color:var(--fg2);font-size:12px;text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:3px}
+.banner{border:.5px solid rgba(153,27,27,.7);background:rgba(127,29,29,.14);border-radius:9px;padding:10px 14px;margin-bottom:14px;color:#fca5a5;font-size:12.5px}
+.banner p{margin:3px 0 0;color:rgba(252,165,165,.8);font-size:12px}
+.warn{border:.5px solid rgba(245,158,11,.4);background:rgba(245,158,11,.06);border-radius:9px;padding:9px 13px;color:#fcd34d;font-size:12px;margin-top:10px}
+.dim{opacity:.38;pointer-events:none}
+.ghost{opacity:.45}
+.safety{border:.5px solid var(--line);background:var(--card);border-radius:10px;padding:12px 14px;margin-top:26px;font-size:12px;color:var(--fg2)}
+.safety b{color:var(--fg);font-weight:500}
+.cap{font:400 11px var(--mono);color:var(--faint);margin:8px 0 0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.mini{background:var(--panel);border:.5px solid var(--line);border-radius:10px;padding:18px 20px}
+.mini .where{font:500 10.5px var(--mono);color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:10px}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.compare div{background:var(--card);border:.5px solid var(--line);border-radius:10px;padding:12px 14px}
+.compare b{display:block;font-size:12.5px;color:var(--fg);margin-bottom:4px}
+.compare ul{margin:0;padding-left:16px;color:var(--fg2);font-size:12px}
+.hide{display:none}
+@media(max-width:760px){.win{grid-template-columns:1fr}.snav{display:none}.pair,.compare{grid-template-columns:1fr}.spane{padding:20px 16px}}
+</style></head>
+<body><div class="wrap">
+<div><h1>Shell Tooling: where the settings live</h1>
+<p class="sub">Interactive concept. Switches and the network control respond; nothing is saved. Paths are placeholders.</p></div>
+
+<div class="bench" role="tablist">
+  <button role="tab" aria-selected="true" data-t="a1">A · Own tab</button>
+  <button role="tab" aria-selected="false" data-t="a2">A · Off / sandbox down</button>
+  <button role="tab" aria-selected="false" data-t="b">B · Inside File System Access</button>
+  <button role="tab" aria-selected="false" data-t="c">The two satellite toggles</button>
+  <button role="tab" aria-selected="false" data-t="d">A vs B</button>
+</div>
+
+<!-- A1 -->
+<div class="frame" data-p="a1"><div class="win">
+  <div class="snav"><div><i></i>Model</div><div><i></i>Web Search</div><div><i></i>Tools</div><div><i></i>File System Access</div><div class="on new"><i></i>Shell Tooling<span class="tag">NEW</span></div><div><i></i>Inference Provider</div><div><i></i>RAG</div><div><i></i>Multi-Agent</div><div><i></i>Debug</div><div><i></i>About</div></div>
+  <div class="spane"><div class="inner" id="A">
+    <h2>Shell Tooling</h2>
+    <p class="lead">Let agents run shell commands (tests, builds, git, scripts) in a sandbox. Commands can write only where you allow it below.</p>
+    <div class="row" style="padding-top:0"><button class="sw" role="switch" aria-checked="true" id="master" aria-label="Let agents run shell commands in a sandbox"></button><span class="t">Let agents run shell commands in a sandbox</span></div>
+    <div id="body">
+    <div class="sec"><div class="sh">Where commands can run <a class="link">Change in File System Access</a></div>
+      <div class="row"><span class="path">~/projects/desktop-app</span><span class="st w">can write</span></div>
+      <div class="row"><span class="path">~/projects/notes</span><span class="st r">read only</span></div>
+      <div class="row"><span class="path">~/projects/site</span><span class="st r">read only</span><span class="help" style="margin:0;flex-basis:100%">Ask before edits is on here, so changes still go through the edit dialog.</span></div>
+      <p class="help">A command can write only in folders set to Read &amp; write with Ask before edits off. In a multi-agent run, each agent can write only to the files its approved step lists. With no folder allowed, commands get a private scratch folder and see nothing else.</p></div>
+    <div class="sec"><div class="sh">Approval</div>
+      <div class="row" style="padding-top:6px"><button class="sw" role="switch" aria-checked="true" aria-label="Ask before every command"></button><span class="t">Ask before every command</span></div>
+      <p class="help">Each command waits for you and shows its exact text, folder and network setting. In multi-agent runs you can allow all commands from one agent for that run. Bypass all permissions skips this.</p></div>
+    <div class="sec"><div class="sh">Network</div>
+      <div class="seg" id="net"><button aria-pressed="true" data-n="off">Off</button><button aria-pressed="false" data-n="reg">Package registries</button><button aria-pressed="false" data-n="cus">Custom hosts</button></div>
+      <p class="help" id="nethelp"><b>Off:</b> commands cannot reach the network, so nothing can be sent out.</p>
+      <div id="hosts" class="hide" style="margin-top:10px"><span class="chip">registry.npmjs.org <u>×</u></span><span class="chip">github.com <u>×</u></span><br><input class="field wide" value="Add a host, e.g. pypi.org" aria-label="Add a host"></div>
+      <div class="warn hide" id="netwarn">With network on, after an agent has read your files each command asks first and shows exactly what it would run (the exfiltration guard).</div></div>
+    <div class="sec"><div class="sh">Tools commands can use <span class="btn">Add folder…</span></div>
+      <p class="help" style="margin:0 0 8px">Detected from your shell. Commands can read these folders and nothing else outside the allowed folders.</p>
+      <div><span class="chip">~/.nvm/versions/node/v22 · node, npm <u>×</u></span></div><div><span class="chip">~/.venvs/tools · python3 <u>×</u></span></div>
+      <p class="cap">System tools in /usr, /opt and /bin need no entry.</p></div>
+    <div class="sec"><div class="sh">Limits</div>
+      <div class="row" style="padding-top:6px"><span class="t" style="flex:1">Time limit per command</span><input class="field" value="120 s"></div>
+      <div class="row"><span class="t" style="flex:1">Memory cap per shell</span><input class="field" value="2048 MB"></div>
+      <p class="help">Longest a command may run is 600 s. A command over its limit is stopped and the shell restarts clean.</p></div>
+    </div>
+    <div class="safety"><b>What the sandbox does and does not do.</b> It is macOS Seatbelt. It blocks writes outside the folders above, reads of your home folder and other drives, and network access you have not allowed. It is not a virtual machine. Inside folders where commands can write, a command can change or delete files. Changes made in multi-agent runs can be reverted from the run summary.</div>
+  </div></div></div></div>
+
+<!-- A2 -->
+<div class="frame hide" data-p="a2"><div class="win">
+  <div class="snav"><div><i></i>Model</div><div><i></i>Web Search</div><div><i></i>Tools</div><div><i></i>File System Access</div><div class="on new"><i></i>Shell Tooling<span class="tag">NEW</span></div><div><i></i>Inference Provider</div><div><i></i>RAG</div><div><i></i>Multi-Agent</div><div><i></i>Debug</div><div><i></i>About</div></div>
+  <div class="spane"><div class="inner">
+    <h2>Shell Tooling</h2>
+    <p class="lead">Let agents run shell commands (tests, builds, git, scripts) in a sandbox. Commands can write only where you allow it below.</p>
+    <div class="banner"><b>Commands are off because the tool sandbox is not running</b><p>The sandbox could not start: sandbox-runtime is not initialised.</p></div>
+    <div class="row" style="padding-top:0"><button class="sw" role="switch" aria-checked="false" disabled aria-label="Let agents run shell commands in a sandbox"></button><span class="t">Let agents run shell commands in a sandbox</span></div>
+    <p class="help">Off by default. Agents can still read and edit files in the folders you allow; they cannot run anything. Turning this on never changes which folders are allowed.</p>
+    <div class="dim"><div class="sec"><div class="sh">Network</div><div class="seg"><button aria-pressed="true">Off</button><button aria-pressed="false">Package registries</button><button aria-pressed="false">Custom hosts</button></div></div>
+    <div class="sec"><div class="sh">Limits</div><div class="row"><span class="t" style="flex:1">Time limit per command</span><input class="field" value="120 s"></div></div></div>
+  </div></div></div></div>
+
+<!-- B -->
+<div class="frame hide" data-p="b"><div class="win">
+  <div class="snav"><div><i></i>Model</div><div><i></i>Web Search</div><div><i></i>Tools</div><div class="on"><i></i>File System Access</div><div><i></i>Inference Provider</div><div><i></i>RAG</div><div><i></i>Multi-Agent</div><div><i></i>Debug</div><div><i></i>About</div></div>
+  <div class="spane"><div class="inner">
+    <h2>File System Access</h2>
+    <p class="lead">Agents can read and edit files only in the folders listed here, or in folders you allow from a chat. Everything runs inside the tool sandbox.</p>
+    <div class="row" style="padding-top:0"><button class="sw" role="switch" aria-checked="true"></button><span class="t">Let agents read and edit files in folders you allow</span></div>
+    <div class="sec"><div class="sh">Allowed folders <span class="btn">Add folder…</span></div>
+      <div class="row"><span class="path">~/projects/desktop-app</span><span class="seg"><button aria-pressed="false">Read-only</button><button aria-pressed="true">Read &amp; write</button></span><span class="st w" title="New column">commands: write</span></div>
+      <div class="row"><span class="path">~/projects/notes</span><span class="seg"><button aria-pressed="true">Read-only</button><button aria-pressed="false">Read &amp; write</button></span><span class="st r">commands: read</span></div>
+      <div class="row"><span class="path">~/projects/site</span><span class="seg"><button aria-pressed="false">Read-only</button><button aria-pressed="true">Read &amp; write</button></span><span class="st r">commands: read</span></div>
+      <p class="cap">New per-folder tag: what commands may do here. It follows the folder's access and Ask before edits; it is not a separate permission.</p></div>
+    <div class="sec ghost"><div class="sh">Allowed in chats this session</div><p class="help" style="margin:0">None.</p></div>
+    <div class="sec ghost"><div class="sh">Always blocked</div><div><span class="chip">.env <u>×</u></span><span class="chip">*.pem <u>×</u></span></div></div>
+
+    <div class="sec" style="border:.5px solid var(--red-60);border-radius:10px;padding:14px 16px;background:rgba(229,57,53,.03)">
+      <div class="sh" style="margin-bottom:8px">Shell Tooling <span class="tag" style="margin:0">NEW</span></div>
+      <div class="row" style="padding-top:0"><button class="sw" role="switch" aria-checked="true"></button><span class="t">Let agents run shell commands in a sandbox</span></div>
+      <p class="help">Commands can write only in folders marked "commands: write" above.</p>
+      <div class="row"><button class="sw" role="switch" aria-checked="true"></button><span class="t">Ask before every command</span></div>
+      <div class="row" style="gap:16px"><span class="t">Network</span><span class="seg"><button aria-pressed="true">Off</button><button aria-pressed="false">Package registries</button><button aria-pressed="false">Custom hosts</button></span></div>
+      <div class="row"><span class="t" style="flex:1">Tools commands can use</span><span class="chip" style="margin:0">2 detected</span><span class="btn">Edit…</span></div>
+      <div class="row"><span class="t" style="flex:1">Time limit · memory cap</span><input class="field" value="120 s"><input class="field" value="2048 MB"></div>
+      <p class="help" style="margin-top:10px">Sandbox limits: macOS Seatbelt, not a virtual machine. Writes outside the folders above, reads of your home folder and other drives, and unlisted network access are blocked.</p>
+    </div>
+
+    <div class="sec ghost"><div class="sh">Multi-agent runs and the exfiltration guard</div>
+      <div class="row" style="padding-top:6px"><button class="sw" role="switch" aria-checked="true"></button><span class="t">Ask before a chat or agent that has read your files uses web search or other tools</span></div></div>
+  </div></div></div></div>
+
+<!-- C -->
+<div class="frame hide" data-p="c"><div style="padding:22px">
+  <p class="note" style="margin:0 0 14px">Project instructions and web page fetching are not commands, so in both options they live with the thing they belong to.</p>
+  <div class="pair">
+    <div class="mini"><div class="where">File System Access · new section</div>
+      <div class="sh">Project instructions</div>
+      <div class="row" style="padding-top:6px;align-items:flex-start"><button class="sw" role="switch" aria-checked="true"></button><span class="t">Give agents the project's CLAUDE.md or AGENTS.md from allowed folders</span></div>
+      <p class="help">Read from the top of each allowed folder, up to 24,000 characters. Counts as file content for the exfiltration guard, so web search and other tools ask first. Off: agents start with no project guidance.</p></div>
+    <div class="mini"><div class="where">Web Search · new row under the provider</div>
+      <div class="sh">Read web pages</div>
+      <div class="row" style="padding-top:6px;align-items:flex-start"><button class="sw" role="switch" aria-checked="true"></button><span class="t">Let agents read a web page from its address</span></div>
+      <p class="help">Fetched on this computer, no key needed. Never to local or private addresses, no cookies. After files were read, each fetch asks first and shows the address.</p></div>
+  </div></div></div>
+
+<!-- D -->
+<div class="frame hide" data-p="d"><div style="padding:22px">
+  <div class="compare">
+    <div><b>A · Own tab (my pick)</b><ul>
+      <li>A separate switch for a different kind of risk: running code vs reading and editing files.</li>
+      <li>File access stays short; this panel has room for network, tools, limits and the sandbox note.</li>
+      <li>Folder tags still show in the tab, read from File System Access, so nothing is configured twice.</li>
+      <li>Cost: one more nav entry and a hop between tabs.</li></ul></div>
+    <div><b>B · Inside File System Access</b><ul>
+      <li>Everything about folders in one place: you see "commands: write" beside each folder as you change access.</li>
+      <li>No new nav entry.</li>
+      <li>Cost: the panel is already four sections long; a switch labelled "run commands" under "File System Access" reads as part of file access, and the bigger risk is easier to miss.</li>
+      <li>The "File access off" and "sandbox down" banners would also have to cover commands.</li></ul></div>
+  </div>
+  <p class="note" style="margin-top:14px">Either way: one master switch, off by default; folder access stays decided in File System Access; Multi-Agent keeps its tool-round setting.</p>
+</div></div>
+
+</div>
+<script>
+const tabs=[...document.querySelectorAll('.bench button')],panes=[...document.querySelectorAll('[data-p]')];
+tabs.forEach(b=>b.onclick=()=>{tabs.forEach(x=>x.setAttribute('aria-selected',x===b));panes.forEach(p=>p.classList.toggle('hide',p.dataset.p!==b.dataset.t))});
+document.querySelectorAll('.sw:not(:disabled)').forEach(s=>s.onclick=()=>s.setAttribute('aria-checked',s.getAttribute('aria-checked')!=='true'));
+const master=document.getElementById('master'),body=document.getElementById('body');
+master.addEventListener('click',()=>body.classList.toggle('dim',master.getAttribute('aria-checked')!=='true'));
+const help={off:'<b>Off:</b> commands cannot reach the network, so nothing can be sent out.',reg:'<b>Package registries:</b> npm, PyPI and GitHub over HTTPS only. Lets installs and git fetch work.',cus:'<b>Custom hosts:</b> only the hosts you list, over HTTPS.'};
+document.querySelectorAll('#net button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#net button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ document.getElementById('nethelp').innerHTML=help[b.dataset.n];document.getElementById('hosts').classList.toggle('hide',b.dataset.n!=='cus');document.getElementById('netwarn').classList.toggle('hide',b.dataset.n==='off')});
+</script></body></html>
