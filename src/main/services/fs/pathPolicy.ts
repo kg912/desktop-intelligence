@@ -7,6 +7,7 @@ import { isAbsolute, join, normalize, relative, dirname, basename, sep } from 'p
 import { realpathSync, lstatSync, statSync } from 'fs'
 import { blockedNameMatcher, describeAccess, type FsAccessLevel } from '../../../shared/fsAccess'
 import { matchCredentialPath, credentialPrefixes } from '../../../shared/credentialPathMatch'
+import { controlFileReason } from '../../../shared/controlFiles'
 
 export interface FsGrant {
   path: string
@@ -195,6 +196,11 @@ export function checkAccess(
   for (const segment of relative(innermost.path, real).split(sep).filter(Boolean)) {
     const pattern = match(segment)
     if (pattern) return { ok: false, reason: `${real} matches the blocked file name "${pattern}"; access is always denied.` }
+  }
+  // Control files (git config and hooks, Claude Code project settings) are never written by an agent (X23).
+  if (op === 'write') {
+    const control = controlFileReason(relative(innermost.path, real).split(sep))
+    if (control) return { ok: false, reason: control }
   }
   const writers = containing.filter((g) => g.access === 'write')
   if (op === 'write' && writers.length === 0) {

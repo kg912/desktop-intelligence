@@ -12,6 +12,7 @@ import {
   statSync,
   utimesSync,
   truncateSync,
+  existsSync,
 } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -19,6 +20,7 @@ import { createHash } from 'crypto'
 import { fsList, fsGlob, fsGrep, fsRead, fsEdit, fsWrite, atomicWrite, unifiedDiff, FsOpError, type FsOpsContext } from '../fsOps'
 import { realFsDeps } from '../pathPolicy'
 import { DEFAULT_BLOCKED_NAMES } from '../../../../shared/fsAccess'
+import { CONTROL_FILE_REFUSAL } from '../../../../shared/controlFiles'
 
 let base: string
 let root: string
@@ -456,6 +458,17 @@ describe('fsEdit', () => {
 
 // ── fs_write ───────────────────────────────────────────────────────────────
 describe('fsWrite', () => {
+  it('X23: refuses git config, hooks and Claude Code project settings (worker layer); the file is unchanged', async () => {
+    const cfg = w('.git/config', '[core]\n')
+    const h = await readLedger(cfg)
+    expect(await err(fsWrite(ctx, { path: cfg, content: '[core]\n\tpager = x\n', expectedSha256: h }))).toBe(CONTROL_FILE_REFUSAL)
+    expect(await err(fsEdit(ctx, { path: cfg, old_string: '[core]', new_string: '[x]', expectedSha256: h }))).toBe(CONTROL_FILE_REFUSAL)
+    expect(await err(fsWrite(ctx, { path: join(root, '.git/hooks/pre-commit'), content: 'x' }))).toBe(CONTROL_FILE_REFUSAL)
+    expect(await err(fsWrite(ctx, { path: join(root, '.claude/settings.json'), content: '{}' }))).toBe(CONTROL_FILE_REFUSAL)
+    expect(readFileSync(cfg, 'utf8')).toBe('[core]\n')
+    expect(existsSync(join(root, '.git/hooks/pre-commit'))).toBe(false)
+  })
+
   it('creates a new file and its missing parent folders inside the root', async () => {
     const p = join(root, 'new/deep/f.txt')
     const r = await fsWrite(ctx, { path: p, content: 'a\nb\n' })

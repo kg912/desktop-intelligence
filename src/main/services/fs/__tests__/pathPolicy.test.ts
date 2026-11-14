@@ -14,6 +14,7 @@ import {
   type FsGrant,
 } from '../pathPolicy'
 import { DEFAULT_BLOCKED_NAMES } from '../../../../shared/fsAccess'
+import { CONTROL_FILE_REFUSAL } from '../../../../shared/controlFiles'
 
 const CRED = [
   '~/.ssh',
@@ -245,6 +246,16 @@ describe('checkAccess — real symlinks', () => {
       reason: `${settings} is in Desktop Intelligence's own data folder; access is always denied.`,
     })
     expect(checkAccess(join(home, 'Library/Application Support/DI'), 'read', grantsFor(home), BLOCKED, deps).ok).toBe(false)
+  })
+
+  it('X23: git config, hooks, the .git entry and Claude Code project settings are never writable; reads and the rest of .git are', () => {
+    const verdict = (p: string, op: 'read' | 'write' = 'write') => checkAccess(join(root, p), op, grantsFor(root), BLOCKED, deps)
+    for (const p of ['.git/config', '.git/hooks/pre-commit', '.git', 'sub/.git/config', '.git/modules/lib/hooks/x', '.claude/settings.local.json']) {
+      expect([p, verdict(p)]).toEqual([p, { ok: false, reason: CONTROL_FILE_REFUSAL }])
+    }
+    expect(verdict('.git/config', 'read').ok).toBe(true)
+    expect(verdict('.git/objects/ab/cd').ok).toBe(true)
+    expect(verdict('src/config').ok).toBe(true)
   })
 
   it('S7: blocked names at any segment, exact segment glob', () => {
