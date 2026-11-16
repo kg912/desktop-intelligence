@@ -111,6 +111,12 @@ describe('SrtBackend.run', () => {
     expect(config.filesystem).toEqual({ denyRead: [...new Set([...BASELINE_DENY_READ, '/secret'])], allowWrite: ['/tmp/workspace'], denyWrite: [] })
   })
 
+  it('passes spec.denyWrite through as filesystem.denyWrite (agent shell 3.2)', async () => {
+    const result = await makeBackend().run({ ...baseSpec, command: 'printf "%s" "$WRAP_CONFIG"', denyWrite: ['/w/.git/config', '/tmp/claude'] })
+    const config = JSON.parse(Buffer.from(result.stdout, 'base64').toString())
+    expect(config.filesystem.denyWrite).toEqual(['/w/.git/config', '/tmp/claude'])
+  })
+
   it('kills the whole process group when the wall-clock timeout expires (D6)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'srt-timeout-'))
     const pidFile = join(dir, 'grandchild.pid')
@@ -275,5 +281,21 @@ describe('SrtBackend.shutdown', () => {
     const result = await pending
     expect(result.exitCode).toBe(-1)
     expect(b.getActivePolicies()).toEqual([])
+  })
+})
+
+describe('SrtBackend.spawnPersistent envReplace (agent shell 3.2)', () => {
+  const printEnv = (env: Record<string, string>, envReplace?: boolean) =>
+    makeBackend().spawnPersistent({ ...baseSpec, command: 'printf "%s|%s|%s\\n" "${HOME-unset}" "${SPEC_VAR-unset}" "${DI_FAKE_SECRET-unset}"', env, ...(envReplace === undefined ? {} : { envReplace }) })
+  afterEach(() => { delete process.env.DI_FAKE_SECRET })
+
+  it('without envReplace, merges spec.env over process.env exactly as before', async () => {
+    process.env.DI_FAKE_SECRET = 'sk-fake'
+    expect(await readLine(await printEnv({ SPEC_VAR: 'x' }))).toBe(`${process.env.HOME}|x|sk-fake`)
+  })
+
+  it('with envReplace, the process gets only spec.env (no Electron environment)', async () => {
+    process.env.DI_FAKE_SECRET = 'sk-fake'
+    expect(await readLine(await printEnv({ SPEC_VAR: 'x', PATH: '/usr/bin:/bin' }, true))).toBe('unset|x|unset')
   })
 })

@@ -37,6 +37,12 @@ export interface SandboxRunSpec {
    */
   allowRead?: string[]
   /**
+   * Paths (literal or glob; globs become regexes on macOS) the process may NOT write even inside allowWrite (srt
+   * filesystem.denyWrite; srt also blocks creating, renaming or unlinking them). Optional: callers that omit it get
+   * the old config (denyWrite []). Used by the agent shell for git control files and srt's default write paths.
+   */
+  denyWrite?: string[]
+  /**
    * Wall-clock timeout in milliseconds. Enforced by the backend for run()
    * (whole process group killed); 0 = none. Persistent processes are the
    * caller's to time out.
@@ -54,6 +60,11 @@ export interface SandboxRunSpec {
    * Used by PythonWorkerService for MPLBACKEND='Agg', MPLCONFIGDIR, etc.
    */
   env?: Record<string, string>
+  /**
+   * spawnPersistent only: when true the process gets ONLY `env` (process.env is not inherited). Default false, so
+   * existing callers are unchanged. The agent shell uses it so no Electron variable (keys, tokens) reaches it.
+   */
+  envReplace?: boolean
   /**
    * Caller-supplied label used to attribute sandbox_violation trace events
    * back to whichever caller triggered them (Phase 2, spec section 11/16)

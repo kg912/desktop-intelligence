@@ -231,7 +231,7 @@ export class SrtBackend implements SandboxExecutionBackend {
       filesystem: {
         denyRead: mergedDenyRead,
         allowWrite,
-        denyWrite: [],
+        denyWrite: spec.denyWrite ? [...new Set(spec.denyWrite)] : [],
         ...(spec.allowRead ? { allowRead: [...new Set(spec.allowRead)] } : {}),
       },
       enableWeakerNestedSandbox: false,
@@ -443,8 +443,8 @@ export class SrtBackend implements SandboxExecutionBackend {
   async spawnPersistent(spec: SandboxRunSpec): Promise<ChildProcessWithoutNullStreams> {
     const { command, release } = await this.lease(spec)
 
-    // Merge spec.env with process.env — additive, never replaces wholesale.
-    const env = { ...process.env, ...(spec.env ?? {}) }
+    // Merge spec.env with process.env — unless the caller asked for a replaced environment (agent shell).
+    const env = spec.envReplace ? { ...(spec.env ?? {}) } : { ...process.env, ...(spec.env ?? {}) }
 
     const child = spawn(command, { shell: true, env })
     child.once('exit', release)
