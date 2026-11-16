@@ -64,7 +64,7 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
             </h3>
             <p className="text-xs text-content-muted mt-0.5" data-testid="permission-subtitle">
               {fileEdit
-                ? 'DI wants to change a file in a folder you allowed.'
+                ? 'An agent wants to change a file in a folder you allowed.'
                 : agent
                   ? `${agent.role} Agent (${agent.model || 'default model'}) is requesting access to ${displayToolName}.`
                   : guard ? `The assistant wants to call ${displayToolName}.` : 'The assistant wants to call an MCP tool.'}

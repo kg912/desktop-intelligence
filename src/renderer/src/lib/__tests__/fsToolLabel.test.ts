@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fsToolLabel, isFsTool, diffCounts } from '../fsToolLabel'
+import { fsToolLabel, isFsTool, isLabelledTool, workerFsLabel, diffCounts } from '../fsToolLabel'
 
 const diff = ['--- a/app.ts', '+++ b/app.ts', '@@ -1,3 +1,5 @@', ' a', '-b', '+B', '+C', '+D'].join('\n')
 
@@ -58,5 +58,20 @@ describe('isFsTool and diffCounts', () => {
   })
   it('counts added and removed lines, not the --- / +++ headers', () => {
     expect(diffCounts(diff)).toEqual({ added: 3, removed: 1 })
+  })
+})
+
+describe('web_fetch label (agent parity part 2, 3.4)', () => {
+  it('reads "Read <host><path>" for single chat and worker names; no query; a bad address falls back', () => {
+    expect(fsToolLabel('web_fetch', { url: 'https://docs.example.com/guide/start?x=1#y' })).toEqual({ icon: 'web', text: 'Read docs.example.com/guide/start' })
+    expect(fsToolLabel('builtin__web_fetch', { url: 'https://example.com/' }).text).toBe('Read example.com')
+    expect(fsToolLabel('web_fetch', { url: 'not a url' }).text).toBe('Read a web page')
+    expect(fsToolLabel('web_fetch', { url: `https://example.com/${'a'.repeat(80)}` }).text).toBe(`Read example.com/${'a'.repeat(40)}…`)
+    expect(isLabelledTool('web_fetch') && isLabelledTool('builtin__web_fetch') && isLabelledTool('fs_read') && !isLabelledTool('web_search')).toBe(true)
+    expect(isFsTool('web_fetch')).toBe(false)
+  })
+
+  it('a worker web_fetch row gets the label', () => {
+    expect(workerFsLabel({ tool: 'web_fetch', server: 'builtin', argsPreview: '{"url": "https://example.com/a/b"}' })).toEqual({ icon: 'web', text: 'Read example.com/a/b' })
   })
 })

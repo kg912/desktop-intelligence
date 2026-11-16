@@ -9,6 +9,7 @@ import {
   type FsRoot,
 } from '../../../../shared/fsAccess'
 import type { SandboxStatusInfo } from '../../../../shared/types'
+import type { AgentToolsSettings } from '../../../../shared/agentTools'
 import { describeActionError } from '../../lib/actionErrors'
 
 // Settings → File System Access (specs/builtin-file-system-access.md 2.9,
@@ -46,6 +47,7 @@ function Section({ title, action }: { title: string; action?: React.ReactNode })
 
 export function FsAccessSettingsPanel() {
   const [settings, setSettings] = useState<FsAccessSettings | null>(null)
+  const [agentTools, setAgentTools] = useState<AgentToolsSettings | null>(null)
   const [home, setHome] = useState('')
   const [dataFolder, setDataFolder] = useState('')
   const [sandbox, setSandbox] = useState<SandboxStatusInfo | null>(null)
@@ -69,7 +71,13 @@ export function FsAccessSettingsPanel() {
     })
     window.api.getSandboxStatus().then(setSandbox).catch(() => setSandbox(null))
     window.api.fsListChatGrants().then(setGrants)
+    window.api.agentToolsGetSettings?.().then(setAgentTools).catch(() => setAgentTools(null))
   }, [])
+
+  const saveAgentTools = async (next: AgentToolsSettings): Promise<void> => {
+    setAgentTools(next)
+    setAgentTools(await window.api.agentToolsSaveSettings(next))
+  }
 
   const save = useCallback(async (next: FsAccessSettings) => {
     setSettings(next)
@@ -133,7 +141,7 @@ export function FsAccessSettingsPanel() {
     <div data-testid="fs-access-settings">
       <h2 className="text-[15px] font-semibold text-content-primary mb-1">File System Access</h2>
       <p className="text-xs text-content-muted mb-5">
-        DI can read and edit files only in the folders listed here, or in folders you allow from a chat. Everything runs inside the tool sandbox.
+        Agents can read and edit files only in the folders listed here, or in folders you allow from a chat. Everything runs inside the tool sandbox.
       </p>
 
       {off && (
@@ -152,12 +160,12 @@ export function FsAccessSettingsPanel() {
 
       <div className="flex items-center gap-3 py-3" style={{ borderBottom: HAIR }}>
         <Switch
-          label="Let DI read and edit files in folders you allow"
+          label="Let agents read and edit files in folders you allow"
           checked={settings.enabled}
           disabled={off}
           onChange={(v) => void save({ ...settings, enabled: v })}
         />
-        <span className="text-[13px] text-content-primary">Let DI read and edit files in folders you allow</span>
+        <span className="text-[13px] text-content-primary">Let agents read and edit files in folders you allow</span>
       </div>
 
       <Section
@@ -243,7 +251,7 @@ export function FsAccessSettingsPanel() {
         className="flex items-center gap-1 text-xs text-content-muted hover:text-content-secondary transition-colors"
       >
         {showBlocked ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-        Credential paths ({credentialPaths.length}) and DI's own data folder. Never readable, even inside an allowed folder.
+        Credential paths ({credentialPaths.length}) and this app's own data folder. Never readable, even inside an allowed folder.
       </button>
       {showBlocked && (
         <ul className="text-xs font-mono text-content-muted space-y-0.5 pl-4 mt-1.5">
@@ -283,6 +291,23 @@ export function FsAccessSettingsPanel() {
         style={{ border: HAIR2 }}
       />
       {patternError && <p className="text-[11.5px] text-red-400 mt-1">{patternError}</p>}
+
+      {agentTools && (
+        <>
+          <Section title="Project instructions" />
+          <div className="flex items-start gap-3 py-3" style={{ borderBottom: HAIR }}>
+            <Switch
+              label="Give agents the project's CLAUDE.md or AGENTS.md from allowed folders"
+              checked={agentTools.projectContext}
+              onChange={(v) => void saveAgentTools({ ...agentTools, projectContext: v })}
+            />
+            <span className="text-[13px] text-content-primary">Give agents the project's CLAUDE.md or AGENTS.md from allowed folders</span>
+          </div>
+          <p className="text-xs text-content-muted mt-2">
+            Read from the top of each allowed folder, up to 24,000 characters. Counts as file content for the exfiltration guard, so web search and other tools ask first. Off: agents start with no project guidance.
+          </p>
+        </>
+      )}
 
       <Section title="Multi-agent runs and the exfiltration guard" />
       <p className="text-xs text-content-muted mb-1">

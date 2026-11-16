@@ -89,7 +89,7 @@ describe('Settings > Web Search', () => {
     expect(fresh.value).toBe('default')
     expect(preview()).toEqual({ query: '<written by the model>', objective: '<goal of this search turn>', type: 'lite', numResults: 5, contents: { highlights: true } })
     expect(screen.getByTestId('fresh-note').textContent).toBe('Fast serves cached pages only, so freshness control is off.')
-    expect(screen.getByText('Fast rejects outputSchema, systemPrompt and maxAgeHours with a 400, so DI never sends them in this mode.')).toBeTruthy()
+    expect(screen.getByText('Fast rejects outputSchema, systemPrompt and maxAgeHours with a 400, so they are never sent in this mode.')).toBeTruthy()
   })
 
   it('deep with more than 2 rounds warns about the cap; Save sends the whole draft once', async () => {
@@ -97,7 +97,7 @@ describe('Settings > Web Search', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Ex\s*Exa/ }))
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'exa-k' } })
     fireEvent.click(screen.getByRole('radio', { name: /^Deep-lite/ }))
-    expect(screen.getByTestId('deep-rounds-warning').textContent).toBe('⚠ Deep-lite takes ~3-4 s per round. 4 rounds could wait up to 16 s. DI caps deep modes at 2 rounds.')
+    expect(screen.getByTestId('deep-rounds-warning').textContent).toBe('⚠ Deep-lite takes ~3-4 s per round. 4 rounds could wait up to 16 s. Deep modes are capped at 2 rounds.')
     fireEvent.change(screen.getByLabelText('Results per search'), { target: { value: '8' } })
     const button = screen.getByRole('button', { name: 'Save' })
     expect((button as HTMLButtonElement).disabled).toBe(false)

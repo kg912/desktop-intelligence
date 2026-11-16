@@ -30,16 +30,16 @@ const renderDialog = (over: Partial<FsAccessRequestEvent> = {}) =>
 describe('FsAccessDialog', () => {
   it('shows the request: title for the access, the path, the reason as a quote, the access preset', () => {
     renderDialog()
-    expect(screen.getByRole('heading', { name: 'DI wants to read and edit files in' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'An agent wants to read and edit files in' })).toBeTruthy()
     expect(screen.getByTestId('fs-access-path').textContent).toBe('/Users/you/Certifications_and_upskilling/foundation-harness')
     expect(screen.getByText('Reason from the model')).toBeTruthy()
     expect(screen.getByText("You asked me to fix the typo in this project's README.md.").tagName).toBe('BLOCKQUOTE')
     expect((screen.getByRole('radio', { name: 'Read & write' }) as HTMLInputElement).checked).toBe(true)
   })
 
-  it('a read request reads "DI wants to read files in" with Read-only preset', () => {
+  it('a read request reads "An agent wants to read files in" with Read-only preset', () => {
     renderDialog({ access: 'read' })
-    expect(screen.getByRole('heading', { name: 'DI wants to read files in' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'An agent wants to read files in' })).toBeTruthy()
     expect((screen.getByRole('radio', { name: 'Read-only' }) as HTMLInputElement).checked).toBe(true)
   })
 
@@ -60,7 +60,7 @@ describe('FsAccessDialog', () => {
   it('downgrade to read-only is sent with the allow', () => {
     renderDialog()
     fireEvent.click(screen.getByRole('radio', { name: 'Read-only' }))
-    expect(screen.getByRole('heading', { name: 'DI wants to read files in' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'An agent wants to read files in' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Allow for this chat' }))
     expect(onRespond).toHaveBeenCalledWith({ requestId: 'r1', decision: 'chat', access: 'read', path: request().path })
   })

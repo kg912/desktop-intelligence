@@ -7,6 +7,7 @@ import {
   EXA_MODES, EXA_TYPES, EXA_MAX_CHARACTERS_RANGE, EXA_NUM_RESULTS_RANGE, DEEP_SEARCH_MAX_ROUNDS,
 } from '../../../../shared/webSearch'
 import type { WebSearchProvider, WebSearchSettingsPayload } from '../../../../shared/webSearch'
+import type { AgentToolsSettings } from '../../../../shared/agentTools'
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -91,6 +92,14 @@ function KeyField({ id, value, onChange, placeholder }: { id: string; value: str
 export function MCPSettingsPanel() {
   // Persisted values — what's actually saved; draft — what the user is editing.
   const [saved, setSaved] = useState<WebSearchSettingsPayload>(EMPTY)
+  const [agentTools, setAgentTools] = useState<AgentToolsSettings | null>(null)
+  useEffect(() => {
+    window.api.agentToolsGetSettings?.().then(setAgentTools).catch(() => setAgentTools(null))
+  }, [])
+  const saveAgentTools = async (next: AgentToolsSettings): Promise<void> => {
+    setAgentTools(next)
+    setAgentTools(await window.api.agentToolsSaveSettings(next))
+  }
   const [draft, setDraft] = useState<WebSearchSettingsPayload>(EMPTY)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState<'saved' | 'error' | null>(null)
@@ -160,7 +169,7 @@ export function MCPSettingsPanel() {
                     <Tile provider={p} />
                     <div>
                       <p className="text-[13px] font-medium text-white">{p === 'exa' ? 'Exa' : 'Brave Search'}</p>
-                      <p className="text-xs text-content-muted">{p === 'exa' ? 'Neural search, page text included · from $4 / 1k' : 'Snippets, DI fetches top pages · $5 / 1k'}</p>
+                      <p className="text-xs text-content-muted">{p === 'exa' ? 'Neural search, page text included · from $4 / 1k' : 'Snippets, top pages fetched on this computer · $5 / 1k'}</p>
                     </div>
                   </button>
                 ))}
@@ -237,7 +246,7 @@ export function MCPSettingsPanel() {
                         value={ws.exaMaxCharacters} onChange={(e) => set('exaMaxCharacters', Number(e.target.value))} className="w-full accent-red-700 cursor-pointer" />
                     </div>
                   )}
-                  <Muted>Page text arrives with the results in one request. DI does not fetch pages itself when Exa is selected.</Muted>
+                  <Muted>Page text arrives with the results in one request. Pages are not fetched separately when Exa is selected.</Muted>
                 </Section>
 
                 <Section>
@@ -272,7 +281,7 @@ export function MCPSettingsPanel() {
                     {JSON.stringify(buildExaRequest(ws, '<written by the model>', '<goal of this search turn>'), null, 2)}
                   </pre>
                   <Muted>
-                    {lite ? 'Fast rejects outputSchema, systemPrompt and maxAgeHours with a 400, so DI never sends them in this mode.'
+                    {lite ? 'Fast rejects outputSchema, systemPrompt and maxAgeHours with a 400, so they are never sent in this mode.'
                       : deep ? 'The brief is passed to your model next to the sources, labelled as a synthesis to verify.'
                       : 'No synthesis step. Your model reads the results directly.'}
                   </Muted>
@@ -289,7 +298,7 @@ export function MCPSettingsPanel() {
               <Muted>How many times the model can search mid-response before being forced to answer. Default is 4.</Muted>
               {isExa && deep && draft.maxSearchLoops > DEEP_SEARCH_MAX_ROUNDS && (
                 <p className="text-xs text-amber-500" data-testid="deep-rounds-warning">
-                  ⚠ {mode.label} takes {mode.latency} per round. {draft.maxSearchLoops} rounds could wait up to {draft.maxSearchLoops * (ws.exaSearchType === 'deep' ? 15 : 4)} s. DI caps deep modes at {DEEP_SEARCH_MAX_ROUNDS} rounds.
+                  ⚠ {mode.label} takes {mode.latency} per round. {draft.maxSearchLoops} rounds could wait up to {draft.maxSearchLoops * (ws.exaSearchType === 'deep' ? 15 : 4)} s. Deep modes are capped at {DEEP_SEARCH_MAX_ROUNDS} rounds.
                 </p>
               )}
               {!(isExa && deep) && draft.maxSearchLoops > 5 && (
@@ -325,6 +334,22 @@ export function MCPSettingsPanel() {
           </button>
         </div>
       </div>
+
+      {/* web_fetch (agent parity part 2, 3.4): its own card, since it needs no key and works with web search off. Saves at once. */}
+      {agentTools && (
+        <div className="rounded-xl border border-surface-border/60 overflow-hidden" style={{ background: '#141414' }}>
+          <div className="flex items-center justify-between gap-3.5 px-5 py-4">
+            <div>
+              <p className="text-sm font-medium text-white">Read web pages</p>
+              <p className="text-xs text-content-muted">Let agents read a web page from its address</p>
+            </div>
+            <Toggle checked={agentTools.webFetch} onChange={(v) => void saveAgentTools({ ...agentTools, webFetch: v })} label="Let agents read a web page from its address" />
+          </div>
+          <Section>
+            <Muted>Fetched on this computer, no key needed. Never to local or private addresses, no cookies. After files were read, each fetch asks first and shows the address.</Muted>
+          </Section>
+        </div>
+      )}
 
       <div>
         <h2 className="text-xs font-semibold uppercase tracking-widest text-content-muted mb-3">Compatible Models</h2>

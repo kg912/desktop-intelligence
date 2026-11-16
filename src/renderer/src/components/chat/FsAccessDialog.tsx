@@ -59,7 +59,7 @@ export function FsAccessDialog({ request, onRespond, pickFolder }: FsAccessDialo
           </div>
           <div>
             <h3 id={`fs-access-title-${request.requestId}`} className="text-[13.5px] font-semibold text-content-primary">
-              {access === 'write' ? 'DI wants to read and edit files in' : 'DI wants to read files in'}
+              {access === 'write' ? 'An agent wants to read and edit files in' : 'An agent wants to read files in'}
             </h3>
             <p className="text-[11.5px] text-content-muted mt-0.5">Only this folder and what's inside it.</p>
           </div>

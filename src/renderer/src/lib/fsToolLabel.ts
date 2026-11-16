@@ -4,7 +4,7 @@
 
 import { FS_TOOL_NAME_LIST, displayPath } from '../../../shared/fsAccess'
 
-export type FsPillIcon = 'read' | 'edit' | 'search' | 'list' | 'access'
+export type FsPillIcon = 'read' | 'edit' | 'search' | 'list' | 'access' | 'web'
 
 export interface FsPillLabel {
   icon: FsPillIcon
@@ -16,6 +16,20 @@ export interface FsPillLabel {
 
 const FS_NAMES = new Set(FS_TOOL_NAME_LIST)
 export const isFsTool = (name: string | undefined): boolean => !!name && FS_NAMES.has(name)
+const isWebFetch = (name: string | undefined): boolean => !!name && name.replace(/^builtin__/, '') === 'web_fetch'
+/** Tools that get a pill label: the file tools and web_fetch (agent parity part 2, 3.4). */
+export const isLabelledTool = (name: string | undefined): boolean => isFsTool(name) || isWebFetch(name)
+
+/** "Read docs.example.com/guide" — host and path, no query; long paths cut. */
+function webFetchLabel(url: unknown): string {
+  try {
+    const u = new URL(str(url))
+    const path = u.pathname.replace(/\/+$/, '')
+    return `Read ${u.host}${path.length > 41 ? `${path.slice(0, 41)}…` : path}`
+  } catch {
+    return 'Read a web page'
+  }
+}
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 function base(path: unknown, fallback: string): string {
@@ -51,6 +65,8 @@ export function fsToolLabel(
   const out = result.formattedContent ?? ''
   const toolName = name.replace(/^builtin__/, '') // a multi-agent worker's name for the same tool
   switch (toolName) {
+    case 'web_fetch':
+      return { icon: 'web', text: webFetchLabel(args.url) }
     case 'fs_read': {
       const head = out.split('\n')[0]
       const range = head.match(/ — lines (\d+)–(\d+) of \d+\. /)
@@ -88,7 +104,7 @@ export function workerFsLabel(item: {
   argsPreview: string
   done?: { resultPreview: string; fs?: { path: string; added?: number; removed?: number } }
 }): FsPillLabel | null {
-  if (item.server !== 'builtin' || !isFsTool(item.tool)) return null
+  if (item.server !== 'builtin' || !isLabelledTool(item.tool)) return null
   let args: Record<string, unknown> = {}
   try {
     const parsed = JSON.parse(item.argsPreview)

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
-import { FileText, FilePen, Search, FolderOpen, FolderLock } from 'lucide-react'
+import { FileText, FilePen, Search, FolderOpen, FolderLock, Globe } from 'lucide-react'
 import { DiffView } from './DiffView'
-import { fsToolLabel, isFsTool, type FsPillIcon } from '../../lib/fsToolLabel'
+import { fsToolLabel, isLabelledTool, type FsPillIcon } from '../../lib/fsToolLabel'
 import { cn } from '../../lib/utils'
 import { ChevronIcon } from './ChevronIcon'
 import { isWebSearchToolName } from '../../../../shared/webSearch'
@@ -263,6 +263,7 @@ const FS_ICONS: Record<FsPillIcon, typeof FileText> = {
   search: Search,
   list: FolderOpen,
   access: FolderLock,
+  web: Globe,
 }
 
 // ── ToolCallNotification ─────────────────────────────────────────
@@ -334,7 +335,7 @@ export function ToolCallNotification({
     )
   }
 
-  const fs = isFsTool(toolName) ? fsToolLabel(toolName!, toolArgs ?? {}, { formattedContent, toolDiff }) : null
+  const fs = isLabelledTool(toolName) ? fsToolLabel(toolName!, toolArgs ?? {}, { formattedContent, toolDiff }) : null
 
   // ── Error: title at full width, detail indented under rail ──────
   if (phase === 'error') {

@@ -47,7 +47,7 @@ const lastSaved = (): FsAccessSettings => save.mock.calls.at(-1)![0]
 describe('Settings → File System Access', () => {
   it('renders defaults: switch on, no folders, no chat grants, the nine blocked names', async () => {
     await renderPanel()
-    expect(screen.getByRole('switch', { name: 'Let DI read and edit files in folders you allow' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('switch', { name: 'Let agents read and edit files in folders you allow' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByText('No folders allowed yet.')).toBeTruthy()
     expect(screen.getByText('No folders allowed from chats yet.')).toBeTruthy()
     for (const n of settings.blockedNames) expect(screen.getByRole('button', { name: `Remove pattern ${n}` })).toBeTruthy()
@@ -55,7 +55,7 @@ describe('Settings → File System Access', () => {
 
   it('the master switch saves enabled false', async () => {
     await renderPanel()
-    fireEvent.click(screen.getByRole('switch', { name: 'Let DI read and edit files in folders you allow' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Let agents read and edit files in folders you allow' }))
     await waitFor(() => expect(lastSaved().enabled).toBe(false))
   })
 
@@ -115,7 +115,7 @@ describe('Settings → File System Access', () => {
 
   it('always blocked: credential paths and DI\'s data folder, collapsed until opened', async () => {
     await renderPanel()
-    const toggle = screen.getByRole('button', { name: /Credential paths \(2\) and DI's own data folder/ })
+    const toggle = screen.getByRole('button', { name: /Credential paths \(2\) and this app's own data folder/ })
     expect(screen.queryByText('~/.ssh')).toBeNull()
     fireEvent.click(toggle)
     expect(screen.getByText('~/.ssh')).toBeTruthy()
@@ -145,7 +145,7 @@ describe('Settings → File System Access', () => {
     await renderPanel()
     expect(screen.getByText('File access is off because the tool sandbox is not running')).toBeTruthy()
     expect(screen.getByText('sandbox-exec not found')).toBeTruthy()
-    expect((screen.getByRole('switch', { name: 'Let DI read and edit files in folders you allow' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('switch', { name: 'Let agents read and edit files in folders you allow' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Add folder…' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Read & write' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByPlaceholderText('Add a pattern (* and ? allowed)') as HTMLInputElement).disabled).toBe(true)
@@ -166,7 +166,7 @@ describe('IPC failures read as plain sentences', () => {
   it('a rejected save shows the message without the IPC wrapper', async () => {
     save.mockReset().mockRejectedValue(new Error("Error invoking remote method 'fs:saveSettings': Error: Disk full"))
     await renderPanel()
-    fireEvent.click(screen.getByRole('switch', { name: 'Let DI read and edit files in folders you allow' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Let agents read and edit files in folders you allow' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Disk full')
     expect(document.body.textContent).not.toContain('Error invoking remote method')
   })

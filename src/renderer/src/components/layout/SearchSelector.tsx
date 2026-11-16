@@ -199,7 +199,7 @@ export function SearchSelector({ multiAgent, locked = false, onOpenSettings }: {
             checked={state.enabled && state.provider === 'brave'}
             onPick={() => pick('brave')}
             dot="#fb923c" head
-            title="Brave" sub="Snippets · DI fetches top pages" meta="$5 / 1k"
+            title="Brave" sub="Snippets · top pages fetched on this computer" meta="$5 / 1k"
           />
           <div className="mx-0.5 my-1 h-px bg-white/[0.05]" />
           <div className="flex items-center gap-2 pl-3 pr-2 pt-1.5 pb-1">

@@ -22,7 +22,7 @@ describe('McpPermissionDialog — file edit variant', () => {
   it('titles "Allow this edit?", shows the path and the diff with line tints, and hides the arguments toggle', () => {
     render(<McpPermissionDialog request={req} onRespond={vi.fn()} />)
     expect(screen.getByRole('heading', { name: 'Allow this edit?' })).toBeTruthy()
-    expect(screen.getByTestId('permission-subtitle').textContent).toBe('DI wants to change a file in a folder you allowed.')
+    expect(screen.getByTestId('permission-subtitle').textContent).toBe('An agent wants to change a file in a folder you allowed.')
     expect(screen.getByTestId('fs-edit-path').textContent).toBe('/Users/you/proj/README.md')
     const d = screen.getByTestId('diff-view')
     expect(d.querySelector('[data-kind="del"]')?.textContent).toBe('-Instal the dependencies with npm.')
