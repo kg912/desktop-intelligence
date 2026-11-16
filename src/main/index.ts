@@ -10,6 +10,7 @@ import { is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { registerRagSettingsHandlers } from './ipc/ragSettingsHandlers'
 import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
+import { registerAgentToolsHandlers } from './ipc/agentToolsHandlers'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
@@ -196,6 +197,7 @@ app.whenReady().then(async () => {
   registerRagSettingsHandlers()
   registerRagDiagnosticsHandlers()
   void registerFsAccessHandlers()
+  void registerAgentToolsHandlers()
 
   // ── Fullscreen state bridge ───────────────────────────────────
   // Renderer needs to know fullscreen state so TopBar can conditionally

@@ -60,9 +60,12 @@ export async function singleChatCapture(settings: Record<string, unknown>): Prom
   return { tools: body.tools ?? null, system: body.messages[0].content }
 }
 
+/** F1 (specs/agent-parity-part-2.md section 4): project context and web_fetch off restore the Phase 0 capture exactly. */
+export const AGENT_TOOLS_OFF = { projectContext: false, webFetch: false }
+
 export const GOLDEN_SETTINGS = {
-  lmstudio: { backendProvider: 'lmstudio', maxSearchLoops: 2, maxOutputTokens: 1024 },
-  openrouter: { backendProvider: 'openrouter', openrouterApiKey: 'k', openrouterModel: 'm', maxSearchLoops: 2, maxOutputTokens: 1024 },
+  lmstudio: { backendProvider: 'lmstudio', maxSearchLoops: 2, maxOutputTokens: 1024, agentTools: AGENT_TOOLS_OFF },
+  openrouter: { backendProvider: 'openrouter', openrouterApiKey: 'k', openrouterModel: 'm', maxSearchLoops: 2, maxOutputTokens: 1024, agentTools: AGENT_TOOLS_OFF },
 }
 
 export async function singleChatGoldenJson(): Promise<string> {

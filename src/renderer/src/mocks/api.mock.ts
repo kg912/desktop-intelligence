@@ -266,6 +266,8 @@ export const mockApi: ElectronAPI = {
   // ── Built-in file system access stubs ─────────────────────────
   fsGetSettings: async () => ({ settings: defaultFsAccessSettings(), dataFolder: '/mock/userData', home: '/Users/you' }),
   fsSaveSettings: async (settings: FsAccessSettings) => ({ settings, rejected: [] }),
+  agentToolsGetSettings: async () => ({ projectContext: true, webFetch: true }),
+  agentToolsSaveSettings: async (s: { projectContext: boolean; webFetch: boolean }) => s,
   fsPickFolder: async () => ({ ok: false as const, cancelled: true as const }),
   fsListChatGrants: async () => [],
   fsRevokeChatGrant: async () => true,

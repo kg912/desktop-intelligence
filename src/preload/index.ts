@@ -7,6 +7,7 @@ import { IPC_CHANNELS } from '../shared/types'
 import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
+import type { AgentToolsSettings } from '../shared/agentTools'
 import type {
   ConnectionState,
   DaemonState,
@@ -270,6 +271,8 @@ const api = {
   // ── Built-in file system access ───────────────────────────────
   fsGetSettings: (): Promise<FsSettingsView> => ipcRenderer.invoke(IPC_CHANNELS.FS_GET_SETTINGS),
   fsSaveSettings: (settings: FsAccessSettings): Promise<FsSaveResult> => ipcRenderer.invoke(IPC_CHANNELS.FS_SAVE_SETTINGS, settings),
+  agentToolsGetSettings: (): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_GET_SETTINGS),
+  agentToolsSaveSettings: (settings: AgentToolsSettings): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_SAVE_SETTINGS, settings),
   fsPickFolder: (purpose: 'settings' | 'request'): Promise<FsPickResult> => ipcRenderer.invoke(IPC_CHANNELS.FS_PICK_FOLDER, purpose),
   fsListChatGrants: (): Promise<FsChatGrantView[]> => ipcRenderer.invoke(IPC_CHANNELS.FS_LIST_CHAT_GRANTS),
   fsRevokeChatGrant: (chatId: string, path: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.FS_REVOKE_CHAT_GRANT, chatId, path),

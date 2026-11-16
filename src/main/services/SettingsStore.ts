@@ -17,6 +17,7 @@ import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import type { BackendProvider, MultiAgentConfig } from '../../shared/types'
 import type { FsAccessSettings } from '../../shared/fsAccess'
+import type { AgentToolsSettings } from '../../shared/agentTools'
 import type { ExaContentMode, ExaFreshness, ExaSearchType, ExaStartingCredit, WebSearchProvider } from '../../shared/webSearch'
 
 export interface AppSettings {
@@ -109,6 +110,8 @@ export interface AppSettings {
   multiAgentSidecarPort?: number
   /** Built-in file system access (sanitizeFsAccessSettings fills defaults). */
   fsAccess?: FsAccessSettings
+  /** Project instructions and web_fetch (sanitizeAgentToolsSettings fills defaults: both on). */
+  agentTools?: AgentToolsSettings
 }
 
 function settingsPath(): string {

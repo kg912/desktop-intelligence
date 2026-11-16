@@ -477,6 +477,9 @@ export const IPC_CHANNELS = {
   // Built-in file system access (specs/builtin-file-system-access.md 2.9)
   FS_GET_SETTINGS:      'fs:getSettings',
   FS_SAVE_SETTINGS:     'fs:saveSettings',
+  // Agent tool settings (specs/agent-parity-part-2.md 3.1)
+  AGENT_TOOLS_GET_SETTINGS:  'agentTools:getSettings',
+  AGENT_TOOLS_SAVE_SETTINGS: 'agentTools:saveSettings',
   FS_PICK_FOLDER:       'fs:pickFolder',
   FS_LIST_CHAT_GRANTS:  'fs:listChatGrants',
   FS_REVOKE_CHAT_GRANT: 'fs:revokeChatGrant',
