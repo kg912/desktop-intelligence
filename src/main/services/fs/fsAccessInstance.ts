@@ -11,7 +11,7 @@ import { getSandboxStatus } from '../sandbox/sandboxStatus'
 import { mcpServerManager } from '../McpServerManager'
 import { observabilityService } from '../ObservabilityService'
 import { sanitizeFsAccessSettings, type FsAccessLevel, type FsAccessSettings } from '../../../shared/fsAccess'
-import { realFsDeps, resolveWriteSet } from './pathPolicy'
+import { realFsDeps, resolveTarget, resolveWriteSet } from './pathPolicy'
 import { FsGrantStore } from './FsGrantStore'
 import { FsReadLedger } from './FsReadLedger'
 import { FsAccessBroker } from './FsAccessBroker'
@@ -19,6 +19,8 @@ import { FsToolService } from './FsToolService'
 import { createWorkerFsBridge, getWorkerFsToolSchemas } from './workerFsTools'
 import { ExfilGuard } from './ExfilGuard'
 import { FsChangeJournal, revertRun, filesChangedBlock } from './FsChangeJournal'
+import { ProjectContextService, type ProjectContextFile } from './ProjectContextService'
+import { statSync } from 'fs'
 import { EventEmitter } from 'events'
 import { join } from 'path'
 import type { FsRevertResult } from '../../../shared/fsAccess'
@@ -91,6 +93,22 @@ export const exfilGuard = new ExfilGuard({
   grantOnce: (chatId, toolName) => mcpServerManager.grantOnce(chatId, toolName),
 })
 
+/** Project instructions (specs/agent-parity-part-2.md 3.2), read as this chat through the policy check and the worker. */
+export const projectContextService = new ProjectContextService({
+  resolve: (p) => resolveTarget(p, fsPolicyDeps),
+  stat: (real) => {
+    const st = statSync(real, { throwIfNoEntry: false })
+    return st ? { mtimeMs: st.mtimeMs, size: st.size } : null
+  },
+  read: async (real, chatId, maxChars) => (await fsToolService.run('read', { path: real, limit: 5000 }, { chatId, maxChars })).text,
+})
+
+/** CLAUDE.md, else AGENTS.md, of each of the chat's granted roots; none while file access is off or the sandbox is down. */
+export function projectContextFiles(chatId: string): Promise<ProjectContextFile[]> {
+  if (!fsToolService.isAvailable()) return Promise.resolve([])
+  return projectContextService.load(chatId, fsToolService.effectiveGrants(chatId).map((g) => g.path))
+}
+
 const workerFs = createWorkerFsBridge({ service: fsToolService, authorize: (ctx) => mcpServerManager.authorizeWorkerFs(ctx) })
 
 /** MultiAgentRunCoordinator's `fs` dependency (multi-agent file access spec 3.1–3.4). */
@@ -109,6 +127,7 @@ export const multiAgentFs = {
   changedFilesBlock: (chatId: string, runId: string) => filesChangedBlock(fsChangeJournal.changes(chatId, runId)),
   forgetAgent: (chatId: string, runId: string, agentId: string) => fsToolService.forgetAgent(chatId, runId, agentId),
   resolveWrites: (entries: string[]) => resolveWriteSet(entries, fsPolicyDeps),
+  projectContext: (chatId: string) => projectContextFiles(chatId),
 }
 
 /** FS_RUN_CHANGES: the journal's rows for a run (any chat). */

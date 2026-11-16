@@ -11,6 +11,7 @@ import { registerIpcHandlers } from './ipc/handlers'
 import { registerRagSettingsHandlers } from './ipc/ragSettingsHandlers'
 import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
 import { registerAgentToolsHandlers } from './ipc/agentToolsHandlers'
+import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
@@ -281,6 +282,7 @@ app.whenReady().then(async () => {
       record: (runId, record) => observabilityService.multiAgentRuns.record(runId, record as CallRecord),
     },
     webSearchSettings: () => readSettings(),
+    agentTools: () => sanitizeAgentToolsSettings(readSettings().agentTools),
     settings: () => {
       const current = readSettings()
       return {

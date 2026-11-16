@@ -82,6 +82,11 @@ export class ExfilGuard {
     this.agents.set(actor.runId, set)
   }
 
+  /** Project instructions were added to this chat's system prompt: that is file content received (D8). */
+  taintChat(chatId: string): void {
+    this.chats.add(chatId)
+  }
+
   taintRun(runId: string): void {
     this.wholeRuns.add(runId)
   }

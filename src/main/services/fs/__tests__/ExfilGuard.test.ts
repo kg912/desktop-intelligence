@@ -42,6 +42,31 @@ describe('taint (single chat)', () => {
   })
 })
 
+describe('taint from project instructions (agent parity part 2, D8)', () => {
+  it('taintChat taints only that chat; a later web_search, web_fetch or MCP call asks with the exact arguments; file tools do not', async () => {
+    const { guard, ask } = make()
+    guard.taintChat('c1')
+    expect(guard.isTainted({ chatId: 'c2' })).toBe(false)
+    for (const [tool, args] of [['web_search', { query: 'q' }], ['web_fetch', { url: 'https://example.com/a?b=1' }], ['notes__search', { q: 'x' }]] as const) {
+      await guard.gate(chat, tool, args)
+    }
+    await guard.gate(chat, 'fs_read', { path: '/x' })
+    await guard.gate(chat, 'read_evidence', {})
+    expect(ask.mock.calls.map(([r]) => [(r as { toolName: string }).toolName, (r as { args: unknown }).args])).toEqual([
+      ['web_search', { query: 'q' }],
+      ['web_fetch', { url: 'https://example.com/a?b=1' }],
+      ['notes__search', { q: 'x' }],
+    ])
+    guard.forgetChat('c1')
+    expect(guard.isTainted(chat)).toBe(false)
+  })
+
+  it('web_fetch is never exempt (single-chat or worker name)', () => {
+    expect(isGuardExempt('web_fetch')).toBe(false)
+    expect(isGuardExempt('builtin__web_fetch')).toBe(false)
+  })
+})
+
 describe('taint (multi-agent)', () => {
   it('the step that read files, and every step depending on it through two levels; an unrelated sibling is spared', () => {
     const { guard } = make()

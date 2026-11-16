@@ -40,7 +40,8 @@ import type { LMStudioTool, McpToolResult, MultiAgentToolContext, ToolApproval }
 import { workerSearchInfo } from './MultiAgentRunLogger'
 import type { SearchRecord } from './MultiAgentRunLogger'
 import { runWebSearchSnapshot } from '../../shared/webSearch'
-import type { FsRunContext } from '../../shared/fsAccess'
+import type { FsRunContext, ProjectContextFile } from '../../shared/fsAccess'
+import type { AgentToolsSettings } from '../../shared/agentTools'
 import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
 import type { ExfilScope } from './fs/ExfilGuard'
 import type { ExaSearchType, RunWebSearch, WebSearchKeys, WebSearchProvider, WorkerSearchInfo } from '../../shared/webSearch'
@@ -145,7 +146,11 @@ export interface CoordinatorDeps {
     taintRun?(runId: string): void
     /** "Files changed in this run: …" from the change journal ('' when nothing changed); appended to the saved answer. */
     changedFilesBlock?(chatId: string, runId: string): string
+    /** Project instructions (CLAUDE.md, else AGENTS.md) of the chat's granted roots (agent parity part 2, 3.2). */
+    projectContext?(chatId: string): Promise<ProjectContextFile[]>
   }
+  /** Agent tool settings, read when a run starts. Absent: project instructions and web_fetch are off. */
+  agentTools?(): AgentToolsSettings
   /** Push to the renderer (MULTI_AGENT_EVENT). */
   sendEvent(event: AgentEvent): void
   db: {
@@ -193,7 +198,7 @@ interface RunSearch { pin: SearchPin; snapshot: RunWebSearch | null }
 export class MultiAgentRunCoordinator {
   private readonly runs = new Map<string, RunContext>()
   /** chatId → config and task for a run whose id the sidecar has not assigned yet. */
-  private readonly starting = new Map<string, { config: MultiAgentConfig; task: string; observe: boolean; search?: RunSearch }>()
+  private readonly starting = new Map<string, { config: MultiAgentConfig; task: string; observe: boolean; search?: RunSearch; taint?: boolean }>()
   /** runId → the saved trace a resumed or re-run run continues (spec B Phase 5). */
   private readonly continuing = new Map<string, { config: MultiAgentConfig; trace: AgentEvent[]; steps: AgentStep[]; search?: RunSearch }>()
   private readonly flushDelayMs: number
@@ -205,8 +210,9 @@ export class MultiAgentRunCoordinator {
     deps.sidecar.on('runStarted', ({ runId, chatId }) => {
       const pending = this.starting.get(chatId)
       if (!pending) return
-      const { config, task, observe, search } = pending
+      const { config, task, observe, search, taint } = pending
       this.starting.delete(chatId)
+      if (taint) deps.fs?.taintRun?.(runId)
       this.runs.set(runId, {
         runId, chatId, config, trace: [], pendingTokens: new Map(), openPauses: 0, flushTimer: null, search, searches: new Map(), writes: new Map(),
       })
@@ -293,6 +299,9 @@ export class MultiAgentRunCoordinator {
     const fs = this.deps.fs?.available() ? this.deps.fs.context(payload.chatId) : null
     this.starting.set(payload.chatId, { config, task: payload.task, observe, search: this.searchSnapshot() })
     try {
+      const projectContext = fs ? await this.projectContext(payload.chatId) : []
+      // D8: project instructions are file content received, so the whole run is tainted from its start.
+      if (projectContext.length) this.starting.get(payload.chatId)!.taint = true
       const result = await this.deps.sidecar.startRun({
         chatId: payload.chatId,
         task: payload.task,
@@ -310,7 +319,7 @@ export class MultiAgentRunCoordinator {
         observe,
         currentDateTime: currentDateTimeLine(),
         excludedServers,
-        ...(fs ? { fs } : {}),
+        ...(fs ? { fs: projectContext.length ? { ...fs, projectContext } : fs } : {}),
       })
       if (!result.ok) return result
       // runStarted fired inside startRun, so this run is already in the history.
@@ -490,6 +499,17 @@ export class MultiAgentRunCoordinator {
       }
     }
     return event
+  }
+
+  /** Project instructions for a run start: none when the setting is off or unwired; a failed load adds nothing. */
+  private async projectContext(chatId: string): Promise<ProjectContextFile[]> {
+    if (!this.deps.fs?.projectContext || !(this.guard(() => this.deps.agentTools?.().projectContext) ?? false)) return []
+    try {
+      return await this.deps.fs.projectContext(chatId)
+    } catch (err) {
+      console.warn('[MultiAgent] project instructions not loaded:', (err as Error).message)
+      return []
+    }
   }
 
   private searchSnapshot(): RunSearch | undefined {

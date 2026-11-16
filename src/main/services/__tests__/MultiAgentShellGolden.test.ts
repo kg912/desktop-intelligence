@@ -24,15 +24,38 @@ export const fsOnBridge = () => ({
   cancelRun: vi.fn(),
   forgetRun: vi.fn(),
   forgetAgent: vi.fn(),
+  taintRun: vi.fn(),
+  // F1: files exist, but with the setting off they are never read and nothing is added.
+  projectContext: vi.fn(async () => [{ path: '/Users/you/projects/app/CLAUDE.md', text: 'Use pnpm.', truncated: false }]),
 })
+
+/** F1 (specs/agent-parity-part-2.md section 4): project context and web_fetch off. */
+export const AGENT_TOOLS_OFF = () => ({ projectContext: false, webFetch: false })
 
 describe('agent shell X22 golden: multi-agent request with file access on and the shell off (Phase 0)', () => {
   it('equals the Phase 0 capture', async () => {
-    const got = await goldenRequestJson({ fs: fsOnBridge() } as Partial<CoordinatorDeps>)
+    const fs = fsOnBridge()
+    const got = await goldenRequestJson({ fs, agentTools: AGENT_TOOLS_OFF } as Partial<CoordinatorDeps>)
+    expect(fs.projectContext).not.toHaveBeenCalled()
+    expect(fs.taintRun).not.toHaveBeenCalled()
     if (process.env.DI_WRITE_GOLDENS === '1') {
       mkdirSync(join(MA_SHELL_GOLDEN, '..'), { recursive: true })
       writeFileSync(MA_SHELL_GOLDEN, got)
     }
     expect(got).toBe(readFileSync(MA_SHELL_GOLDEN, 'utf8'))
+  })
+})
+
+/** F2: the same request with the agent tool settings at their defaults (both on). Reviewed diff in progress.md. */
+export const MA_DEFAULTS_GOLDEN = join(__dirname, 'fixtures', 'agent-shell-golden', 'startRun-fs-defaults.json')
+export const AGENT_TOOLS_DEFAULTS = () => ({ projectContext: true, webFetch: true })
+
+describe('agent parity part 2 F2 golden: multi-agent request with the agent tool settings at their defaults', () => {
+  it('equals the reviewed capture, and the run is tainted', async () => {
+    const fs = fsOnBridge()
+    const got = await goldenRequestJson({ fs, agentTools: AGENT_TOOLS_DEFAULTS } as Partial<CoordinatorDeps>)
+    if (process.env.DI_WRITE_GOLDENS === '1') writeFileSync(MA_DEFAULTS_GOLDEN, got)
+    expect(got).toBe(readFileSync(MA_DEFAULTS_GOLDEN, 'utf8'))
+    expect(fs.taintRun).toHaveBeenCalledTimes(1)
   })
 })

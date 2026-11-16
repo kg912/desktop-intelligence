@@ -39,7 +39,11 @@ import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedT
 import { BASE_SYSTEM_PROMPT, currentDateTimeLine } from "./SystemPromptService";
 import { countTokens } from "./tokenUtils";
 import { getCompactedSummary, clearCompactedSummary } from "./DatabaseService";
-import { fsToolService } from "./fs/fsAccessInstance";
+import { homedir } from "os";
+import { fsToolService, projectContextFiles, exfilGuard } from "./fs/fsAccessInstance";
+import { projectContextPart } from "./fs/ProjectContextService";
+import { sanitizeAgentToolsSettings } from "../../shared/agentTools";
+import type { AppSettings } from "./SettingsStore";
 import { FS_TOOL_NAMES, fileAccessSystemPart } from "./fs/fsToolSchemas";
 import { FsToolError } from "./fs/FsToolService";
 
@@ -59,6 +63,25 @@ async function executeFsTool(
   turn.fsCalls++;
   const r = await fsToolService.call(toolName, args, { chatId, maxChars });
   return { text: r.text, diff: r.diff, capped: false };
+}
+
+/**
+ * Project instructions for this chat's system prompt (specs/agent-parity-part-2.md 3.2), or null. Not in MTPLX lite mode:
+ * it serves small local models and a block of up to 24,000 characters would outweigh the turn. A chat that receives
+ * the block counts as having received file content (D8), so the exfiltration guard applies from its first tool call.
+ * Any failure adds nothing (and so taints nothing).
+ */
+async function singleChatProjectContext(chatId: string, settings: AppSettings, isMtplx: boolean): Promise<string | null> {
+  if (isMtplx || !chatId || !sanitizeAgentToolsSettings(settings.agentTools).projectContext) return null;
+  try {
+    const files = await projectContextFiles(chatId);
+    if (!files.length) return null;
+    exfilGuard.taintChat(chatId);
+    return projectContextPart(files, homedir());
+  } catch (err) {
+    console.warn("[ProjectContext] not loaded:", (err as Error).message);
+    return null;
+  }
 }
 
 /** LM Studio OpenAI-compatible completions endpoint. Single source of truth. */
@@ -1466,7 +1489,8 @@ export class ChatService {
     const webSearch = normalizeWebSearchSettings(appSettings);
 
     // ── Build base messages ────────────────────────────────────────
-    const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter);
+    const projectContext = await singleChatProjectContext(payload.chatId ?? "", appSettings, isMtplx);
+    const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext);
     const builtMessages = applyThinkingPrefix(
       _rawBuilt,
       payload.thinkingMode,
@@ -2932,6 +2956,7 @@ export class ChatService {
   private buildMessages(
     payload: ChatSendPayload,
     isCloud = false,
+    projectContext: string | null = null,
   ): Array<{ role: string; content: string | ContentPart[] }> {
     const msgs: Array<{ role: string; content: string | ContentPart[] }> = [];
 
@@ -2950,6 +2975,7 @@ export class ChatService {
     if (fsToolService.getToolSchemas(fsChatId).length > 0) {
       systemParts.push(fileAccessSystemPart(fsToolService.effectiveGrants(fsChatId)));
     }
+    if (projectContext) systemParts.push(projectContext);
     if (braveEnabled) systemParts.push(buildWebSearchAddendum(effectiveSearchRounds(appSettings.maxSearchLoops ?? 4, normalizeWebSearchSettings(appSettings))));
     if (!braveEnabled) systemParts.push(WEB_SEARCH_DISABLED_ADDENDUM);
     if (payload.systemPrompt) systemParts.push(payload.systemPrompt);

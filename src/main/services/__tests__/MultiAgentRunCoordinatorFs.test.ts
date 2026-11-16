@@ -15,7 +15,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 const tool = (name: string) => ({ type: 'function' as const, function: { name, description: name, parameters: { type: 'object' as const, properties: {}, required: [] } } })
 const step = (id: string, dependsOn: string[] = []): AgentStep => ({ id, label: id, stage: 'worker', role: 'Reader', model: 'm/w', dependsOn, phase: 1 })
 
-function setup(fsOn = true) {
+function setup(fsOn = true, extra: Partial<CoordinatorDeps> = {}) {
   const sidecar = Object.assign(new EventEmitter(), {
     startRun: vi.fn(async (req: { chatId: string }) => {
       sidecar.emit('runStarted', { runId: 'run-1', chatId: req.chatId })
@@ -41,6 +41,8 @@ function setup(fsOn = true) {
     schemas: vi.fn(() => getWorkerFsToolSchemas()),
     call: vi.fn(async (_tool: string, _args: Record<string, unknown>, _ctx: WorkerFsCallContext): Promise<{ text: string; approval?: { mode: 'auto' | 'trusted' | 'asked'; waitMs: number }; toolError?: boolean }> => ({ text: 'File: /Users/you/p/a.md — lines 1–1 of 1.', approval: { mode: 'auto', waitMs: 0 } })),
     cancelRun: vi.fn(), forgetRun: vi.fn(), forgetAgent: vi.fn(),
+    taintRun: vi.fn(),
+    projectContext: vi.fn(async (): Promise<Array<{ path: string; text: string; truncated: boolean }>> => [{ path: '/Users/you/p/CLAUDE.md', text: 'Use pnpm.', truncated: false }]),
   }
   const saved: { record: MultiAgentRunRecord | null } = { record: null }
   const builtin = { getToolSchemas: vi.fn(() => [tool('builtin__web_search')]), call: vi.fn(async () => 'search') }
@@ -52,6 +54,7 @@ function setup(fsOn = true) {
     settings: () => ({ backendProvider: 'openrouter', openRouterApiKey: 'k', openRouterModel: 'm/w' }),
     catalogue: async () => [],
     flushDelayMs: 5,
+    ...extra,
   })
   const start = () => coordinator.start({ chatId: 'chat-1', task: 't', config: { ...DEFAULT_MULTI_AGENT_CONFIG, models: { orchestrator: 'm/o', worker: 'm/w', reflection: 'm/r', synthesizer: 'm/s' } } })
   const sent = () => sidecar.startRun.mock.calls[0][0] as unknown as { tools: Array<{ name: string }>; fs?: unknown }
@@ -263,5 +266,50 @@ describe('the saved answer lists the files the run changed (spec 3.9)', () => {
     await n.start()
     n.push({ type: 'task_complete', seq: 9, finalOutput: 'Done.', totalCostUsd: 0, totalTokens: 0 })
     expect((n.coordinator as unknown as { deps: { db: { saveAssistantMessage: ReturnType<typeof vi.fn> } } }).deps.db.saveAssistantMessage.mock.calls[0][2]).toBe('Done.')
+  })
+})
+
+describe('project instructions in the run request (agent parity part 2, 3.2 and X21)', () => {
+  const on = { agentTools: () => ({ projectContext: true, webFetch: false }) }
+
+  it('on: fs carries the files after the roots, and the run is tainted when it starts (D8)', async () => {
+    const t = setup(true, on)
+    await t.start()
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }], projectContext: [{ path: '/Users/you/p/CLAUDE.md', text: 'Use pnpm.', truncated: false }] })
+    expect(t.fs.projectContext).toHaveBeenCalledWith('chat-1')
+    expect(t.fs.taintRun).toHaveBeenCalledWith('run-1')
+  })
+
+  it('no file found: no field, no taint', async () => {
+    const t = setup(true, on)
+    t.fs.projectContext.mockResolvedValue([])
+    await t.start()
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
+    expect(t.fs.taintRun).not.toHaveBeenCalled()
+  })
+
+  it('the setting off, or no setting wired: never read, no field, no taint', async () => {
+    for (const extra of [{ agentTools: () => ({ projectContext: false, webFetch: true }) }, {}]) {
+      const t = setup(true, extra)
+      await t.start()
+      expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
+      expect(t.fs.projectContext).not.toHaveBeenCalled()
+      expect(t.fs.taintRun).not.toHaveBeenCalled()
+    }
+  })
+
+  it('file access unavailable: never read', async () => {
+    const t = setup(false, on)
+    await t.start()
+    expect('fs' in t.sent()).toBe(false)
+    expect(t.fs.projectContext).not.toHaveBeenCalled()
+  })
+
+  it('a failed load starts the run without it', async () => {
+    const t = setup(true, on)
+    t.fs.projectContext.mockRejectedValue(new Error('worker down'))
+    await t.start()
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
+    expect(t.fs.taintRun).not.toHaveBeenCalled()
   })
 })

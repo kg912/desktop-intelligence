@@ -149,6 +149,17 @@ export interface FsAccessAgent {
 /** What a multi-agent run is told about file access at start (spec 3.1): the chat's granted folders. */
 export interface FsRunContext {
   roots: Array<{ path: string; access: FsAccessLevel }>
+  /** Project instructions (agent parity part 2, 3.2); present only when at least one file was loaded. */
+  projectContext?: ProjectContextFile[]
+}
+
+/** One project instructions file (CLAUDE.md, else AGENTS.md, directly in a granted root). */
+export interface ProjectContextFile {
+  /** Real path of the file. */
+  path: string
+  /** Its text, cut to the cap with the pointer line when needed. */
+  text: string
+  truncated: boolean
 }
 
 /** FS_ACCESS_REQUEST (main → renderer): one fs_request_access dialog. */
