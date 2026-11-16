@@ -23,6 +23,8 @@ export interface ProjectContextDeps {
 
 const pointer = (path: string): string => `\n[truncated; read the rest with fs_read ${path}]`
 const NUMBERED = /^ *\d+\t/
+/** As for tool results (ChatService, the coordinator): stop tokens never reach a model as text. */
+const EOS_TOKENS_RE = /<\|(?:endoftext|im_end|eot_id|end)\|>/gi
 
 /** fs_read's display back to file text: drop the header and the footer, strip the line-number column. */
 function plainText(read: string): { text: string; cut: boolean } {
@@ -31,7 +33,7 @@ function plainText(read: string): { text: string; cut: boolean } {
   if (cut) lines.pop()
   const text = lines.map((l) => l.replace(NUMBERED, ''))
   // fs_read shows at most 2,000 characters of a line and marks the rest; that read is incomplete too.
-  return { text: text.join('\n'), cut: cut || text.some((l) => l.endsWith(' …[line truncated]')) }
+  return { text: text.join('\n').replace(EOS_TOKENS_RE, ''), cut: cut || text.some((l) => l.endsWith(' …[line truncated]')) }
 }
 
 export class ProjectContextService {

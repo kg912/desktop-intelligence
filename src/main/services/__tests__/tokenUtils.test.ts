@@ -19,3 +19,13 @@ describe('tokenUtils — normal mode', () => {
     expect(count).toBeGreaterThan(0)
   })
 })
+
+// countTokens must count, never throw: tiktoken's encode() rejects special-token text by default, and a project
+// CLAUDE.md, a pasted log or a user message can quote one (found in agent parity part 2, Phase F).
+describe('countTokens with special-token text', () => {
+  it('counts text that contains <|endoftext|> and other special tokens', () => {
+    expect(countTokens('plain')).toBeGreaterThan(0)
+    expect(countTokens('stop on "<|endoftext|>" or <|fim_prefix|>')).toBeGreaterThan(0)
+    expect(countMessagesTokens([{ content: 'a <|endoftext|> b' }])).toBeGreaterThan(4)
+  })
+})

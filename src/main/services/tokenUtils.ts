@@ -20,7 +20,8 @@ export function countTokens(text: string): number {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { get_encoding } = require('tiktoken')
       const enc = get_encoding('cl100k_base')
-      _countTokens = (t: string): number => enc.encode(t).length
+      // 'all': count special-token text (a quoted <|endoftext|>) as tokens instead of throwing on it.
+      _countTokens = (t: string): number => enc.encode(t, 'all').length
     } catch {
       // Fallback — Qwen's BPE averages ~3.6 chars/token for English
       _countTokens = (t: string): number => Math.ceil(t.length / 3.6)

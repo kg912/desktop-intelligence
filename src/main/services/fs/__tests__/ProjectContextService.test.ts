@@ -107,6 +107,11 @@ describe('ProjectContextService.load (X21)', () => {
     expect(f.text === `${'z'.repeat(2000)} …[line truncated]\n[truncated; read the rest with fs_read ${join(a, 'CLAUDE.md')}]`).toBe(true)
   })
 
+  it('end-of-text tokens in a project file are stripped (a real CLAUDE.md can quote them; found in Phase F)', async () => {
+    writeFileSync(join(a, 'CLAUDE.md'), 'Stop on "<|endoftext|>" and <|im_end|>, then <|eot_id|>.')
+    expect((await svc.load('c1', [a]))[0].text).toBe('Stop on "" and , then .')
+  })
+
   it('caches by mtime and size: an unchanged file is not read again; a changed one is', async () => {
     writeFileSync(join(a, 'CLAUDE.md'), 'v1')
     await svc.load('c1', [a])
