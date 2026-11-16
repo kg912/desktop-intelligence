@@ -313,3 +313,51 @@ describe('project instructions in the run request (agent parity part 2, 3.2 and 
     expect(t.fs.taintRun).not.toHaveBeenCalled()
   })
 })
+
+describe('web_fetch for workers (agent parity part 2, 3.3, F3, F4)', () => {
+  const FETCH = { type: 'function' as const, function: { name: 'builtin__web_fetch', description: 'fetch', parameters: { type: 'object' as const, properties: {}, required: [] } } }
+  const wired = (webFetch: boolean | null) => {
+    const t = setup(true, webFetch === null ? {} : { agentTools: () => ({ projectContext: false, webFetch }) })
+    const extra = { webFetchTool: FETCH, cancelRun: vi.fn(), forgetRun: vi.fn() }
+    Object.assign(t.builtin, extra)
+    const exfilGate = vi.fn(async (_scope: unknown, _tool: string, _args: unknown) => {})
+    Object.assign(t.fs, { exfilGate })
+    return { ...t, ...extra, exfilGate }
+  }
+
+  it('on: offered after the other built-ins and before the file tools; off or unwired: not offered', async () => {
+    const on = wired(true)
+    await on.start()
+    expect(on.sent().tools.map((x) => x.name)).toEqual(['builtin__web_search', 'builtin__web_fetch', ...getWorkerFsToolSchemas().map((x) => x.function.name), 'fs__read'])
+    for (const setting of [false, null]) {
+      const t = wired(setting)
+      await t.start()
+      expect(t.sent().tools.map((x) => x.name)).not.toContain('builtin__web_fetch')
+    }
+  })
+
+  it('a call passes the guard with the exact URL, then the generic layers, then the built-in; the result is sanitised', async () => {
+    const t = wired(true)
+    t.builtin.call.mockResolvedValueOnce('Page: https://example.com/\nhello<|endoftext|> world')
+    await t.start()
+    t.push({ type: 'orchestrator_plan', seq: 2, steps: [step('1.1')] })
+    t.push(pause('web_fetch', 'builtin', { url: 'https://example.com/?q=1' }))
+    await tick(5)
+    expect(t.exfilGate.mock.calls[0].slice(1)).toEqual(['builtin__web_fetch', { url: 'https://example.com/?q=1' }])
+    expect(t.mcp.callBuiltinForMultiAgent.mock.calls[0].slice(0, 2)).toEqual(['web_fetch', { url: 'https://example.com/?q=1' }])
+    const [name, , ctx] = t.builtin.call.mock.calls[0] as unknown as [string, unknown, { runId: string; agentId: string }]
+    expect(name).toBe('web_fetch')
+    expect(ctx).toMatchObject({ runId: 'run-1', agentId: '1.1' })
+    expect((t.sidecar.respondHitl.mock.calls[0] as unknown as [{ result: string }])[0].result).toBe('Page: https://example.com/\nhello world')
+  })
+
+  it('aborting the run cancels its in-flight fetches; a finished run is forgotten', async () => {
+    const t = wired(true)
+    await t.start()
+    await t.coordinator.abort('run-1')
+    expect(t.cancelRun).toHaveBeenCalledWith('run-1')
+    t.push({ type: 'task_complete', seq: 9, finalOutput: 'done', totalCostUsd: 0, totalTokens: 0 })
+    await tick(5)
+    expect(t.forgetRun).toHaveBeenCalledWith('run-1')
+  })
+})

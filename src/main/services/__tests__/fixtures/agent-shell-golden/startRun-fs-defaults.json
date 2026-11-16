@@ -56,6 +56,26 @@
       }
     },
     {
+      "name": "builtin__web_fetch",
+      "description": "Read one web page or PDF by its address and return its text (headings, lists, links and tables kept as plain text; scripts are not run). Use it to follow a link from search results or an address the user gave. Public http and https addresses only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The full http:// or https:// address of the page or PDF."
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": "Characters of text to return (default 20000, at most 50000)."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
       "name": "builtin__fs_request_access",
       "description": "Ask the user for access to ONE specific folder they named or that the task clearly needs. Never guess paths; never ask for the home folder, \"/\", or system folders. Use access \"write\" when the user asked to change files there, \"read\" when you only need to look. The user may deny; a denial is final for this chat.",
       "parameters": {

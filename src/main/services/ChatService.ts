@@ -45,7 +45,8 @@ import { projectContextPart } from "./fs/ProjectContextService";
 import { sanitizeAgentToolsSettings } from "../../shared/agentTools";
 import type { AppSettings } from "./SettingsStore";
 import { FS_TOOL_NAMES, fileAccessSystemPart } from "./fs/fsToolSchemas";
-import { FsToolError } from "./fs/FsToolService";
+import { FsToolError, MAX_FETCH_CALLS_PER_AGENT } from "./fs/FsToolService";
+import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./web/WebFetchService";
 
 /** Built-in file tool calls allowed per send() (spec 2.4); only Brave counts toward MAX_SEARCH_LOOPS. */
 export const MAX_FS_CALLS_PER_TURN = 60;
@@ -82,6 +83,15 @@ async function singleChatProjectContext(chatId: string, settings: AppSettings, i
     console.warn("[ProjectContext] not loaded:", (err as Error).message);
     return null;
   }
+}
+
+const FETCH_TURN_LIMIT_MESSAGE = "Page fetch limit reached for this turn. Write your answer now.";
+
+/** One web_fetch call (specs/agent-parity-part-2.md 3.3), at most MAX_FETCH_CALLS_PER_AGENT per send(); Stop aborts it. */
+async function executeWebFetch(args: Record<string, unknown>, turn: { fetchCalls: number }, signal?: AbortSignal): Promise<string> {
+  if (turn.fetchCalls >= MAX_FETCH_CALLS_PER_AGENT) return FETCH_TURN_LIMIT_MESSAGE;
+  turn.fetchCalls++;
+  return webFetch(args, { signal });
 }
 
 /** LM Studio OpenAI-compatible completions endpoint. Single source of truth. */
@@ -1549,7 +1559,9 @@ export class ChatService {
         throw err;
       }
     };
-    const fsTurn = { fsCalls: 0 };
+    const fsTurn = { fsCalls: 0, fetchCalls: 0 };
+    // web_fetch: offered while Settings → agentTools.webFetch is on, never in MTPLX lite mode (small local models).
+    const webFetchOn = !isMtplx && sanitizeAgentToolsSettings(appSettings.agentTools).webFetch;
     console.log(
       `[ChatService] Max search loops: ${MAX_SEARCH_LOOPS} (read from settings)`,
     );
@@ -1656,6 +1668,7 @@ export class ChatService {
           const allTools = [
             // MTPLX serves small local models: no optional `objective` parameter there.
             ...(braveEnabled ? [webSearchToolSchema(appSettings, { lite: isMtplx })] : []),
+            ...(webFetchOn ? [WEB_FETCH_TOOL] : []),
             TICKER_TOOL,
             STOCK_CHART_TOOL,
             ...fsToolService.getToolSchemas(payload.chatId ?? ""),
@@ -2142,6 +2155,7 @@ export class ChatService {
 
                 const isMidBrave = isWebSearchToolName(detectedName);
                 const isMidFs = FS_TOOL_NAMES.has(detectedName);
+                const isMidFetch = detectedName === WEB_FETCH_TOOL_NAME;
                 const midMcpParts = !isMidBrave && !isMidFs ? detectedName.split("__") : null;
                 const isMidMcp = !isMidBrave && midMcpParts && midMcpParts.length === 2;
 
@@ -2188,6 +2202,13 @@ export class ChatService {
                       toolArgs:         fsArgs,
                       ...(fsOut.diff ? { toolDiff: fsOut.diff } : {}),
                     });
+                  } else if (isMidFetch) {
+                    const fetchArgs: Record<string, unknown> = {};
+                    for (const [k, v] of Object.entries(detectedArgs)) {
+                      try { fetchArgs[k] = JSON.parse(v); } catch { fetchArgs[k] = v; }
+                    }
+                    midStreamResult = await executeWebFetch(fetchArgs, fsTurn, this.controller?.signal);
+                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: fetchArgs });
                   } else if (isMidMcp && midMcpParts) {
                     const [midServerName, midToolName] = midMcpParts;
                     let mcpArgs: Record<string, unknown> = {};
@@ -2222,7 +2243,7 @@ export class ChatService {
                   const errMsg = err instanceof Error ? err.message : String(err);
                   midStreamResult = isMidBrave
                     ? `Web search failed: ${errMsg}. Answer from training knowledge.`
-                    : err instanceof FsToolError
+                    : err instanceof FsToolError || err instanceof WebFetchError
                       ? errMsg
                       : `Tool "${detectedName}" failed: ${errMsg}.`;
                   send(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR, {
@@ -2454,7 +2475,8 @@ export class ChatService {
             }
             // Dedup key: use query string for search tools, tool name for others.
             // File tools key on name + arguments: parallel reads of different files all run.
-            const dedupKey = FS_TOOL_NAMES.has(tc.name) ? `${tc.name}:${tc.argsRaw}` : query || tc.name;
+            // web_fetch keys on its arguments too: two different pages both run.
+            const dedupKey = FS_TOOL_NAMES.has(tc.name) || tc.name === WEB_FETCH_TOOL_NAME ? `${tc.name}:${tc.argsRaw}` : query || tc.name;
             if (!seenKeys.has(dedupKey)) {
               seenKeys.add(dedupKey);
               queries.push({
@@ -2523,6 +2545,7 @@ export class ChatService {
               const isStockChart = toolName === "get_stock_chart";
               const isBrave      = isWebSearchToolName(toolName);
               const isFs         = FS_TOOL_NAMES.has(toolName);
+              const isFetch      = toolName === WEB_FETCH_TOOL_NAME;
               const mcpParts = !isBrave && !isTicker && !isStockChart && !isFs ? toolName.split("__") : null;
               const isMcp = !isBrave && !isTicker && !isStockChart && !isFs && mcpParts && mcpParts.length === 2;
               if (DEBUG)
@@ -2635,6 +2658,16 @@ export class ChatService {
                     toolArgs: fsArgs,
                     ...(fsOut.diff ? { toolDiff: fsOut.diff } : {}),
                   });
+                } else if (isFetch) {
+                  // ── web_fetch (SSRF-checked, main process) ────────────────
+                  let fetchArgs: Record<string, unknown> = {};
+                  try {
+                    fetchArgs = JSON.parse(argsRaw || "{}");
+                  } catch {
+                    /* use empty args: web_fetch answers that a url is needed */
+                  }
+                  toolResult = await executeWebFetch(fetchArgs, fsTurn, this.controller?.signal);
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: fetchArgs });
                 } else if (isMcp && mcpParts) {
                   // ── MCP custom tool dispatch ──────────────────────────────
                   const [serverName, mcpToolName] = mcpParts;
@@ -2691,7 +2724,7 @@ export class ChatService {
                 // A file tool error is recoverable: the model gets the plain message.
                 const deniedContent = isDenied
                   ? buildDeniedToolMessage((err as McpDeniedError).userNote)
-                  : err instanceof FsToolError
+                  : err instanceof FsToolError || err instanceof WebFetchError
                     ? errMsg
                     : `Tool failed: ${errMsg}. Use training knowledge.`;
                 if (isDenied) {

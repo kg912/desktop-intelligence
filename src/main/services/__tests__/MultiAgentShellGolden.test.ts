@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/di-shell-golden-test' } }))
 vi.mock('../SystemPromptService', () => ({ currentDateTimeLine: () => 'Current date and time: Monday, November 9, 2026, 9:00 AM GMT.' }))
 
-import { goldenRequestJson } from './MultiAgentFsGolden.test'
+import { goldenRequestJson, goldenBuiltin } from './MultiAgentFsGolden.test'
 import { getWorkerFsToolSchemas } from '../fs/workerFsTools'
 import type { CoordinatorDeps } from '../MultiAgentRunCoordinator'
 
@@ -35,7 +35,8 @@ export const AGENT_TOOLS_OFF = () => ({ projectContext: false, webFetch: false }
 describe('agent shell X22 golden: multi-agent request with file access on and the shell off (Phase 0)', () => {
   it('equals the Phase 0 capture', async () => {
     const fs = fsOnBridge()
-    const got = await goldenRequestJson({ fs, agentTools: AGENT_TOOLS_OFF } as Partial<CoordinatorDeps>)
+    const { WEB_FETCH_WORKER_TOOL } = await import('../web/WebFetchService')
+    const got = await goldenRequestJson({ fs, builtin: { ...goldenBuiltin(), webFetchTool: WEB_FETCH_WORKER_TOOL }, agentTools: AGENT_TOOLS_OFF } as Partial<CoordinatorDeps>)
     expect(fs.projectContext).not.toHaveBeenCalled()
     expect(fs.taintRun).not.toHaveBeenCalled()
     if (process.env.DI_WRITE_GOLDENS === '1') {
@@ -53,7 +54,9 @@ export const AGENT_TOOLS_DEFAULTS = () => ({ projectContext: true, webFetch: tru
 describe('agent parity part 2 F2 golden: multi-agent request with the agent tool settings at their defaults', () => {
   it('equals the reviewed capture, and the run is tainted', async () => {
     const fs = fsOnBridge()
-    const got = await goldenRequestJson({ fs, agentTools: AGENT_TOOLS_DEFAULTS } as Partial<CoordinatorDeps>)
+    const { WEB_FETCH_WORKER_TOOL } = await import('../web/WebFetchService')
+    const builtin = { ...goldenBuiltin(), webFetchTool: WEB_FETCH_WORKER_TOOL }
+    const got = await goldenRequestJson({ fs, builtin, agentTools: AGENT_TOOLS_DEFAULTS } as Partial<CoordinatorDeps>)
     if (process.env.DI_WRITE_GOLDENS === '1') writeFileSync(MA_DEFAULTS_GOLDEN, got)
     expect(got).toBe(readFileSync(MA_DEFAULTS_GOLDEN, 'utf8'))
     expect(fs.taintRun).toHaveBeenCalledTimes(1)

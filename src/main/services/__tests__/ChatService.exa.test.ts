@@ -170,7 +170,7 @@ describe('single chat with Exa', () => {
     expect(events(IPC_CHANNELS.CHAT_STREAM_TOOL_START)).toEqual([])
     const tool = modelBodies()[1].messages.find((m: any) => m.role === 'tool')
     expect(tool.content).toContain('"google_search" is not registered')
-    expect(tool.content).toContain('Registered tools for this session: web_search, get_ticker_price, get_stock_chart, brave_web_search.')
+    expect(tool.content).toContain('Registered tools for this session: web_search, web_fetch, get_ticker_price, get_stock_chart, brave_web_search.')
   })
 
   it('deep: rounds capped at 2 (recorded as deep_round_cap), the brief reaches the model, and the forced final request has no tools or tool_choice', async () => {

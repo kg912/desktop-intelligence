@@ -4,6 +4,29 @@
       {
         "type": "function",
         "function": {
+          "name": "web_fetch",
+          "description": "Read one web page or PDF by its address and return its text (headings, lists, links and tables kept as plain text; scripts are not run). Use it to follow a link from search results or an address the user gave. Public http and https addresses only.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The full http:// or https:// address of the page or PDF."
+              },
+              "max_chars": {
+                "type": "integer",
+                "description": "Characters of text to return (default 20000, at most 50000)."
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
           "name": "get_ticker_price",
           "description": "Get the current price and key stats for a stock ticker symbol. Use this to retrieve exact, up-to-date price data (current price, open, high, low, volume, % change, market cap) for any publicly traded equity. Always prefer this over web search when the user wants a specific stock price or quote.",
           "parameters": {
@@ -265,6 +288,29 @@
   },
   "openrouter": {
     "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "web_fetch",
+          "description": "Read one web page or PDF by its address and return its text (headings, lists, links and tables kept as plain text; scripts are not run). Use it to follow a link from search results or an address the user gave. Public http and https addresses only.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The full http:// or https:// address of the page or PDF."
+              },
+              "max_chars": {
+                "type": "integer",
+                "description": "Characters of text to return (default 20000, at most 50000)."
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      },
       {
         "type": "function",
         "function": {

@@ -126,6 +126,12 @@ export interface CoordinatorDeps {
     getToolSchemas(): LMStudioTool[]
     /** ctx: which run, agent and tool round the call belongs to; `record` appends a call record to the run log. */
     call(toolName: string, args: Record<string, unknown>, ctx?: BuiltinCallContext): Promise<string>
+    /** builtin__web_fetch (agent parity part 2, 3.3): offered only while agentTools().webFetch is on. */
+    webFetchTool?: LMStudioTool
+    /** Abort: the run's in-flight built-in calls (web_fetch) end now. */
+    cancelRun?(runId: string): void
+    /** Run finished: cancel and drop its per-run state (web_fetch caps). */
+    forgetRun?(runId: string): void
   }
   /** Multi-agent file access (specs/multi-agent-file-system-access.md): absent or unavailable, runs are exactly as before. */
   fs?: {
@@ -306,7 +312,7 @@ export class MultiAgentRunCoordinator {
         chatId: payload.chatId,
         task: payload.task,
         config,
-        tools: [...this.deps.builtin.getToolSchemas(), ...(fs ? this.deps.fs!.schemas() : []), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
+        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? this.deps.fs!.schemas() : []), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
           name: tool.function.name,
           description: tool.function.description,
           parameters: tool.function.parameters as unknown as Record<string, unknown>,
@@ -347,6 +353,7 @@ export class MultiAgentRunCoordinator {
 
   abort(runId: string): Promise<void> {
     this.deps.fs?.cancelRun(runId)
+    this.guard(() => this.deps.builtin.cancelRun?.(runId))
     return this.deps.sidecar.abortRun(runId)
   }
 
@@ -501,6 +508,12 @@ export class MultiAgentRunCoordinator {
     return event
   }
 
+  /** builtin__web_fetch when the setting is on and the tool is wired; nothing otherwise (the request is as before). */
+  private webFetchTools(): LMStudioTool[] {
+    const tool = this.deps.builtin.webFetchTool
+    return tool && (this.guard(() => this.deps.agentTools?.().webFetch) ?? false) ? [tool] : []
+  }
+
   /** Project instructions for a run start: none when the setting is off or unwired; a failed load adds nothing. */
   private async projectContext(chatId: string): Promise<ProjectContextFile[]> {
     if (!this.deps.fs?.projectContext || !(this.guard(() => this.deps.agentTools?.().projectContext) ?? false)) return []
@@ -652,6 +665,7 @@ export class MultiAgentRunCoordinator {
     this.deps.mcp.cancelRunPermissions(run.runId)
     this.deps.fs?.cancelRun(run.runId)
     this.deps.fs?.forgetRun(run.chatId, run.runId)
+    this.guard(() => this.deps.builtin.forgetRun?.(run.runId))
     this.deps.mcp.clearRunTrust(run.runId)
     try {
       const files = this.guard(() => this.deps.fs?.changedFilesBlock?.(run.chatId, run.runId)) ?? ''

@@ -24,6 +24,9 @@ const tool = (name: string, description: string, required: string[] = []): LMStu
 })
 
 /** The fixed input: settings, catalogue, built-in and MCP tools. `extra` lets later phases add deps (file access off). */
+/** The built-ins every golden run offers (web search and ticker). */
+export const goldenBuiltin = () => ({ getToolSchemas: () => [tool('builtin__web_search', 'Search the web', ['query']), tool('builtin__get_ticker_price', 'Ticker price', ['symbol'])], call: vi.fn() })
+
 export function goldenCoordinator(extra: Partial<CoordinatorDeps> = {}): { coordinator: MultiAgentRunCoordinator; sent: () => unknown } {
   const sidecar = Object.assign(new EventEmitter(), {
     startRun: vi.fn(async (req: { chatId: string }) => {
@@ -41,7 +44,7 @@ export function goldenCoordinator(extra: Partial<CoordinatorDeps> = {}): { coord
       getMultiAgentExclusions: () => [{ server: 'remote', reason: 'sandbox profile not reviewed' }],
       callToolForMultiAgent: vi.fn(), callBuiltinForMultiAgent: vi.fn(), clearRunTrust: vi.fn(), cancelRunPermissions: vi.fn(),
     } as unknown as CoordinatorDeps['mcp'],
-    builtin: { getToolSchemas: () => [tool('builtin__web_search', 'Search the web', ['query']), tool('builtin__get_ticker_price', 'Ticker price', ['symbol'])], call: vi.fn() },
+    builtin: goldenBuiltin(),
     sendEvent: () => {},
     db: { begin: vi.fn(), saveTrace: vi.fn(), saveAssistantMessage: vi.fn(), getRun: vi.fn(() => null), claimMode: vi.fn(() => null) },
     observe: () => {},

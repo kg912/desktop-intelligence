@@ -37,6 +37,10 @@ const CAP_REACHED = 'File tool limit reached for this step. Write your findings 
 /** Per (runId, agentId) and per run, every file tool call counted (spec 3.3); attempts share them. */
 export const MAX_FS_CALLS_PER_AGENT = 80
 export const MAX_FS_CALLS_PER_RUN = 400
+/** web_fetch caps for multi-agent workers (specs/agent-parity-part-2.md 3.3), beside the file caps. */
+export const MAX_FETCH_CALLS_PER_AGENT = 30
+export const MAX_FETCH_CALLS_PER_RUN = 120
+export const FETCH_LIMIT_MESSAGE = 'Page fetch limit reached for this step. Write your findings now.'
 const WORKER_RSS_MB = 512
 const APPROVAL_DIFF_LINES = 200
 const TOOL_OPS: Record<string, FsOp> = {
