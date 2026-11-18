@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import type { Signal } from '@preact/signals-react'
 import { highlight, tierFor } from '../../lib/inputHighlight'
+import { isLargePaste } from '../../../../shared/snippets'
 import './inputEditor.css'
 
 export interface InputEditorProps {
@@ -8,6 +9,11 @@ export interface InputEditorProps {
   textareaRef: React.RefObject<HTMLTextAreaElement>
   textAreaSignal: Signal<string>
   placeholder?: string
+  /**
+   * A large text paste (≥ 1,200 chars or ≥ 12 lines, spec §6). Return true to take it as a snippet card
+   * (the paste is then not inserted); false lets the browser paste it inline as usual.
+   */
+  onSnippet?: (text: string) => boolean
 }
 
 /**
@@ -23,11 +29,14 @@ export function InputEditor({
   handleKeyDown,
   textAreaSignal,
   placeholder = 'Message… (Shift+Enter for newline)',
+  onSnippet,
 }: InputEditorProps) {
   const value = textAreaSignal.value
   const tier = tierFor(value.length)
   const mirrorRef = useRef<HTMLDivElement>(null)
   const lastHtml = useRef('')
+  // ⌘⇧V / Ctrl+Shift+V pastes inline regardless of size: set on keydown, used by the paste it triggers.
+  const forceInline = useRef(false)
 
   useLayoutEffect(() => {
     const m = mirrorRef.current
@@ -45,7 +54,19 @@ export function InputEditor({
         ref={textareaRef}
         value={value}
         onChange={(e) => { textAreaSignal.value = e.target.value }}
-        onKeyDown={handleKeyDown}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'v') forceInline.current = true
+          handleKeyDown(e)
+        }}
+        onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') forceInline.current = false }}
+        onPaste={(e) => {
+          const inline = forceInline.current
+          forceInline.current = false
+          // Files and images keep the attachment flow; only plain text is intercepted.
+          if (inline || !onSnippet || e.clipboardData.files.length > 0) return
+          const text = e.clipboardData.getData('text/plain')
+          if (text && isLargePaste(text) && onSnippet(text)) e.preventDefault()
+        }}
         onScroll={(e) => { if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop }}
         onCompositionStart={(e) => { e.currentTarget.parentElement?.setAttribute('data-composing', '') }}
         onCompositionEnd={(e) => { e.currentTarget.parentElement?.removeAttribute('data-composing') }}

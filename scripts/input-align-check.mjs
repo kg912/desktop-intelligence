@@ -95,6 +95,15 @@ if (OUT) mkdirSync(OUT, { recursive: true })
 await send('Runtime.enable'); await send('Page.enable')
 const { result: dpr } = await send('Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })
 const results = []
+// ALIGN_SNIPPETS=1: put two cards and one oversized card (amber warning when the context size is known)
+// in the tray first, through the real paste path, so the sweep covers the tray at every width.
+if (process.env.ALIGN_SNIPPETS) {
+  const rows = (n) => Array.from({ length: n }, (_, i) => `2026-11-17T01:${String(i % 60).padStart(2, '0')}:12Z INFO request id=${1000 + i} status=200`).join('\n')
+  for (const n of [20, 480, 5000]) {
+    await ev(`(() => { const ta = document.querySelector('textarea'); ta.focus(); const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(rows(n))}); ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true })()`)
+  }
+  await sleep(300)
+}
 for (const s of scenarios.filter((x) => !ONLY || x.name === ONLY)) {
   await send('Emulation.setDeviceMetricsOverride', { width: Math.round(s.win[0] / s.zoom), height: Math.round(s.win[1] / s.zoom), deviceScaleFactor: dpr.value * s.zoom, mobile: false })
   await ev(`(() => { const d = document.querySelector('.ib-cq'); d.style.width = ${s.dock ? `'${s.dock}px'` : `''`}; d.style.alignSelf = ${s.dock ? `'flex-start'` : `''`}; return true })()`)
@@ -112,8 +121,8 @@ for (const s of scenarios.filter((x) => !ONLY || x.name === ONLY)) {
       dockWidth: Math.round(dock.getBoundingClientRect().width),
       sameWidth: !m || m.clientWidth === ta.clientWidth, taH: Math.round(r.height),
       pageOverflow: document.documentElement.scrollWidth > innerWidth,
-      edges: { text: edge(ta), helperToggle: edge(helperFirst), firstCard: edge(tray && tray.firstElementChild) },
-      tray: tray ? { cards: tray.children.length, scrollsX: tray.scrollWidth > tray.clientWidth, height: Math.round(tray.getBoundingClientRect().height) } : null,
+      edges: { text: edge(ta), helperToggle: edge(helperFirst), firstCard: edge(tray && tray.querySelector('[data-snippet-card]')) },
+      tray: tray ? { cards: tray.querySelectorAll('[data-snippet-card]').length, warnings: [...tray.querySelectorAll('[data-snippet-card]')].filter((c) => c.textContent.includes('exceeds context')).length, cardWidth: Math.round(tray.querySelector('[data-snippet-card]')?.getBoundingClientRect().width ?? 0), scrollsX: tray.scrollWidth > tray.clientWidth, height: Math.round(tray.getBoundingClientRect().height) } : null,
       tier: m ? m.parentElement.getAttribute('data-ie-tier') : null,
     }
   })()`)
@@ -142,4 +151,5 @@ await ev(`(() => { const d = document.querySelector('.ib-cq'); d.style.width = '
 await ev(`(${SET})('')`)
 await ev(`(() => { const b = document.querySelector('[title="Open sidebar"]'); if (b) b.click(); return true })()`)
 await send('Emulation.clearDeviceMetricsOverride')
+if (process.env.ALIGN_SNIPPETS) { await send('Page.reload'); await sleep(4000) } // drop the test cards
 ws.close()

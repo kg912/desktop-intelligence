@@ -64,6 +64,7 @@ import { DEFAULT_MODEL_ID } from '../../shared/types'
 import type { AgentStep } from '../../shared/types'
 import { exaUsageSummary, resetExaUsage, setExaStartingCredit } from '../services/search/ExaUsageLedger'
 import { parseStartingCredit } from '../../shared/webSearch'
+import { foldSnippets } from '../../shared/snippets'
 import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
@@ -475,6 +476,11 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         console.warn('[PlotRAG] searchPlots failed (non-fatal):', err)
       }
     }
+
+    // ── Pasted-text snippets → untrusted [Document: …] blocks (spec INPUT_BOX §6) ──
+    // Folded here, after userMessageText (RAG query, routing) was taken from the typed text alone,
+    // and before the EOS strip below, so snippet text is sanitised like every other content field.
+    enrichedPayload = { ...enrichedPayload, messages: foldSnippets(enrichedPayload.messages) }
 
     // ── DEBUG: log what the model will actually receive ──────────────────────
     console.log(`\n${'='.repeat(80)}`)

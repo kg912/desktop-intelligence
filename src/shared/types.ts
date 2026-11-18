@@ -69,6 +69,11 @@ export type ChatMode = 'single' | 'multi-agent'
 export interface WireMessage {
   role:    'user' | 'assistant' | 'system' | 'tool'
   content: string
+  /**
+   * Pasted-text snippets of a user turn (shared/snippets.ts). Renderer → main only: CHAT_SEND folds them
+   * into content as untrusted [Document: pasted-text-N.txt] blocks and removes the field before ChatService.
+   */
+  snippets?: string[]
   tool_call_id?: string
   tool_calls?: Array<{
     id: string

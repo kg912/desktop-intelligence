@@ -15,6 +15,8 @@ import { useModelStore } from '../../store/ModelStore'
 import { isStreamingSignal } from '../../signals/chatSignals'
 import { InputEditor } from './InputEditor'
 import { SearchSelector } from './SearchSelector'
+import { DraftSnippetCards, SnippetPreviewModal } from './SnippetTray'
+import { makeSnippet, snippetRefusal, MAX_SNIPPETS, type SnippetAttachment } from '../../../../shared/snippets'
 import type { ChatMode } from '../../../../shared/types'
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024  // 5 MB
@@ -141,7 +143,8 @@ export function MultiAgentModeButton({
 // InputBar
 // ----------------------------------------------------------------
 export interface InputBarProps {
-  onSend?: (text: string, attachments?: Attachment[]) => void
+  /** snippets is passed only when the message has pasted-text cards. */
+  onSend?: (text: string, attachments?: Attachment[], snippets?: SnippetAttachment[]) => void
   onAbort?: () => void
   disabled?: boolean
   attachments?: Attachment[]
@@ -174,6 +177,9 @@ export const InputBar = memo(function InputBar({
   const isStreaming = isStreamingSignal.value
   const { thinkingMode, setThinkingMode, multiAgentMode, setMultiAgentMode } = useModelStore();
   const textAreaSignal = useSignal('');
+  // Pasted-text cards live in their own signal — never in the text signal (spec P6, P9).
+  const snippets = useSignal<SnippetAttachment[]>([])
+  const [previewId, setPreviewId] = useState<string | null>(null)
   // null until the backend is known — so an unresolved probe never resets the mode.
   const [isOpenRouter, setIsOpenRouter] = useState<boolean | null>(null)
   const [localAttachments, setLocalAttachments] = useState<Attachment[]>([])
@@ -225,7 +231,14 @@ export const InputBar = memo(function InputBar({
       @container (max-width: 600px) {
         .ib-hint { display: none; }
       }
+      /* Pasted-text cards (spec §6, §9): one row that scrolls sideways, never wraps. */
+      .ib-snip { width: 176px; }
+      .ib-snip-pv { -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+      .ib-snip-ft { background: linear-gradient(transparent, #101010 45%); }
+      .ib-tray { scroll-snap-type: x proximity; scroll-padding-inline: 14px; overscroll-behavior-x: contain; }
+      .ib-tray > * { scroll-snap-align: start; }
       @container (max-width: 420px) {
+        .ib-snip { width: 140px; }
         /* Icon-only toggles; the label stays as the accessible name. */
         .ib-label {
           position: absolute; width: 1px; height: 1px; overflow: hidden;
@@ -328,8 +341,41 @@ export const InputBar = memo(function InputBar({
   }, [attachments, onAttachments])
 
   const canSend = useComputed(() => {
-    return (textAreaSignal.value.trim().length > 0 || attachments.length > 0) && !disabled
+    return (textAreaSignal.value.trim().length > 0 || attachments.length > 0 || snippets.value.length > 0) && !disabled
   })
+
+  // Multi-agent runs take no attachments; a large paste goes inline there, with a notice.
+  const agentsActive = modeLock ? modeLock === 'multi-agent' : isOpenRouter === true && multiAgentMode
+  const handleSnippet = useCallback((raw: string) => {
+    if (agentsActive) {
+      setSizeError('Pasted inline — agent runs do not take pasted-text cards.')
+      return false
+    }
+    const refusal = snippetRefusal(snippets.peek(), raw)
+    if (refusal) {
+      setSizeError(refusal === 'count'
+        ? `Pasted inline — a message holds up to ${MAX_SNIPPETS} pasted-text cards.`
+        : 'Pasted inline — pasted-text cards in one message are limited to 1,000,000 characters.')
+      return false
+    }
+    snippets.value = [...snippets.peek(), makeSnippet(raw, `${Date.now()}-${Math.random().toString(36).slice(2)}`)]
+    return true
+  }, [agentsActive])
+
+  const removeSnippet = useCallback((id: string) => {
+    snippets.value = snippets.peek().filter((s) => s.id !== id)
+  }, [])
+
+  const insertSnippetInline = useCallback((id: string) => {
+    const s = snippets.peek().find((x) => x.id === id)
+    if (!s) return
+    const cur = textAreaSignal.peek()
+    textAreaSignal.value = cur + (cur && !cur.endsWith('\n') ? '\n' : '') + s.text
+    snippets.value = snippets.peek().filter((x) => x.id !== id)
+    setPreviewId(null)
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [])
+  const closePreview = useCallback(() => setPreviewId(null), [])
 
   const handleBypassToggle = useCallback((next: boolean) => {
     setBypassPermissions(next)
@@ -391,9 +437,12 @@ export const InputBar = memo(function InputBar({
   const handleSend = useCallback(() => {
     if (!canSend.peek() || isStreaming) return
     const trimmed = textAreaSignal.peek().trim()
-    if (!trimmed && attachments.length === 0) return
-    onSend?.(trimmed, attachments)
+    const snips = snippets.peek()
+    if (!trimmed && attachments.length === 0 && snips.length === 0) return
+    if (snips.length > 0) onSend?.(trimmed, attachments, snips)
+    else onSend?.(trimmed, attachments)
     textAreaSignal.value = '';
+    snippets.value = []
     setAttachments([])
     setSizeError(null)
     if (textareaRef.current) textareaRef.current.style.height = `${MIN_TEXTAREA_HEIGHT}px`
@@ -438,6 +487,10 @@ export const InputBar = memo(function InputBar({
     Array.from(e.dataTransfer.files).forEach(addAttachment)
   }, [addAttachment])
 
+  const snippetList = snippets.value
+  const hasTray = attachments.length > 0 || snippetList.length > 0
+  const previewIndex = previewId ? snippetList.findIndex((s) => s.id === previewId) : -1
+
   // ── Inner content — identical in both streaming and idle states ──
   const innerContent = (
     <>
@@ -464,12 +517,13 @@ export const InputBar = memo(function InputBar({
         </div>
       </div>
 
-      {/* Attachment badges */}
+      {/* Top tray: pasted-text cards, then attachment badges — one row, scrolls sideways */}
       <div
         className="overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out"
-        style={{ maxHeight: attachments.length > 0 ? '200px' : '0px', opacity: attachments.length > 0 ? 1 : 0 }}
+        style={{ maxHeight: hasTray ? '200px' : '0px', opacity: hasTray ? 1 : 0 }}
       >
-        <div className="pl-3.5 pr-4 pt-3 flex flex-wrap gap-2">
+        <div data-snippet-tray="" className="ib-tray pl-3.5 pr-4 pt-3 flex items-start gap-2 overflow-x-auto">
+          <DraftSnippetCards snippets={snippetList} onOpen={setPreviewId} onRemove={removeSnippet} />
           {attachments.map((a) => (
             <AttachmentBadge
               key={a.id}
@@ -487,6 +541,7 @@ export const InputBar = memo(function InputBar({
           textareaRef={textareaRef}
           textAreaSignal={textAreaSignal}
           placeholder={multiAgentMode ? 'Describe a complex task for the agent network…' : undefined}
+          onSnippet={handleSnippet}
         />
         <button
           onClick={() => fileInputRef.current?.click()}
@@ -568,7 +623,8 @@ export const InputBar = memo(function InputBar({
           )}
           <p className="ib-hint whitespace-nowrap text-[10px] text-content-muted">
             <kbd className="font-mono">⏎</kbd> send &nbsp;·&nbsp;
-            <kbd className="font-mono">⇧⏎</kbd> newline
+            <kbd className="font-mono">⇧⏎</kbd> newline &nbsp;·&nbsp;
+            <kbd className="font-mono">⌘⇧V</kbd> paste inline
           </p>
         </div>
       </div>
@@ -628,6 +684,14 @@ export const InputBar = memo(function InputBar({
           )}
           {innerContent}
         </div>
+      )}
+      {previewIndex >= 0 && (
+        <SnippetPreviewModal
+          snippet={snippetList[previewIndex]}
+          title={`Pasted text #${previewIndex + 1}`}
+          onClose={closePreview}
+          onInsert={() => insertSnippetInline(snippetList[previewIndex].id)}
+        />
       )}
     </div>
   )

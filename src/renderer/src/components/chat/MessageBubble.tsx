@@ -19,12 +19,14 @@ import { isWebSearchToolName } from '../../../../shared/webSearch'
 import { ChevronIcon } from './ChevronIcon'
 import { cn } from '../../lib/utils'
 import type { GenerationStats, MessageBlock } from '../../../../shared/types'
+import { isSnippet, type SnippetAttachment } from '../../../../shared/snippets'
+import { MessageSnippets } from '../layout/SnippetTray'
 
 // ── Attachment display metadata (subset of ProcessedAttachment) ──
-export interface MessageAttachment {
-  name: string
-  type: 'image' | 'document'
-}
+export type MessageAttachment =
+  | { name: string; type: 'image' | 'document' }
+  /** A large paste, stored whole on the message (shared/snippets.ts); its text is not in content. */
+  | SnippetAttachment
 
 // ── Message shape used by useChat ────────────────────────────────
 export interface Message {
@@ -51,13 +53,17 @@ export interface Message {
 
 // ── User bubble ──────────────────────────────────────────────────
 function UserBubble({ content, attachments }: { content: string; attachments?: MessageAttachment[] }) {
+  const files = attachments?.filter((a): a is Exclude<MessageAttachment, SnippetAttachment> => !isSnippet(a)) ?? []
+  const snippets = attachments?.filter(isSnippet) ?? []
   return (
     <div className="flex justify-end">
       <div className="max-w-[72%]">
+        {/* Pasted-text cards — collapsed, click to expand (the text is not in content) */}
+        {snippets.length > 0 && <MessageSnippets snippets={snippets} />}
         {/* Attachment pills — rendered above the text bubble */}
-        {attachments && attachments.length > 0 && (
+        {files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-2 justify-end">
-            {attachments.map((a) => (
+            {files.map((a) => (
               <div
                 key={a.name}
                 className="bg-red-950/40 text-red-400 text-xs px-2 py-1 rounded-md flex items-center gap-1.5"

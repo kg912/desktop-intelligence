@@ -52,6 +52,7 @@ import {
   type BlockState,
   type BufferContext,
 } from "../lib/chunkBuffer";
+import type { SnippetAttachment } from "../../../shared/snippets";
 import { buildWireMessages } from "../lib/wireMessages";
 import type { WebSearchMeta } from "../../../shared/webSearch";
 
@@ -628,15 +629,17 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       text: string,
       attachments?: ProcessedAttachment[],
       overrideChatId?: string,
+      snippets?: SnippetAttachment[],
     ) => {
       if (isStreamingSignal.value) return;
 
       thinkStartedAt.current = null;
 
-      const msgAttachments: MessageAttachment[] | undefined =
-        attachments && attachments.length > 0
-          ? attachments.map((a) => ({ name: a.name, type: a.kind }))
-          : undefined;
+      const allAttachments: MessageAttachment[] = [
+        ...(attachments ?? []).map((a): MessageAttachment => ({ name: a.name, type: a.kind })),
+        ...(snippets ?? []),
+      ];
+      const msgAttachments = allAttachments.length > 0 ? allAttachments : undefined;
 
       const userMsg: Message = {
         id:          uuid(),

@@ -1,3 +1,4 @@
+import type { SnippetAttachment } from '../../../../shared/snippets'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { uuid } from '../../lib/uuid'
@@ -492,7 +493,7 @@ export function Layout() {
   }, [useAgents])
 
   // ── Process attachments and send ──────────────────────────────
-  const handleSend = useCallback(async (text: string, rawAttachments?: Attachment[]) => {
+  const handleSend = useCallback(async (text: string, rawAttachments?: Attachment[], snippets?: SnippetAttachment[]) => {
     // Note: scrollToBottom is handled by ChatArea's useEffect that fires after
     // React commits the new user message to the DOM — calling it here (before
     // setMessages) would land at the pre-send bottom position.
@@ -599,7 +600,7 @@ export function Layout() {
     }
 
     // Pass preChatId so useChat skips its own chat-creation step (avoiding double rows).
-    sendMessageRef.current(text, processed.length ? processed : undefined, preChatId)
+    sendMessageRef.current(text, processed.length ? processed : undefined, preChatId, snippets?.length ? snippets : undefined)
   }, [activeChatId, handleChatCreated, loadChatMessages, multiAgent, useAgents, shownRunActive])
 
   // Suggestion pill clicked → pre-fill and send immediately

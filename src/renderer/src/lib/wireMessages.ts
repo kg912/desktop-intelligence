@@ -10,6 +10,7 @@
 
 import type { WireMessage, MessageBlock } from '../../../shared/types'
 import { isWebSearchToolName } from '../../../shared/webSearch'
+import { isSnippet } from '../../../shared/snippets'
 import type { Message } from '../components/chat/MessageBubble'
 
 /**
@@ -117,6 +118,12 @@ export function buildWireMessages(
     }
 
     // ── Plain message ─────────────────────────────────────────────────────────
-    return [{ role: m.role as 'user' | 'assistant', content: m.content }];
+    // Pasted-text snippets ride beside the typed text; main wraps them (shared/snippets.ts foldSnippets).
+    const snippets = m.attachments?.filter(isSnippet).map((s) => s.text);
+    return [{
+      role: m.role as 'user' | 'assistant',
+      content: m.content,
+      ...(snippets?.length ? { snippets } : {}),
+    }];
   });
 }
