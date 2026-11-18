@@ -388,7 +388,10 @@ export const InputBar = memo(function InputBar({
     const el = textareaRef.current
     if (!el) return
     if (resizeRafRef.current !== null) cancelAnimationFrame(resizeRafRef.current)
-    const currentText = el.value
+    // The signal, not el.value: this runs from useSignalEffect as soon as the signal changes, before React
+    // commits it to the controlled textarea, so el.value is still the old text after a programmatic set
+    // (snippet "Insert inline", send, clear).
+    const currentText = textAreaSignal.peek()
     const prevLength = prevTextLengthRef.current
     const prevNewlines = prevNewlineCountRef.current
     const newlines = (currentText.match(/\n/g) || []).length
