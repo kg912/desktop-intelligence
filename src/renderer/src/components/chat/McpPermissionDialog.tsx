@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ShieldQuestion, ShieldAlert, Plug, ChevronDown, ChevronUp, Bot, FilePen } from 'lucide-react'
+import { ShieldQuestion, Plug, ChevronDown, ChevronUp, Bot, FilePen } from 'lucide-react'
 import { DiffView } from './DiffView'
-import { ExfilNotice } from './ExfilNotice'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { displayPath } from '../../../../shared/fsAccess'
 import type { McpToolPermissionRequest, McpToolPermissionResponse } from '../../../../shared/types'
@@ -28,8 +27,6 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
   const remaining   = useCountdown(request.timeoutMs)
   // Built-in file edit (fs_edit / fs_write): show the path and the diff instead of raw arguments.
   const fileEdit    = request.serverName === 'fs' && isFsTool(request.toolName)
-  // Exfiltration guard (docs/exfiltration-guard.md): the full arguments in view, Allow once or Deny, nothing standing.
-  const guard       = request.exfil === true
 
   const respond = async (
     approved: boolean,
@@ -56,26 +53,24 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
         {/* Icon + title */}
         <div className="flex items-start gap-3">
           <div className="flex-shrink-0 w-9 h-9 rounded-lg bg-accent-950/60 border border-accent-900/40 flex items-center justify-center">
-            {fileEdit ? <FilePen className="w-4 h-4 text-accent-400" /> : guard ? <ShieldAlert className="w-4 h-4 text-accent-400" /> : <ShieldQuestion className="w-4 h-4 text-accent-400" />}
+            {fileEdit ? <FilePen className="w-4 h-4 text-accent-400" /> : <ShieldQuestion className="w-4 h-4 text-accent-400" />}
           </div>
           <div>
             <h3 className="text-sm font-semibold text-content-primary">
-              {fileEdit ? 'Allow this edit?' : guard ? 'Allow this call?' : agent ? `${agent.role} Agent needs approval` : 'Tool permission required'}
+              {fileEdit ? 'Allow this edit?' : agent ? `${agent.role} Agent needs approval` : 'Tool permission required'}
             </h3>
             <p className="text-xs text-content-muted mt-0.5" data-testid="permission-subtitle">
               {fileEdit
                 ? 'An agent wants to change a file in a folder you allowed.'
                 : agent
                   ? `${agent.role} Agent (${agent.model || 'default model'}) is requesting access to ${displayToolName}.`
-                  : guard ? `The assistant wants to call ${displayToolName}.` : 'The assistant wants to call an MCP tool.'}
+                  : 'The assistant wants to call an MCP tool.'}
             </p>
             {remaining !== null && (
               <p className="text-[10px] text-content-muted mt-1">Auto-denies in {remaining}</p>
             )}
           </div>
         </div>
-
-        {guard && <ExfilNotice request={request} />}
 
         {fileEdit && (
           <div>
@@ -124,7 +119,7 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
 
 
         {/* Args (collapsible) */}
-        {hasArgs && !fileEdit && !guard && (
+        {hasArgs && !fileEdit && (
           <div>
             <button
               data-testid="args-toggle"
@@ -156,8 +151,8 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
           />
         </div>
 
-        {/* Per-agent trust within this run (spec §07); never offered by the guard */}
-        {agent && !guard && (
+        {/* Per-agent trust within this run (spec §07) */}
+        {agent && (
           <div className="flex gap-2 justify-end">
             <button
               onClick={() => respond(false, false, 'block')}
@@ -189,24 +184,22 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
           >
             Deny
           </button>
-          {!guard && (
-            <button
-              onClick={() => respond(true, 'session')}
-              disabled={responding}
-              className="px-3 py-1.5 text-xs rounded border border-surface-border
-                         text-content-secondary hover:text-content-primary hover:border-surface-border/80
-                         disabled:opacity-40 transition-colors"
-            >
-              Allow this session
-            </button>
-          )}
+          <button
+            onClick={() => respond(true, 'session')}
+            disabled={responding}
+            className="px-3 py-1.5 text-xs rounded border border-surface-border
+                       text-content-secondary hover:text-content-primary hover:border-surface-border/80
+                       disabled:opacity-40 transition-colors"
+          >
+            Allow this session
+          </button>
           <button
             onClick={() => respond(true, false)}
             disabled={responding}
             className="px-3 py-1.5 text-xs rounded bg-accent-700 hover:bg-accent-600
                        text-white disabled:opacity-40 transition-colors"
           >
-            {guard ? 'Allow once' : 'Allow'}
+            Allow
           </button>
         </div>
       </div>

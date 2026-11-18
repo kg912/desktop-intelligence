@@ -20,7 +20,7 @@ import { displayPath } from '../../../../shared/fsAccess'
 import { workerFsLabel } from '../../lib/fsToolLabel'
 import { PlanEditor } from './PlanEditor'
 import { FsRunChangesPanel } from './FsRunChangesPanel'
-import { ExfilNotice, FsEditNotice, isFsEditRequest } from './ExfilNotice'
+import { FsEditNotice, isFsEditRequest } from './FsEditNotice'
 import { RunActionsContext } from './RunActions'
 import { approvalQueues, argsSummary, bareTool, inboxSummary, nextWaiting, trustToolResponses } from '../../lib/approvalQueue'
 import { PlanningStage, PlanningStepper } from './PlanningStage'
@@ -726,15 +726,13 @@ function ApprovalStrip({ agentId, head, queued, active, onRespond }: {
             className={cn('flex flex-wrap items-center gap-3 border-l-2 border-t-[0.5px] border-l-[#e6b422] border-t-[#e6b422]/30 bg-[#e6b422]/[0.07] py-2.5 pl-3.5 pr-3.5 outline-none',
               active && 'bg-[#e6b422]/[0.12]')}
           >
-            <span className={cn('font-mono text-[12px] text-[#e6b422]', shown.exfil || isFsEditRequest(shown) ? 'min-w-0 flex-1' : 'flex-none')} title={`${shown.serverName} · ${shown.toolName}`}>{bareTool(shown.toolName)}</span>
-            {shown.exfil
-              ? <div className="order-last min-w-0 basis-full"><ExfilNotice request={shown} /></div>
-              : isFsEditRequest(shown) ? <div className="order-last min-w-0 basis-full"><FsEditNotice request={shown} /></div>
+            <span className={cn('font-mono text-[12px] text-[#e6b422]', isFsEditRequest(shown) ? 'min-w-0 flex-1' : 'flex-none')} title={`${shown.serverName} · ${shown.toolName}`}>{bareTool(shown.toolName)}</span>
+            {isFsEditRequest(shown) ? <div className="order-last min-w-0 basis-full"><FsEditNotice request={shown} /></div>
               : <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[#a9a9a9]" title={JSON.stringify(shown.args)}>{argsSummary(shown.args)}</span>}
             {queued > 0 && <span className="flex-none rounded-full bg-[#e6b422]/[0.12] px-2 py-0.5 font-mono text-[11px] text-[#e6b422]" data-testid={`queued-${agentId}`}>+{queued} queued</span>}
-            <button disabled={disabled} onClick={() => respond(true)} className={cn(btn, 'bg-[#e6b422] font-medium text-[#0a0a0a] hover:bg-[#f0c33a]')}>{shown.exfil ? 'Allow once' : 'Allow'}</button>
-            {!shown.exfil && <button disabled={disabled} onClick={() => respond(true, 'trust')} title={`Trust ${shown.agent?.role ?? 'this agent'} for the rest of the run`}
-              className={cn(btn, 'border-[0.5px] border-[#e6b422]/50 text-[#e6b422] hover:bg-[#e6b422]/10')}>{isFsEditRequest(shown) ? 'Allow all edits from this agent' : 'Trust agent'}</button>}
+            <button disabled={disabled} onClick={() => respond(true)} className={cn(btn, 'bg-[#e6b422] font-medium text-[#0a0a0a] hover:bg-[#f0c33a]')}>Allow</button>
+            <button disabled={disabled} onClick={() => respond(true, 'trust')} title={`Trust ${shown.agent?.role ?? 'this agent'} for the rest of the run`}
+              className={cn(btn, 'border-[0.5px] border-[#e6b422]/50 text-[#e6b422] hover:bg-[#e6b422]/10')}>{isFsEditRequest(shown) ? 'Allow all edits from this agent' : 'Trust agent'}</button>
             <button disabled={disabled} onClick={() => respond(false)} className={cn(btn, 'border-[0.5px] border-white/[0.12] text-ma-mute hover:bg-ma-bg3 hover:text-ma-text')}>Deny</button>
           </div>
         )}

@@ -31,7 +31,7 @@ describe('File System Access → Project instructions', () => {
     render(<FsAccessSettingsPanel />)
     const sw = await screen.findByRole('switch', { name: "Give agents the project's CLAUDE.md or AGENTS.md from allowed folders" })
     expect(screen.getByText('Project instructions')).toBeTruthy()
-    expect(screen.getByText('Read from the top of each allowed folder, up to 24,000 characters. Counts as file content for the exfiltration guard, so web search and other tools ask first. Off: agents start with no project guidance.')).toBeTruthy()
+    expect(screen.getByText('Read from the top of each allowed folder, up to 24,000 characters. Off: agents start with no project guidance.')).toBeTruthy()
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
     fireEvent.click(sw)
     await waitFor(() => expect(saveAgentTools).toHaveBeenCalledWith({ projectContext: false, webFetch: true }))

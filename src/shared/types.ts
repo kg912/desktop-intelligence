@@ -1473,8 +1473,6 @@ export interface McpToolPermissionRequest {
   agent?: { runId: string; agentId: string; role: string; model: string }
   /** Auto-deny deadline for this dialog. */
   timeoutMs?: number
-  /** Exfiltration guard prompt (docs/exfiltration-guard.md): banner, full arguments, Allow once / Deny only. */
-  exfil?: true
 }
 
 export interface McpToolPermissionResponse {

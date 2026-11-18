@@ -9,7 +9,6 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp/di-ma-branches' } }))
 
 import { createWorkerFsBridge } from '../workerFsTools'
 import { FsChangeJournal, filesChangedBlock, revertRun } from '../FsChangeJournal'
-import { ExfilGuard, isDeclaredLocal } from '../ExfilGuard'
 import { FsToolError } from '../FsToolService'
 
 const dirs: string[] = []
@@ -85,29 +84,5 @@ describe('FsChangeJournal edges', () => {
     expect(await revertRun(j, 'c', 'r', async () => { throw new Error('The tool sandbox is not running.') })).toEqual({ reverted: [], skipped: [{ path: '/p', reason: 'The tool sandbox is not running.' }] })
     writeFileSync(join(root, 'c', 'r', 'journal.jsonl'), '') // an emptied journal lists nothing
     expect(j.changes('c', 'r')).toEqual([])
-  })
-})
-
-describe('ExfilGuard edges', () => {
-  const guard = (ask = vi.fn(async () => ({ approved: true, userNote: '' }))) => ({
-    g: new ExfilGuard({ settings: () => ({ exfiltrationGuard: 'ask', localOnlyTools: [] }), bypassAll: () => false, remoteServers: () => [], ask, grantOnce: () => {} }),
-    ask,
-  })
-  it('arguments: JSON scalars shown raw, objects as given, anything else as nothing', async () => {
-    const { g, ask } = guard()
-    g.noteFileResult('c', 'fs_read')
-    await g.gate({ chatId: 'c' }, 't', '42')
-    await g.gate({ chatId: 'c' }, 't', { q: 1 })
-    await g.gate({ chatId: 'c' }, 't', 7)
-    expect(ask.mock.calls.map((c) => (c as unknown as [{ args: unknown }])[0].args)).toEqual([{ raw: '42' }, { q: 1 }, {}])
-  })
-  it('an agent scope without role or model, and a run that has no tainted agent', async () => {
-    const { g, ask } = guard()
-    expect(g.isTainted({ chatId: 'c', runId: 'r', agentId: 'a' })).toBe(false)
-    g.noteFileResult('c', 'fs_glob', { runId: 'r', agentId: 'a' })
-    await g.gate({ chatId: 'c', runId: 'r', agentId: 'a' }, 'notes__x', {})
-    expect((ask.mock.calls[0] as unknown as [{ agent: unknown; timeoutMs?: number }])[0]).toMatchObject({ agent: { runId: 'r', agentId: 'a', role: '', model: '' } })
-    expect('timeoutMs' in (ask.mock.calls[0] as unknown as [object])[0]).toBe(false)
-    expect(isDeclaredLocal('web_search', ['web_search'], [])).toBe(false)
   })
 })

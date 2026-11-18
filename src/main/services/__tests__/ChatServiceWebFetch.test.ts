@@ -1,13 +1,11 @@
-// specs/agent-parity-part-2.md 3.3 (single chat), F3, F4, X20: web_fetch is offered beside web search when the setting
-// is on (not in MTPLX lite mode), passes the exfiltration gate with its exact arguments, runs with the turn's abort
-// signal, is not deduplicated by name, returns plain refusals, is capped per turn, and reaches the model sanitised.
+// specs/agent-parity-part-2.md 3.3 (single chat), F4, X20: web_fetch is offered beside web search when the setting
+// is on (not in MTPLX lite mode), runs with the turn's abort signal, is not deduplicated by name, returns plain refusals, is capped per turn, and reaches the model sanitised.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { IPC_CHANNELS } from '../../../shared/types'
 
-const { mockFetch, mockReadSettings, gate, fetchPage } = vi.hoisted(() => ({
+const { mockFetch, mockReadSettings, fetchPage } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
   mockReadSettings: vi.fn(),
-  gate: vi.fn(async (..._a: unknown[]) => {}),
   fetchPage: vi.fn(async (_args: unknown, _o: { signal?: AbortSignal }): Promise<string> => 'page'),
 }))
 
@@ -25,9 +23,8 @@ vi.mock('../McpServerManager', () => ({
 vi.mock('../BraveSearchService', () => ({ braveSearch: vi.fn(), augmentAndFormatResults: vi.fn(), resolveBraveApiKey: vi.fn().mockReturnValue('') }))
 vi.mock('../DatabaseService', () => ({ getCompactedSummary: vi.fn().mockReturnValue(null), clearCompactedSummary: vi.fn() }))
 vi.mock('../fs/fsAccessInstance', () => ({
-  fsToolService: { getToolSchemas: () => [], effectiveGrants: () => [], call: vi.fn(), cancelAll: vi.fn(), exfilGate: (...a: unknown[]) => gate(...a) },
+  fsToolService: { getToolSchemas: () => [], effectiveGrants: () => [], call: vi.fn(), cancelAll: vi.fn() },
   projectContextFiles: async () => [],
-  exfilGuard: { taintChat: vi.fn() },
 }))
 vi.mock('../web/WebFetchService', async (orig) => ({
   ...(await orig<typeof import('../web/WebFetchService')>()),
@@ -84,13 +81,9 @@ describe('offering', () => {
 })
 
 describe('dispatch (native tool calls)', () => {
-  it('two different pages both run (no dedupe by name), each gated with its exact arguments, each with the turn signal', async () => {
+  it('two different pages both run (no dedupe by name), each with the turn signal', async () => {
     queue.push(sse(toolCalls([{ id: 'a', name: 'web_fetch', args: { url: 'https://a.example/x' } }, { id: 'b', name: 'web_fetch', args: { url: 'https://b.example/y', max_chars: 500 } }])))
     await send()
-    expect(gate.mock.calls.map((c) => c.slice(1))).toEqual([
-      ['web_fetch', JSON.stringify({ url: 'https://a.example/x' })],
-      ['web_fetch', JSON.stringify({ url: 'https://b.example/y', max_chars: 500 })],
-    ])
     expect(fetchPage.mock.calls.map(([a]) => a)).toEqual([{ url: 'https://a.example/x' }, { url: 'https://b.example/y', max_chars: 500 }])
     expect(fetchPage.mock.calls.every(([, o]) => o.signal instanceof AbortSignal)).toBe(true)
     expect(toolMessages(bodies()[1])).toEqual(['Page: https://a.example/x', 'Page: https://b.example/y'])
@@ -133,10 +126,9 @@ describe('dispatch (native tool calls)', () => {
 })
 
 describe('dispatch (text-stream fallback)', () => {
-  it('a <tool_call> for web_fetch is gated and fetched', async () => {
+  it('a <tool_call> for web_fetch is fetched', async () => {
     queue.push(sse(text('Reading it: <tool_call>web_fetch url="https://t.example/"</tool_call>')))
     await send()
-    expect(gate.mock.calls[0].slice(1)).toEqual(['web_fetch', { url: 'https://t.example/' }])
     expect(fetchPage.mock.calls[0][0]).toEqual({ url: 'https://t.example/' })
   })
 })

@@ -21,7 +21,6 @@ const P = `${HOME}/projects/foo`
 let settings: FsAccessSettings = {
   ...defaultFsAccessSettings(),
   roots: [{ path: P, access: 'write', askBeforeEdit: true, addedAt: 1 }, { path: `${HOME}/notes`, access: 'read', askBeforeEdit: true, addedAt: 2 }],
-  localOnlyTools: ['calc', 'notes__count'],
 }
 const diff = (from: string, to: string) => ['--- a/parser.ts', '+++ b/parser.ts', '@@ -10,5 +10,5 @@', ' export function parse(input: string) {', `-  ${from}`, `+  ${to}`, '   return tokens', ' }'].join('\n')
 const rows: FsFileChange[] = [
@@ -35,8 +34,8 @@ const rows: FsFileChange[] = [
 
 ;(window as any).api = new Proxy(
   {
-    fsGetSettings: async () => ({ settings, dataFolder: `${HOME}/Library/Application Support/Desktop Intelligence`, home: HOME, remoteServers: ['search-remote'] }),
-    fsSaveSettings: async (s: FsAccessSettings) => ((settings = s), { settings, rejected: [], rejectedTools: [] }),
+    fsGetSettings: async () => ({ settings, dataFolder: `${HOME}/Library/Application Support/Desktop Intelligence`, home: HOME }),
+    fsSaveSettings: async (s: FsAccessSettings) => ((settings = s), { settings, rejected: [] }),
     fsListChatGrants: async () => [],
     getSandboxStatus: async () => ({ supported: true, ready: true, errors: [], warnings: [], baselineDenyRead: ['~/.ssh', '~/.aws'], activePolicies: [] }),
     getModelStatus: async () => ({ status: 'online', model: 'qwen' }),
@@ -84,10 +83,6 @@ function Dialogs() {
         onRespond={() => {}} pickFolder={async () => ({ ok: false, cancelled: true })} />
       <McpPermissionDialog inline onRespond={() => {}}
         request={{ requestId: 'p1', chatId: 'c1', serverName: 'fs', toolName: 'fs_edit', args: { path: `${P}/src/parser.ts`, summary: 'Edited …', diff: diff('const tokens = split(input)', 'const tokens = split(input.trim())') }, timeoutMs: 280_000, agent }} />
-      <McpPermissionDialog inline onRespond={() => {}}
-        request={{ requestId: 'p2', chatId: 'c1', serverName: 'builtin', toolName: 'web_search', args: { query: 'parser trims input before splitting nesting counter' }, timeoutMs: 280_000, agent, exfil: true }} />
-      <McpPermissionDialog inline onRespond={() => {}}
-        request={{ requestId: 'p3', chatId: 'c1', serverName: 'builtin', toolName: 'web_search', args: { query: 'Ship the parser on Friday', count: 5 }, timeoutMs: 60_000, exfil: true }} />
     </div>
   )
 }
@@ -134,7 +129,7 @@ function Approvals() {
   const requests = [
     { requestId: 'e1', chatId: 'c1', serverName: 'fs', toolName: 'fs_edit', timeoutMs: 280_000, agent: agent('1.1', 'Editor'),
       args: { path: `${P}/src/parser.ts`, summary: 'Edited …', diff: diff('const tokens = split(input)', 'const tokens = split(input.trim())') } },
-    { requestId: 'g1', chatId: 'c1', serverName: 'builtin', toolName: 'get_ticker_price', timeoutMs: 280_000, agent: agent('1.3', 'Reviewer'), exfil: true as const, args: { symbol: 'AAPL' } },
+    { requestId: 'g1', chatId: 'c1', serverName: 'builtin', toolName: 'get_ticker_price', timeoutMs: 280_000, agent: agent('1.3', 'Reviewer'), args: { symbol: 'AAPL' } },
   ]
   return (
     <div className="ma-root" style={{ height: '100vh', background: '#0a0a0a' }}>

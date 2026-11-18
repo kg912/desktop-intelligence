@@ -1,12 +1,10 @@
-// Exfiltration guard prompts in the multi-agent dock (found in the Phase 8 real-app walk): agent approvals show there as
-// strips / cards, not as McpPermissionDialog. A guard request must show the banner and its full arguments, offer
-// Allow once / Deny only, and never be swept up by "Trust <tool> for all".
+// Agent approvals in the multi-agent dock (found in the multi-agent file access Phase 8 real-app walk): they show there
+// as strips / cards, not as McpPermissionDialog. Ordinary requests keep their trust controls; edits show path and diff.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import { MultiAgentSidebarView } from '../../renderer/src/components/chat/MultiAgentSidebarView'
 import { AgentFocusView } from '../../renderer/src/components/chat/AgentFocusView'
 import { reduceRunEvents } from '../../renderer/src/lib/multiAgentRunState'
-import { approvalQueues, inboxSummary, trustToolResponses } from '../../renderer/src/lib/approvalQueue'
 import { DEFAULT_MULTI_AGENT_CONFIG } from '../../shared/types'
 import type { AgentEvent, McpToolPermissionRequest } from '../../shared/types'
 
@@ -24,45 +22,17 @@ const view = () => {
 }
 const req = (over: Partial<McpToolPermissionRequest> = {}): McpToolPermissionRequest => ({
   serverName: 'builtin', toolName: 'get_ticker_price', args: { symbol: 'AAPL', note: 'Ship the parser on Friday' }, requestId: 'g1', chatId: 'c',
-  agent: { runId: 'run-1', agentId: '1.3', role: 'Reviewer', model: 'm' }, timeoutMs: 300_000, exfil: true, ...over,
-})
-const BANNER = 'This agent has read files from your folders. This call can send data off your computer.'
-const FULL = JSON.stringify({ symbol: 'AAPL', note: 'Ship the parser on Friday' }, null, 2)
-
-describe('guard requests in the approval queue', () => {
-  it('never feed "Trust <tool> for all"', () => {
-    const queues = approvalQueues([req(), req({ requestId: 'g2' })], 'run-1')
-    const inbox = inboxSummary(queues)
-    expect([inbox.total, inbox.topTool]).toEqual([2, null])
-    expect(trustToolResponses(queues, { serverName: 'builtin', toolName: 'get_ticker_price', count: 2 })).toEqual([])
-  })
+  agent: { runId: 'run-1', agentId: '1.3', role: 'Reviewer', model: 'm' }, timeoutMs: 300_000, ...over,
 })
 
-describe('guard requests in the dock', () => {
+describe('ordinary requests in the dock', () => {
   const dock = {
     task: 't', config: DEFAULT_MULTI_AGENT_CONFIG, readOnly: false, estimate: null, onRespondPermission: vi.fn(), onApprove: vi.fn(), onCancel: vi.fn(),
     onAbort: vi.fn(), focusAgentId: null, onSelectAgent: vi.fn(), onClose: vi.fn(),
   }
 
-  it('the agent strip: banner, full arguments, Allow once / Deny, no trust; no "Trust … for all" in the inbox', () => {
-    render(<MultiAgentSidebarView {...dock} view={view()} permissionRequests={[req()]} />)
-    const strip = screen.getByTestId('approval-g1')
-    expect(within(strip).getByTestId('exfil-banner').textContent).toBe(BANNER)
-    expect(within(strip).getByTestId('exfil-args').textContent).toBe(FULL)
-    expect(within(strip).getAllByRole('button').map((b) => b.textContent)).toEqual(['Allow once', 'Deny'])
-    expect(screen.queryByText(/for all$/)).toBeNull()
-  })
-
-  it('the focus view\'s pinned approval: the same', () => {
-    render(<AgentFocusView view={view()} agentId="1.3" task="t" config={DEFAULT_MULTI_AGENT_CONFIG} queue={[req()]} readOnly={false} onRespond={vi.fn()} onNavigate={vi.fn()} onClose={vi.fn()} />)
-    const card = screen.getByTestId('focus-approval')
-    expect(within(card).getByTestId('exfil-banner').textContent).toBe(BANNER)
-    expect(within(card).getByTestId('exfil-args').textContent).toBe(FULL)
-    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Allow once', 'Deny'])
-  })
-
   it('an ordinary agent request keeps its trust controls', () => {
-    render(<MultiAgentSidebarView {...dock} view={view()} permissionRequests={[req({ exfil: undefined })]} />)
+    render(<MultiAgentSidebarView {...dock} view={view()} permissionRequests={[req()]} />)
     expect(within(screen.getByTestId('approval-g1')).getByText('Trust agent')).toBeTruthy()
   })
 })

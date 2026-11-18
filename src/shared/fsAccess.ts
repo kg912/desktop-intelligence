@@ -17,10 +17,6 @@ export interface FsAccessSettings {
   enabled: boolean
   roots: FsRoot[]
   blockedNames: string[]
-  /** Exfiltration guard (docs/exfiltration-guard.md): ask before a chat or agent that has read files uses any other tool. */
-  exfiltrationGuard: 'ask' | 'off'
-  /** Tools the user declares never send data off the computer: `server__tool`, a whole `server`, or a built-in's name. */
-  localOnlyTools: string[]
 }
 
 export const DEFAULT_BLOCKED_NAMES: readonly string[] = [
@@ -36,7 +32,7 @@ export const DEFAULT_BLOCKED_NAMES: readonly string[] = [
 ]
 
 export function defaultFsAccessSettings(): FsAccessSettings {
-  return { enabled: true, roots: [], blockedNames: [...DEFAULT_BLOCKED_NAMES], exfiltrationGuard: 'ask', localOnlyTools: [] }
+  return { enabled: true, roots: [], blockedNames: [...DEFAULT_BLOCKED_NAMES] }
 }
 
 export function describeAccess(access: FsAccessLevel): string {
@@ -50,23 +46,6 @@ export function validateBlockedName(pattern: unknown): string | null {
   if (pattern.includes('\0')) return 'The pattern contains an invalid character.'
   if (/[/\\]/.test(pattern)) return 'Use a file or folder name, not a path (no "/").'
   if (/[[\]{}]/.test(pattern)) return 'Only * and ? are supported as wildcards.'
-  return null
-}
-
-/** The web search tool under every name it has (single chat, workers, the legacy Brave name); never declarable local. */
-const WEB_SEARCH_NAMES = new Set(['web_search', 'brave_web_search'])
-/** A worker's built-in is `builtin__<name>`; the declared name is the bare one. */
-const localKey = (name: string): string => name.replace(/^builtin__/, '')
-
-/** Reason a "never sends data off this computer" entry is refused, or null. `remoteServers`: HTTP MCP server names. */
-export function validateLocalOnlyTool(entry: unknown, remoteServers: readonly string[] = []): string | null {
-  if (typeof entry !== 'string' || entry.trim() === '') return 'Enter a tool name, for example calc__add, or a server name such as calc.'
-  if (entry.length > 100) return 'Keep the name under 100 characters.'
-  if (/\s|\0/.test(entry)) return 'A tool name has no spaces.'
-  const key = localKey(entry)
-  if (WEB_SEARCH_NAMES.has(key)) return 'Web search sends your query off this computer, so it cannot be listed.'
-  const server = key.split('__')[0]
-  if (remoteServers.includes(server)) return `${server} is a remote (HTTP) MCP server: its tools send data off this computer.`
   return null
 }
 
@@ -129,10 +108,6 @@ export function sanitizeFsAccessSettings(raw: unknown): FsAccessSettings {
       ...new Set(r.blockedNames.filter((n): n is string => validateBlockedName(n) === null)),
     ]
   }
-  if (r.exfiltrationGuard === 'off') out.exfiltrationGuard = 'off'
-  if (Array.isArray(r.localOnlyTools)) {
-    out.localOnlyTools = [...new Set(r.localOnlyTools.filter((n): n is string => validateLocalOnlyTool(n) === null))]
-  }
   return out
 }
 
@@ -191,16 +166,12 @@ export interface FsSettingsView {
   dataFolder: string
   /** Home folder, to show paths as ~/… */
   home: string
-  /** Remote (HTTP) MCP server names, which cannot be declared local (validator in the Settings tab). */
-  remoteServers?: string[]
 }
 
 /** FS_SAVE_SETTINGS result: what was saved, and roots main refused. */
 export interface FsSaveResult {
   settings: FsAccessSettings
   rejected: Array<{ path: string; reason: string }>
-  /** Declared local tools main refused (remote MCP servers, web search). */
-  rejectedTools?: Array<{ name: string; reason: string }>
 }
 
 /** FS_PICK_FOLDER result. */

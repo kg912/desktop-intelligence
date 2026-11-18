@@ -15,8 +15,6 @@ describe('defaultFsAccessSettings', () => {
       enabled: true,
       roots: [],
       blockedNames: ['.env', '.env.*', '*.pem', '*.key', 'id_rsa*', 'id_ed25519*', '.netrc', '.npmrc', '.pypirc'],
-      exfiltrationGuard: 'ask',
-      localOnlyTools: [],
     })
     expect(DEFAULT_BLOCKED_NAMES).toHaveLength(9)
   })

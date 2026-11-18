@@ -28,9 +28,8 @@ vi.mock('../McpServerManager', () => ({
 vi.mock('../BraveSearchService', () => ({ braveSearch: vi.fn(), augmentAndFormatResults: vi.fn(), resolveBraveApiKey: vi.fn().mockReturnValue('') }))
 vi.mock('../DatabaseService', () => ({ getCompactedSummary: vi.fn().mockReturnValue(null), clearCompactedSummary: vi.fn() }))
 vi.mock('../fs/fsAccessInstance', () => ({
-  fsToolService: { getToolSchemas: () => [], effectiveGrants: () => [], call: vi.fn(), cancelAll: vi.fn(), exfilGate: vi.fn(async () => {}) },
+  fsToolService: { getToolSchemas: () => [], effectiveGrants: () => [], call: vi.fn(), cancelAll: vi.fn() },
   projectContextFiles: async () => [],
-  exfilGuard: { taintChat: vi.fn() },
 }))
 vi.mock('../skills/skillServiceInstance', () => ({
   withSkills: <T,>(fallback: T, fn: (s: SkillService) => T): T => (box.svc ? fn(box.svc) : fallback),

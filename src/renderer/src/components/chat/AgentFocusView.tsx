@@ -3,7 +3,7 @@
 // opening or closing it never touches the agent. Permissions come from the same request
 // list as the agent rows, so resolving here or there is one action.
 
-import { ExfilNotice, FsEditNotice, isFsEditRequest } from './ExfilNotice'
+import { FsEditNotice, isFsEditRequest } from './FsEditNotice'
 import { workerFsLabel } from '../../lib/fsToolLabel'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../lib/utils'
@@ -345,14 +345,14 @@ function PinnedApproval({ request, position, total, onRespond }: { request: McpT
         <span className="flex-1" />
         <span className="rounded-full bg-[#e6b422]/[0.12] px-2 py-0.5 font-mono text-[11px] text-[#e6b422]" data-testid="focus-queue-pos">{position} of {total} in this agent&apos;s queue</span>
       </div>
-      {request.exfil ? <div className="mt-2.5"><ExfilNotice request={request} /></div> : isFsEditRequest(request) ? <div className="mt-2.5"><FsEditNotice request={request} /></div> : (
+      {isFsEditRequest(request) ? <div className="mt-2.5"><FsEditNotice request={request} /></div> : (
         <pre className="mt-2.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-black/35 px-3 py-2.5 font-mono text-[11.5px] leading-relaxed text-[#bdbdbd]">
           {code ?? argsSummary(request.args)}
         </pre>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <button disabled={sent} onClick={() => respond(true)} className={cn(btn, 'bg-[#e6b422] font-medium text-[#0a0a0a] hover:bg-[#f0c33a]')}>Allow once</button>
-        {!request.exfil && <button disabled={sent} onClick={() => respond(true, 'trust')} className={cn(btn, 'border-[0.5px] border-[#e6b422]/50 text-[#e6b422] hover:bg-[#e6b422]/10')}>{isFsEditRequest(request) ? 'Allow all edits from this agent' : `Trust ${role} for this run`}</button>}
+        <button disabled={sent} onClick={() => respond(true, 'trust')} className={cn(btn, 'border-[0.5px] border-[#e6b422]/50 text-[#e6b422] hover:bg-[#e6b422]/10')}>{isFsEditRequest(request) ? 'Allow all edits from this agent' : `Trust ${role} for this run`}</button>
         <button disabled={sent} onClick={() => respond(false)} className={cn(btn, 'border-[0.5px] border-white/[0.12] text-ma-mute hover:bg-white/5 hover:text-ma-text')}>Deny</button>
       </div>
     </div>

@@ -1,12 +1,11 @@
-// specs/agent-parity-part-2.md 3.2 (single chat), X21 and F3: project instructions follow the FILE ACCESS part of the
-// system prompt, the chat is marked as having received file content, MTPLX lite mode and the setting off add nothing.
+// specs/agent-parity-part-2.md 3.2 (single chat) and X21: project instructions follow the FILE ACCESS part of the
+// system prompt; MTPLX lite mode and the setting off add nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const { mockFetch, mockReadSettings, files, taintChat } = vi.hoisted(() => ({
+const { mockFetch, mockReadSettings, files } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
   mockReadSettings: vi.fn(),
   files: vi.fn(),
-  taintChat: vi.fn(),
 }))
 
 vi.mock('electron', () => ({ app: { getPath: () => '/mock/userData' }, net: { fetch: (...a: any[]) => mockFetch(...a) } }))
@@ -37,7 +36,6 @@ vi.mock('../fs/fsAccessInstance', async () => {
       cancelAll: vi.fn(),
     },
     projectContextFiles: (chatId: string) => files(chatId),
-    exfilGuard: { taintChat: (chatId: string) => taintChat(chatId) },
   }
 })
 
@@ -76,25 +74,22 @@ beforeEach(() => {
 afterEach(() => chatService.abort())
 
 describe('single chat project instructions', () => {
-  it('on by default: the block follows FILE ACCESS and the chat is tainted (D8)', async () => {
+  it('on by default: the block follows FILE ACCESS', async () => {
     const sys = await systemPrompt(LMSTUDIO)
     const fileAccess = sys.indexOf('FILE ACCESS')
     expect(fileAccess).toBeGreaterThan(-1)
     expect(sys.indexOf(`\n\n${BLOCK}\n\n`)).toBeGreaterThan(fileAccess)
     expect(files).toHaveBeenCalledWith('chat-pc')
-    expect(taintChat).toHaveBeenCalledWith('chat-pc')
   })
 
-  it('no file found: nothing added and the chat is not tainted', async () => {
+  it('no file found: nothing added', async () => {
     files.mockResolvedValue([])
     expect(await systemPrompt(LMSTUDIO)).not.toContain('PROJECT INSTRUCTIONS')
-    expect(taintChat).not.toHaveBeenCalled()
   })
 
-  it('the setting off: never read, nothing added, no taint', async () => {
+  it('the setting off: never read, nothing added', async () => {
     expect(await systemPrompt({ ...LMSTUDIO, agentTools: { projectContext: false, webFetch: true } })).not.toContain('PROJECT INSTRUCTIONS')
     expect(files).not.toHaveBeenCalled()
-    expect(taintChat).not.toHaveBeenCalled()
   })
 
   it('MTPLX lite mode: never read, nothing added', async () => {
@@ -105,6 +100,5 @@ describe('single chat project instructions', () => {
   it('a failed load adds nothing and does not fail the turn', async () => {
     files.mockRejectedValue(new Error('worker down'))
     expect(await systemPrompt(LMSTUDIO)).not.toContain('PROJECT INSTRUCTIONS')
-    expect(taintChat).not.toHaveBeenCalled()
   })
 })

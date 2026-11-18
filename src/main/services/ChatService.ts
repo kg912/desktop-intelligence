@@ -44,7 +44,7 @@ import { SAVE_SKILL_DRAFT_TOOL, SAVE_SKILL_DRAFT_TOOL_NAME } from "./skills/Skil
 import { countTokens } from "./tokenUtils";
 import { getCompactedSummary, clearCompactedSummary } from "./DatabaseService";
 import { homedir } from "os";
-import { fsToolService, projectContextFiles, exfilGuard } from "./fs/fsAccessInstance";
+import { fsToolService, projectContextFiles } from "./fs/fsAccessInstance";
 import { projectContextPart } from "./fs/ProjectContextService";
 import { sanitizeAgentToolsSettings } from "../../shared/agentTools";
 import type { AppSettings } from "./SettingsStore";
@@ -72,16 +72,13 @@ async function executeFsTool(
 
 /**
  * Project instructions for this chat's system prompt (specs/agent-parity-part-2.md 3.2), or null. Not in MTPLX lite mode:
- * it serves small local models and a block of up to 24,000 characters would outweigh the turn. A chat that receives
- * the block counts as having received file content (D8), so the exfiltration guard applies from its first tool call.
- * Any failure adds nothing (and so taints nothing).
+ * it serves small local models and a block of up to 24,000 characters would outweigh the turn. Any failure adds nothing.
  */
 async function singleChatProjectContext(chatId: string, settings: AppSettings, isMtplx: boolean): Promise<string | null> {
   if (isMtplx || !chatId || !sanitizeAgentToolsSettings(settings.agentTools).projectContext) return null;
   try {
     const files = await projectContextFiles(chatId);
     if (!files.length) return null;
-    exfilGuard.taintChat(chatId);
     return projectContextPart(files, homedir());
   } catch (err) {
     console.warn("[ProjectContext] not loaded:", (err as Error).message);
@@ -2211,7 +2208,6 @@ export class ChatService {
                 let midStreamResult: string;
                 let midSearchDone: Record<string, unknown> | null = null;
                 try {
-                  await fsToolService.exfilGate?.({ chatId: payload.chatId ?? "" }, detectedName, detectedArgs);
                   if (isMidBrave) {
                     const out = await doWebSearch(midQuery, detectedArgs);
                     midStreamResult = out.formatted;
@@ -2653,7 +2649,6 @@ export class ChatService {
 
               let searchDone: Record<string, unknown> | null = null;
               try {
-                await fsToolService.exfilGate?.({ chatId: payload.chatId ?? "" }, toolName, argsRaw || JSON.stringify({ query }));
                 let toolResult: string;
 
                 if (isTicker) {

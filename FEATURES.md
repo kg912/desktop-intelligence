@@ -306,12 +306,6 @@ Multi-agent workers can use the same seven file tools when file access is on and
 - **Edit approval** names the agent and shows the diff; "Allow all edits from this agent" trusts it for the run; blocking an agent stops all its file calls.
 - **Undo.** Every change a run makes is journaled with the file's previous contents. The run view's **Files changed** panel lists them with diffs and reverts a file or the whole run, only while each file is still exactly what the run wrote. The run's saved answer ends with the list of changed files.
 
-### Exfiltration guard (single chats and multi-agent runs)
-
-Once a chat or an agent has read your files, every other tool call (web search, the ticker, every MCP tool) waits for you: the prompt shows the exact arguments and offers **Allow once** or **Deny**, nothing standing. It does not try to detect malicious text; it gates what could leave your computer. Turn it off in Settings → File System Access, or list tools that never send data out there (web search and remote MCP servers cannot be listed). Bypass all permissions turns it off. Details: `docs/exfiltration-guard.md`.
-
-![Multi-agent approvals: a worker edit with its diff, and a guard prompt](specs/designs/fs-access-multi-agent/dock-approvals-1100.png)
-
 ---
 
 ## Web Search (Brave Search MCP)

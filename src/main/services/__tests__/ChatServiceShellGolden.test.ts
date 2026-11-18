@@ -36,7 +36,6 @@ vi.mock('../fs/fsAccessInstance', async () => {
     },
     // F1/F2: a project instructions file exists; only the defaults capture may show it.
     projectContextFiles: async () => [{ path: '/Users/you/projects/app/CLAUDE.md', text: 'Use pnpm, never npm.', truncated: false }],
-    exfilGuard: { taintChat: vi.fn() },
   }
 })
 vi.mock('os', async (orig) => ({ ...(await orig<typeof import('os')>()), homedir: () => '/Users/you' }))

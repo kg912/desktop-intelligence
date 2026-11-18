@@ -3,7 +3,7 @@
 // Run log) is a collapsible bottom dock whose behaviour lives in lib/graphDock.ts. Approvals are
 // answered from the same request list as the List view and the focus view, so all three stay in sync.
 
-import { ExfilNotice, FsEditNotice, isFsEditRequest } from './ExfilNotice'
+import { FsEditNotice, isFsEditRequest } from './FsEditNotice'
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { cn } from '../../lib/utils'
 import type { AgentView, RunView } from '../../lib/multiAgentRunState'
@@ -345,15 +345,15 @@ function ApprovalCard({ agent, queue, selected, onFocus, onRespond }: {
         {queue.length > 1 && <span className="flex-none rounded-full bg-[#e6b422]/[0.12] px-[7px] py-px font-mono text-[10.5px] text-[#e6b422]" title={`${queue.length - 1} more queued`}>+{queue.length - 1}</span>}
       </div>
       <div className="truncate font-mono text-[12px] text-[#e6b422]">{bareTool(head.toolName)}</div>
-      {head.exfil ? <ExfilNotice request={head} /> : isFsEditRequest(head) ? <FsEditNotice request={head} /> : (
+      {isFsEditRequest(head) ? <FsEditNotice request={head} /> : (
         <pre className="line-clamp-3 h-[67px] overflow-hidden whitespace-pre-wrap break-words rounded-[7px] bg-black/35 px-[9px] py-2 font-mono text-[11px] leading-[1.55] text-[#bdbdbd]" data-testid="needs-card-args">
           {code ?? argsSummary(head.args)}
         </pre>
       )}
       <div className="mt-auto flex flex-wrap gap-1.5">
-        <button disabled={sent} onClick={() => respond(true)} className={cn(btn, 'bg-[#e6b422] font-medium text-[#0a0a0a] hover:bg-[#f0c33a]')}>{head.exfil ? 'Allow once' : 'Allow'}</button>
-        {!head.exfil && <button disabled={sent} onClick={() => respond(true, 'trust')} title={`Trust ${head.agent?.role ?? 'this agent'} for the rest of the run`}
-          className={cn(btn, 'border-[0.5px] border-[#e6b422]/50 text-[#e6b422] hover:bg-[#e6b422]/10')}>{isFsEditRequest(head) ? 'Allow all edits from this agent' : 'Trust agent'}</button>}
+        <button disabled={sent} onClick={() => respond(true)} className={cn(btn, 'bg-[#e6b422] font-medium text-[#0a0a0a] hover:bg-[#f0c33a]')}>Allow</button>
+        <button disabled={sent} onClick={() => respond(true, 'trust')} title={`Trust ${head.agent?.role ?? 'this agent'} for the rest of the run`}
+          className={cn(btn, 'border-[0.5px] border-[#e6b422]/50 text-[#e6b422] hover:bg-[#e6b422]/10')}>{isFsEditRequest(head) ? 'Allow all edits from this agent' : 'Trust agent'}</button>
         <button disabled={sent} onClick={() => respond(false)} className={cn(btn, 'border-[0.5px] border-white/[0.12] text-[#9a9a9a] hover:bg-white/5 hover:text-ma-text')}>Deny</button>
       </div>
     </div>

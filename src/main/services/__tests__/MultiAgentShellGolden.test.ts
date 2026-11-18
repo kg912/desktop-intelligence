@@ -24,7 +24,6 @@ export const fsOnBridge = () => ({
   cancelRun: vi.fn(),
   forgetRun: vi.fn(),
   forgetAgent: vi.fn(),
-  taintRun: vi.fn(),
   // F1: files exist, but with the setting off they are never read and nothing is added.
   projectContext: vi.fn(async () => [{ path: '/Users/you/projects/app/CLAUDE.md', text: 'Use pnpm.', truncated: false }]),
 })
@@ -38,7 +37,6 @@ describe('agent shell X22 golden: multi-agent request with file access on and th
     const { WEB_FETCH_WORKER_TOOL } = await import('../web/WebFetchService')
     const got = await goldenRequestJson({ fs, builtin: { ...goldenBuiltin(), webFetchTool: WEB_FETCH_WORKER_TOOL }, agentTools: AGENT_TOOLS_OFF } as Partial<CoordinatorDeps>)
     expect(fs.projectContext).not.toHaveBeenCalled()
-    expect(fs.taintRun).not.toHaveBeenCalled()
     if (process.env.DI_WRITE_GOLDENS === '1') {
       mkdirSync(join(MA_SHELL_GOLDEN, '..'), { recursive: true })
       writeFileSync(MA_SHELL_GOLDEN, got)
@@ -52,13 +50,12 @@ export const MA_DEFAULTS_GOLDEN = join(__dirname, 'fixtures', 'agent-shell-golde
 export const AGENT_TOOLS_DEFAULTS = () => ({ projectContext: true, webFetch: true })
 
 describe('agent parity part 2 F2 golden: multi-agent request with the agent tool settings at their defaults', () => {
-  it('equals the reviewed capture, and the run is tainted', async () => {
+  it('equals the reviewed capture', async () => {
     const fs = fsOnBridge()
     const { WEB_FETCH_WORKER_TOOL } = await import('../web/WebFetchService')
     const builtin = { ...goldenBuiltin(), webFetchTool: WEB_FETCH_WORKER_TOOL }
     const got = await goldenRequestJson({ fs, builtin, agentTools: AGENT_TOOLS_DEFAULTS } as Partial<CoordinatorDeps>)
     if (process.env.DI_WRITE_GOLDENS === '1') writeFileSync(MA_DEFAULTS_GOLDEN, got)
     expect(got).toBe(readFileSync(MA_DEFAULTS_GOLDEN, 'utf8'))
-    expect(fs.taintRun).toHaveBeenCalledTimes(1)
   })
 })

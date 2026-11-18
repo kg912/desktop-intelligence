@@ -17,7 +17,6 @@ import { FsReadLedger } from './FsReadLedger'
 import { FsAccessBroker } from './FsAccessBroker'
 import { FsToolService } from './FsToolService'
 import { createWorkerFsBridge, getWorkerFsToolSchemas } from './workerFsTools'
-import { ExfilGuard } from './ExfilGuard'
 import { FsChangeJournal, revertRun, filesChangedBlock } from './FsChangeJournal'
 import { ProjectContextService, type ProjectContextFile } from './ProjectContextService'
 import { statSync } from 'fs'
@@ -74,24 +73,10 @@ export const fsToolService = new FsToolService({
       ? mcpServerManager.requestFsEditPermission(toolName, args, { chatId, runId: actor.runId, agentId: actor.agentId, role: actor.role, model: actor.model, requirePermissions: true, hitlTimeoutMs: actor.hitlTimeoutMs })
       : mcpServerManager.requestBuiltinPermission('fs', toolName, args, chatId),
   broker: fsAccessBroker,
-  onFileResult: (chatId, toolName, actor) => exfilGuard.noteFileResult(chatId, toolName, actor),
   journal: fsChangeJournal,
   onJournal: (runId) => fsJournalEvents.emit('changed', runId),
-  exfilGate: (scope, toolName, args) => exfilGuard.gate(scope, toolName, args),
 })
 fsToolServiceRef = fsToolService
-
-/** The exfiltration guard (docs/exfiltration-guard.md): settings read live, so a change applies from the next call (R8). */
-export const exfilGuard = new ExfilGuard({
-  settings: () => {
-    const s = getFsAccessSettings()
-    return { exfiltrationGuard: s.exfiltrationGuard, localOnlyTools: s.localOnlyTools }
-  },
-  bypassAll: () => mcpServerManager.isBypassAll(),
-  remoteServers: () => mcpServerManager.remoteServerNames(),
-  ask: (req) => mcpServerManager.requestExfilPermission(req),
-  grantOnce: (chatId, toolName) => mcpServerManager.grantOnce(chatId, toolName),
-})
 
 /** Project instructions (specs/agent-parity-part-2.md 3.2), read as this chat through the policy check and the worker. */
 export const projectContextService = new ProjectContextService({
@@ -118,12 +103,7 @@ export const multiAgentFs = {
   schemas: getWorkerFsToolSchemas,
   call: workerFs.call,
   cancelRun: (runId: string) => fsToolService.cancelRun(runId),
-  forgetRun: (chatId: string, runId: string) => {
-    fsToolService.forgetRun(chatId, runId)
-    exfilGuard.forgetRun(runId)
-  },
-  exfilGate: (scope: Parameters<ExfilGuard['gate']>[0], toolName: string, args: Record<string, unknown>) => exfilGuard.gate(scope, toolName, args),
-  taintRun: (runId: string) => exfilGuard.taintRun(runId),
+  forgetRun: (chatId: string, runId: string) => fsToolService.forgetRun(chatId, runId),
   changedFilesBlock: (chatId: string, runId: string) => filesChangedBlock(fsChangeJournal.changes(chatId, runId)),
   forgetAgent: (chatId: string, runId: string, agentId: string) => fsToolService.forgetAgent(chatId, runId, agentId),
   resolveWrites: (entries: string[]) => resolveWriteSet(entries, fsPolicyDeps),
@@ -151,6 +131,5 @@ export function forgetFsChat(chatId: string): void {
   fsGrantStore.clearChat(chatId)
   fsReadLedger.clearChat(chatId)
   fsReadLedger.clearScopePrefix(`${chatId}\x00`) // its multi-agent runs' agents
-  exfilGuard.forgetChat(chatId)
   fsChangeJournal.forgetChat(chatId)
 }

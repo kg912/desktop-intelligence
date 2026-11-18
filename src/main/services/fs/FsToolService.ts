@@ -23,7 +23,6 @@ import type { FsReadLedger } from './FsReadLedger'
 import type { FsOpResult } from './fsOps'
 import { FS_TOOLS, FS_REQUEST_TOOL } from './fsToolSchemas'
 import type { LMStudioTool, ToolApproval } from '../McpServerManager'
-import type { ExfilScope } from './ExfilGuard'
 import type { FsChangeJournal } from './FsChangeJournal'
 
 const fmtBytes = (n: number): string => (n < 1024 * 1024 ? `${n} B` : `${Math.round(n / 1024 / 1024)} MB`)
@@ -78,10 +77,6 @@ export interface FsToolServiceOptions {
   /** Edit approval (single chat: requestBuiltinPermission; a worker: requestFsEditPermission with its agent); throws
    *  McpDeniedError on denial; may say how it was approved (multi-agent run timing). */
   requestEditApproval?: (chatId: string, toolName: string, args: { path: string; summary: string; diff: string }, actor?: FsActor) => Promise<ToolApproval | void>
-  /** A file tool returned successfully (taint for the exfiltration guard; fs_request_access is not reported). */
-  onFileResult?: (chatId: string, toolName: string, actor?: FsActor) => void
-  /** The exfiltration guard (ExfilGuard.gate); single chat reaches it through fsToolService.exfilGate. */
-  exfilGate?: (scope: ExfilScope, toolName: string, args: unknown) => Promise<void>
   /** The change journal (spec 3.9): a worker's (actor's) writes are journaled; single chat never. */
   journal?: FsChangeJournal
   /** A journaled change was committed (the renderer's Files changed panel refreshes; FS_RUN_CHANGED). */
@@ -282,7 +277,6 @@ export class FsToolService {
       } else {
         result = await this.run(op, args, run)
       }
-      this.o.onFileResult?.(opts.chatId, toolName, opts.actor)
       return approval ? { ...result, approval } : result
     } finally {
       this.active.delete(ac)
@@ -311,14 +305,6 @@ export class FsToolService {
     if (!r.ok) return false // run() reports the error
     const c = checkAccess(r.real, 'write', this.effectiveGrants(chatId), this.o.getSettings().blockedNames, this.o.policyDeps)
     return c.ok && c.grant.askBeforeEdit
-  }
-
-  /**
-   * Single chat's exfiltration-guard hook (spec 3.7): ChatService awaits it before each tool call; it resolves when the
-   * call may run and throws McpDeniedError when the person denies it. Without a guard wired it lets everything through.
-   */
-  exfilGate(scope: ExfilScope, toolName: string, args: unknown): Promise<void> {
-    return this.o.exfilGate ? this.o.exfilGate(scope, toolName, args) : Promise.resolve()
   }
 
   /** Chat aborted: cancel in-flight file work and pending access dialogs. */

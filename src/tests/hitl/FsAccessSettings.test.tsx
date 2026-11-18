@@ -172,66 +172,10 @@ describe('IPC failures read as plain sentences', () => {
   })
 })
 
-describe('Multi-agent runs and the exfiltration guard (multi-agent file access spec 3.11 item 1)', () => {
-  const guard = () => screen.getByRole('switch', { name: 'Ask before a chat or agent that has read your files uses web search or other tools' })
-  const toolInput = () => screen.getByPlaceholderText('Add a tool (server__tool or server)') as HTMLInputElement
-
-  it('shows the section, the guard on by default, and the OpenRouter disclosure (SA22)', async () => {
+describe('Multi-agent runs (multi-agent file access spec 3.11 item 1)', () => {
+  it('shows the section and the OpenRouter disclosure (SA22)', async () => {
     await renderPanel()
-    expect(screen.getByText('Multi-agent runs and the exfiltration guard')).toBeTruthy()
-    expect(guard().getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('Multi-agent runs')).toBeTruthy()
     expect(screen.getByText('Multi-agent runs send file contents to the OpenRouter models they use, and to their providers (subject to the data-collection setting).')).toBeTruthy()
-    expect(screen.getByText('Tools that never send data off this computer')).toBeTruthy()
-    expect(screen.getByText('None listed.')).toBeTruthy()
-  })
-
-  it('turning the guard off saves "off" and says what that means', async () => {
-    await renderPanel()
-    fireEvent.click(guard())
-    await waitFor(() => expect(lastSaved().exfiltrationGuard).toBe('off'))
-    expect(await screen.findByText('Off: after reading your files, a chat or agent can use web search and other tools without asking.')).toBeTruthy()
-  })
-
-  it('adds a declared local tool with Enter, removes it with its chip button', async () => {
-    await renderPanel()
-    fireEvent.change(toolInput(), { target: { value: 'calc__add' } })
-    fireEvent.keyDown(toolInput(), { key: 'Enter' })
-    await waitFor(() => expect(lastSaved().localOnlyTools).toEqual(['calc__add']))
-    expect(toolInput().value).toBe('')
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove tool calc__add' }))
-    await waitFor(() => expect(lastSaved().localOnlyTools).toEqual([]))
-  })
-
-  it('refuses web search, a remote MCP server and duplicates inline, without saving', async () => {
-    settings.localOnlyTools = ['calc__add']
-    ;(window as any).api.fsGetSettings = async () => ({ settings, dataFolder: '/d', home: '/Users/you', remoteServers: ['notes'] })
-    await renderPanel()
-    for (const [value, reason] of [
-      ['web_search', 'Web search sends your query off this computer, so it cannot be listed.'],
-      ['notes__search', 'notes is a remote (HTTP) MCP server: its tools send data off this computer.'],
-      ['calc__add', 'Already listed.'],
-    ]) {
-      fireEvent.change(toolInput(), { target: { value } })
-      fireEvent.keyDown(toolInput(), { key: 'Enter' })
-      expect(await screen.findByText(reason)).toBeTruthy()
-    }
-    expect(save).not.toHaveBeenCalled()
-  })
-
-  it('shows main\'s refusals ("Not saved: …")', async () => {
-    save.mockReset().mockImplementation(async (s: FsAccessSettings) => ({
-      settings: { ...s, localOnlyTools: [] }, rejected: [], rejectedTools: [{ name: 'notes__x', reason: 'notes is a remote (HTTP) MCP server: its tools send data off this computer.' }],
-    }))
-    await renderPanel()
-    fireEvent.change(toolInput(), { target: { value: 'notes__x' } })
-    fireEvent.keyDown(toolInput(), { key: 'Enter' })
-    expect(await screen.findByText('Not saved: notes is a remote (HTTP) MCP server: its tools send data off this computer.')).toBeTruthy()
-  })
-
-  it('sandbox not ready: the guard switch and the tool input are disabled', async () => {
-    sandbox = { ...sandbox, ready: false, errors: ['x'] }
-    await renderPanel()
-    expect((guard() as HTMLButtonElement).disabled).toBe(true)
-    expect(toolInput().disabled).toBe(true)
   })
 })

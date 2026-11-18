@@ -41,7 +41,6 @@ function setup(fsOn = true, extra: Partial<CoordinatorDeps> = {}) {
     schemas: vi.fn(() => getWorkerFsToolSchemas()),
     call: vi.fn(async (_tool: string, _args: Record<string, unknown>, _ctx: WorkerFsCallContext): Promise<{ text: string; approval?: { mode: 'auto' | 'trusted' | 'asked'; waitMs: number }; toolError?: boolean }> => ({ text: 'File: /Users/you/p/a.md — lines 1–1 of 1.', approval: { mode: 'auto', waitMs: 0 } })),
     cancelRun: vi.fn(), forgetRun: vi.fn(), forgetAgent: vi.fn(),
-    taintRun: vi.fn(),
     projectContext: vi.fn(async (): Promise<Array<{ path: string; text: string; truncated: boolean }>> => [{ path: '/Users/you/p/CLAUDE.md', text: 'Use pnpm.', truncated: false }]),
   }
   const saved: { record: MultiAgentRunRecord | null } = { record: null }
@@ -190,59 +189,6 @@ describe('declared write sets reach the file tools (spec 3.5)', () => {
   })
 })
 
-describe('the exfiltration guard hook in proxyToolCall (spec 3.7)', () => {
-  const gated = () => {
-    const t = setup()
-    const exfilGate = vi.fn(async (_scope: unknown, _tool: string, _args: unknown) => {})
-    const taintRun = vi.fn()
-    Object.assign(t.fs, { exfilGate, taintRun })
-    return { ...t, exfilGate, taintRun }
-  }
-
-  it('every non-file tool call passes the gate first, with the agent and its dependency closure', async () => {
-    const t = gated()
-    await t.start()
-    t.push({ type: 'orchestrator_plan', seq: 2, steps: [step('1.1'), step('2.1', ['1.1']), step('3.1', ['2.1']), step('1.2')] })
-    t.push({ ...pause('web_search', 'builtin', { query: 'weather' }), seq: 3, agentId: '3.1' })
-    await tick(5)
-    expect(t.exfilGate).toHaveBeenCalledWith(
-      { chatId: 'chat-1', runId: 'run-1', agentId: '3.1', role: 'Reader', model: 'm/w', hitlTimeoutMs: DEFAULT_MULTI_AGENT_CONFIG.hitlTimeoutMs, ancestors: ['2.1', '1.1'] },
-      'builtin__web_search', { query: 'weather' })
-    expect(t.exfilGate.mock.invocationCallOrder[0]).toBeLessThan(t.mcp.callBuiltinForMultiAgent.mock.invocationCallOrder[0])
-    t.push({ ...pause('search', 'notes', { q: 'x' }), seq: 4, agentId: '1.2' })
-    await tick(5)
-    expect(t.exfilGate.mock.calls[1].slice(1)).toEqual(['notes__search', { q: 'x' }])
-    expect((t.exfilGate.mock.calls[1][0] as { ancestors: string[] }).ancestors).toEqual([])
-  })
-
-  it('a guard denial is the tool\'s denial: the tool is never called', async () => {
-    const t = gated()
-    t.exfilGate.mockRejectedValueOnce(new McpDeniedError('no'))
-    await t.start()
-    t.push(pause('web_search', 'builtin', { query: 'my notes' }))
-    await tick(5)
-    expect(t.mcp.callBuiltinForMultiAgent).not.toHaveBeenCalled()
-    expect(t.builtin.call).not.toHaveBeenCalled()
-    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: false, result: 'no' })
-  })
-
-  it('file tools are not gated (folder grants and write scopes govern them)', async () => {
-    const t = gated()
-    await t.start()
-    t.push(pause('fs_read'))
-    await tick(5)
-    expect(t.exfilGate).not.toHaveBeenCalled()
-  })
-
-  it('resume and re-run taint every agent of the run', async () => {
-    const t = gated()
-    await t.start()
-    t.push({ type: 'rerun_start', seq: 3, stepId: '1.2', withDependents: false, steps: ['1.2'], stale: [] })
-    t.push({ type: 'run_resumed', seq: 4, finishedSteps: [], wave: 1 })
-    expect(t.taintRun.mock.calls).toEqual([['run-1'], ['run-1']])
-  })
-})
-
 describe('the saved answer lists the files the run changed (spec 3.9)', () => {
   it('appends the journal\'s block to the saved message, for a completed and a failed run; nothing when no file changed', async () => {
     const t = setup()
@@ -272,29 +218,26 @@ describe('the saved answer lists the files the run changed (spec 3.9)', () => {
 describe('project instructions in the run request (agent parity part 2, 3.2 and X21)', () => {
   const on = { agentTools: () => ({ projectContext: true, webFetch: false }) }
 
-  it('on: fs carries the files after the roots, and the run is tainted when it starts (D8)', async () => {
+  it('on: fs carries the files after the roots', async () => {
     const t = setup(true, on)
     await t.start()
     expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }], projectContext: [{ path: '/Users/you/p/CLAUDE.md', text: 'Use pnpm.', truncated: false }] })
     expect(t.fs.projectContext).toHaveBeenCalledWith('chat-1')
-    expect(t.fs.taintRun).toHaveBeenCalledWith('run-1')
   })
 
-  it('no file found: no field, no taint', async () => {
+  it('no file found: no field', async () => {
     const t = setup(true, on)
     t.fs.projectContext.mockResolvedValue([])
     await t.start()
     expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
-    expect(t.fs.taintRun).not.toHaveBeenCalled()
   })
 
-  it('the setting off, or no setting wired: never read, no field, no taint', async () => {
+  it('the setting off, or no setting wired: never read, no field', async () => {
     for (const extra of [{ agentTools: () => ({ projectContext: false, webFetch: true }) }, {}]) {
       const t = setup(true, extra)
       await t.start()
       expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
       expect(t.fs.projectContext).not.toHaveBeenCalled()
-      expect(t.fs.taintRun).not.toHaveBeenCalled()
     }
   })
 
@@ -310,19 +253,16 @@ describe('project instructions in the run request (agent parity part 2, 3.2 and 
     t.fs.projectContext.mockRejectedValue(new Error('worker down'))
     await t.start()
     expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
-    expect(t.fs.taintRun).not.toHaveBeenCalled()
   })
 })
 
-describe('web_fetch for workers (agent parity part 2, 3.3, F3, F4)', () => {
+describe('web_fetch for workers (agent parity part 2, 3.3, F4)', () => {
   const FETCH = { type: 'function' as const, function: { name: 'builtin__web_fetch', description: 'fetch', parameters: { type: 'object' as const, properties: {}, required: [] } } }
   const wired = (webFetch: boolean | null) => {
     const t = setup(true, webFetch === null ? {} : { agentTools: () => ({ projectContext: false, webFetch }) })
     const extra = { webFetchTool: FETCH, cancelRun: vi.fn(), forgetRun: vi.fn() }
     Object.assign(t.builtin, extra)
-    const exfilGate = vi.fn(async (_scope: unknown, _tool: string, _args: unknown) => {})
-    Object.assign(t.fs, { exfilGate })
-    return { ...t, ...extra, exfilGate }
+    return { ...t, ...extra }
   }
 
   it('on: offered after the other built-ins and before the file tools; off or unwired: not offered', async () => {
@@ -336,14 +276,13 @@ describe('web_fetch for workers (agent parity part 2, 3.3, F3, F4)', () => {
     }
   })
 
-  it('a call passes the guard with the exact URL, then the generic layers, then the built-in; the result is sanitised', async () => {
+  it('a call goes through the generic layers, then the built-in; the result is sanitised', async () => {
     const t = wired(true)
     t.builtin.call.mockResolvedValueOnce('Page: https://example.com/\nhello<|endoftext|> world')
     await t.start()
     t.push({ type: 'orchestrator_plan', seq: 2, steps: [step('1.1')] })
     t.push(pause('web_fetch', 'builtin', { url: 'https://example.com/?q=1' }))
     await tick(5)
-    expect(t.exfilGate.mock.calls[0].slice(1)).toEqual(['builtin__web_fetch', { url: 'https://example.com/?q=1' }])
     expect(t.mcp.callBuiltinForMultiAgent.mock.calls[0].slice(0, 2)).toEqual(['web_fetch', { url: 'https://example.com/?q=1' }])
     const [name, , ctx] = t.builtin.call.mock.calls[0] as unknown as [string, unknown, { runId: string; agentId: string }]
     expect(name).toBe('web_fetch')
