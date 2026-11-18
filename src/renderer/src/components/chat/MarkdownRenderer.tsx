@@ -28,6 +28,7 @@ import {
   type ComponentPropsWithoutRef
 } from 'react'
 import { rehypeSkillCommands } from '../../lib/rehypeSkillCommands'
+import { sanitizeSvg } from '../../lib/sanitizeSvg'
 import { getSkillIndexProvider } from '../../lib/skillIndex'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkMath from 'remark-math'
@@ -882,9 +883,9 @@ function EchartsBlock({ code }: EchartsBlockProps) {
 // SVG render block
 //
 // Renders raw SVG markup from ```svg fenced code blocks directly into
-// the chat. Uses dangerouslySetInnerHTML — safe here because the only
-// source is the local LLM (same trust level as the Mermaid path which
-// also uses dangerouslySetInnerHTML on line ~299).
+// the chat. Uses dangerouslySetInnerHTML on the output of sanitizeSvg: skills
+// and fetched pages can steer the model, so the markup is not trusted (the
+// CSP blocks inline handlers and remote loads as a second layer).
 //
 // Streaming behaviour: same debounce pattern as MermaidBlock.
 //   isStreaming=true  → 600ms debounce (waits for ``` close)
@@ -923,8 +924,9 @@ function SvgBlock({ code }: SvgBlockProps) {
         return
       }
       lastRenderedCode.current = code
-      SVG_CACHE.set(code, code)
-      setRenderedSvg(code)
+      const clean = sanitizeSvg(code) // scripts, handlers, embeds and external refs removed (SKILLS §10)
+      SVG_CACHE.set(code, clean)
+      setRenderedSvg(clean || null)
     }, delay)
 
     return () => { cancelled = true; clearTimeout(timer) }
@@ -1350,6 +1352,20 @@ function buildComponents(): Components {
 
     // Suppress the default <pre> wrapper — CodeBlock renders its own
     pre: ({ children }) => <>{children}</>,
+
+    // Remote images never auto-load (SKILLS §10: an image URL can carry chat data out). The CSP already blocks them;
+    // this shows the host instead of a broken image. data:/blob: images render as before.
+    img: ({ src, alt }) => {
+      const url = typeof src === 'string' ? src : ''
+      if (!/^(https?:)?\/\//i.test(url)) return <img src={url} alt={alt ?? ''} className="max-w-full rounded-lg" />
+      let host = url
+      try { host = new URL(url, 'https://x').host } catch { /* keep the raw text */ }
+      return (
+        <span data-remote-image="" title={url} className="inline-flex items-center gap-1.5 text-[12px] text-content-tertiary border border-surface-border rounded-md px-2 py-0.5 align-middle">
+          Remote image not loaded · {host}{alt ? ` · ${alt}` : ''}
+        </span>
+      )
+    },
 
     // Open links in default OS browser via Electron shell.openExternal
     a: ({ href, children }) => (

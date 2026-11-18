@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import {
-  fmtTokens, tierLabel, type SkillFileInfo, type SkillsSettings, type SkillSummary,
+  fmtTokens, type SkillFileInfo, type SkillsSettings, type SkillSummary,
 } from '../../../../shared/skills'
 import type { SkillsBrowserTab } from '../../lib/skillHistory'
 import { SkillImportDialog } from './SkillImportDialog'
+import { SecurityTab, OverrideDialog, tierText, needsOverride } from './SkillSecurity'
 import './skillsPanel.css'
 
 /**
@@ -19,10 +20,10 @@ export const pendingSkillSelection: { value: { slug?: string; tab?: SkillsBrowse
 type Filter = 'all' | 'builtin' | 'created' | 'imported'
 const TABS: Array<[SkillsBrowserTab, string]> = [['overview', 'Overview'], ['files', 'Files'], ['impact', 'Prompt impact'], ['security', 'Security'], ['source', 'Source']]
 
-export function TierBadge({ tier }: { tier: SkillSummary['tier'] }) {
+export function TierBadge({ tier, scanLabel }: { tier: SkillSummary['tier']; scanLabel?: SkillSummary['scanLabel'] }) {
   if (tier === 'builtin') return null
   const cls = tier === 'moderate' ? 'skp-t-mod' : tier === 'elevated' ? 'skp-t-elev' : tier === 'high' ? 'skp-t-hi' : tier === 'review' ? 'skp-t-rev' : 'skp-t-grey'
-  return <span className={`skp-tier ${cls}`}>{tierLabel(tier)}</span>
+  return <span className={`skp-tier ${cls}`}>{tierText({ tier, scanLabel })}</span>
 }
 
 export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
@@ -72,6 +73,23 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
             <NumberField label="Index entries (max)" value={s.indexMaxEntries} min={0} max={200} onCommit={(indexMaxEntries) => save({ indexMaxEntries })} />
             <NumberField label="Index tokens (max)" value={s.indexMaxTokens} min={100} max={10000} onCommit={(indexMaxTokens) => save({ indexMaxTokens })} />
             <NumberField label="Skill bodies per turn (tokens)" value={s.bodyBudgetTokens} min={500} max={32000} onCommit={(bodyBudgetTokens) => save({ bodyBudgetTokens })} />
+          </div>
+          <div className="skp-row">
+            <div><div className="skp-title">Scan skills automatically</div>
+              <div className="skp-hint">Rule checks always run on import and on change. This controls the model screener; without it the scan is queued.</div></div>
+            <select className="skp-select" aria-label="Scan skills automatically" value={s.autoScan} onChange={(e) => save({ autoScan: e.target.value as SkillsSettings['autoScan'] })}>
+              <option value="off">Off</option><option value="import">On import and update</option><option value="change">On every change</option>
+            </select>
+          </div>
+          <div className="skp-row">
+            <div><div className="skp-title">Model screener <span className="skp-exp">uncalibrated</span></div>
+              <div className="skp-hint">Sends skill text to the OpenRouter Decisions API ({s.screenerModel}) when an OpenRouter key is set. Off until its thresholds are calibrated.</div></div>
+            <Switch label="Model screener" checked={s.modelScreener} onChange={(modelScreener) => save({ modelScreener })} />
+          </div>
+          <div className="skp-row">
+            <div><div className="skp-title">Skill scripts</div>
+              <div className="skp-hint">Scripts in skills cannot run yet: the sandboxed runner for skills is not built. They are listed, screened and flagged.</div></div>
+            <Switch label="Skill scripts" checked={false} disabled onChange={() => {}} />
           </div>
           <div className="skp-row">
             <div><div className="skp-title">Split the base prompt into built-in skills <span className="skp-exp">experimental</span></div>
@@ -141,16 +159,6 @@ function Impact({ sk }: { sk: SkillSummary }) {
   )
 }
 
-function Security({ sk }: { sk: SkillSummary }) {
-  return (
-    <div className="skp-pad">
-      {sk.origin === 'builtin'
-        ? <p className="skp-desc">Built-in skills ship with the app and are not scanned.</p>
-        : <p className="skp-desc">{sk.tier === 'unscanned' ? 'Not scanned yet. Unscanned skills stay usable; the badge stays visible.' : `Rated ${tierLabel(sk.tier)}${sk.scanLabel === 'rules' ? ' (rules only)' : ''}.`}</p>}
-    </div>
-  )
-}
-
 function Source({ sk, onReimport }: { sk: SkillSummary; onReimport: (url: string) => void }) {
   const [upd, setUpd] = useState<string | null>(null)
   const [newer, setNewer] = useState(false)
@@ -191,6 +199,8 @@ export function SkillsSettingsPanel() {
   const [tab, setTab] = useState<SkillsBrowserTab>(pendingSkillSelection.value?.tab ?? 'overview')
   const [error, setError] = useState<string | null>(null)
   const [importing, setImporting] = useState<{ url?: string } | null>(null)
+  const [overriding, setOverriding] = useState<SkillSummary | null>(null)
+  const [opened, setOpened] = useState<Set<string>>(new Set())
 
   const refresh = useCallback(() => {
     window.api.skillsList().then(setList).catch(() => setList([]))
@@ -218,6 +228,7 @@ export function SkillsSettingsPanel() {
 
   const toggle = (s: SkillSummary, on: boolean) => {
     setError(null)
+    if (on && needsOverride(s.tier) && s.trustState !== 'override') { setOverriding(s); return }
     window.api.skillsSetEnabled(s.slug, on).then(refresh).catch((e) => setError(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
   }
   const remove = (s: SkillSummary) => {
@@ -235,6 +246,7 @@ export function SkillsSettingsPanel() {
         <div className="skp-btns"><button className="skp-btn" onClick={() => setImporting({})}>Import</button></div>
       </div>
       {settings && <SettingsBlock s={settings} save={save} />}
+      {overriding && <OverrideDialog sk={overriding} findingsOpened={opened.has(overriding.slug)} onClose={() => setOverriding(null)} onDone={() => { setOverriding(null); refresh() }} />}
       {importing && <SkillImportDialog initialUrl={importing.url} onClose={() => { setImporting(null); refresh() }} />}
       {error && <div className="skp-error" role="alert">{error}</div>}
       <div className="skp-browser">
@@ -251,7 +263,7 @@ export function SkillsSettingsPanel() {
               <div key={s.id} role="option" aria-selected={sk?.id === s.id} tabIndex={0}
                 className={`skp-item${sk?.id === s.id ? ' skp-item-on' : ''}${s.lockReason && s.enabled ? ' skp-item-lock' : ''}`}
                 onClick={() => setSel(s.slug)} onKeyDown={(e) => { if (e.key === 'Enter') setSel(s.slug) }}>
-                <div className="skp-n1"><span>{s.slug}</span>{s.origin === 'builtin' ? null : <TierBadge tier={s.tier} />}</div>
+                <div className="skp-n1"><span>{s.slug}</span>{s.origin === 'builtin' ? null : <TierBadge tier={s.tier} scanLabel={s.scanLabel} />}</div>
                 <div className="skp-n2">
                   <span>{s.origin === 'builtin' ? 'built-in' : s.origin}</span><span>{fmtTokens(s.bodyTokens)} tok</span>
                   {s.inBasePrompt ? <span className="skp-inbase">in base prompt</span>
@@ -275,13 +287,13 @@ export function SkillsSettingsPanel() {
             </div>
             <div className="skp-tabs" role="tablist">
               {TABS.map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'skp-on' : ''} onClick={() => setTab(k)}>{label}</button>
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'skp-on' : ''} onClick={() => { setTab(k); if (k === 'security') setOpened((o) => new Set(o).add(sk.slug)) }}>{label}</button>
               ))}
             </div>
             {tab === 'overview' && <Overview sk={sk} budget={budget} />}
             {tab === 'files' && <Files sk={sk} />}
             {tab === 'impact' && <Impact sk={sk} />}
-            {tab === 'security' && <Security sk={sk} />}
+            {tab === 'security' && <SecurityTab sk={sk} onOverride={() => setOverriding(sk)} />}
             {tab === 'source' && <Source sk={sk} onReimport={(url) => setImporting({ url })} />}
           </div>
         )}

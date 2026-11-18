@@ -7,6 +7,7 @@ import { sanitizeSkillsSettings, type SkillCommandRow, type SkillsSettings, type
 export type { SkillCommandRow }
 import type { SkillService } from '../services/skills/SkillService'
 import type { ImportChoice, ImportSource, SkillImporter } from '../services/skills/SkillImporter'
+import type { SkillScreener } from '../services/skills/SkillScreener'
 
 /**
  * The composer list (§05 "What it lists"): enabled skills, plus enabled-but-locked ones (dimmed, with the reason).
@@ -26,6 +27,7 @@ export function commandRows(list: SkillSummary[], settings: SkillsSettings): Ski
 export function registerSkillsHandlers(d: {
   svc: () => SkillService
   importer: () => SkillImporter
+  screener: () => SkillScreener
   /** Native picker for folder / .zip imports; null when cancelled. */
   pick: (kind: 'folder' | 'zip') => Promise<string | null>
   readSettings: () => unknown
@@ -62,11 +64,22 @@ export function registerSkillsHandlers(d: {
   h(IPC_CHANNELS.SKILLS_IMPORT_COMMIT, (importId: string, choices: Record<string, ImportChoice>) => d.importer().commit(String(importId), choices ?? {}))
   h(IPC_CHANNELS.SKILLS_IMPORT_CANCEL, (importId: string) => d.importer().cancel(String(importId)))
   h(IPC_CHANNELS.SKILLS_CHECK_UPDATE, (slug: string) => d.importer().checkUpdate(String(slug)))
+  // Screener (§10). Rules run on demand anywhere; the model layer is gated in SkillScreener.status().
+  h(IPC_CHANNELS.SKILLS_SCREENER_STATUS, () => d.screener().status())
+  h(IPC_CHANNELS.SKILLS_SCAN, (slug: string, mode: 'rules' | 'model') => (mode === 'model' ? d.screener().scan(String(slug), { force: true }) : d.screener().scanRules(String(slug))))
+  h(IPC_CHANNELS.SKILLS_SCAN_RESULT, (slug: string) => d.screener().latest(String(slug)))
+  h(IPC_CHANNELS.SKILLS_SCREENER_CONSENT, () => {
+    const s = { ...settings(), screenerConsent: true }
+    d.writeSettings(s)
+    void d.screener().processQueue()
+    return d.screener().status()
+  })
   h(IPC_CHANNELS.SKILLS_GET_SETTINGS, () => settings())
   h(IPC_CHANNELS.SKILLS_SAVE_SETTINGS, (raw: unknown) => {
     const s = sanitizeSkillsSettings(raw)
     d.writeSettings(s)
     d.changed()
+    void d.screener().processQueue() // a queued auto-scan runs once the model layer is reachable
     return s
   })
 }

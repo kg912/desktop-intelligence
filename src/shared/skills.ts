@@ -68,6 +68,11 @@ export interface SkillImportCandidate {
   collision: boolean
   /** The installed one is built-in: it can only be kept both (renamed). */
   collisionBuiltin: boolean
+  /** Rule-layer rating of the files as imported (§07 step 5: the user sees files + rating). */
+  ruleTier?: RiskTier
+  ruleFindings?: Array<{ title: string; file: string; line?: number; severity: string }>
+  /** Pre-load commands and permission-bypass keys that will be stripped from the stored copy (§10). */
+  neutralised?: string[]
 }
 
 export interface SkillImportPreview {
@@ -77,6 +82,17 @@ export interface SkillImportPreview {
 }
 
 export type SkillImportChoice = 'install' | 'replace' | 'rename' | 'skip'
+
+/** A stored screener result as the renderer sees it (§10 Security tab). */
+export interface SkillScanFinding {
+  id: string; layer: 'rule' | 'model' | 'both'; family: string; title: string; file: string
+  line?: number; endLine?: number; severity: 'moderate' | 'elevated' | 'review'; excerpt?: string; question?: string; p?: number
+}
+export interface SkillScan {
+  scanId: string; contentHash: string; finishedAt: number; questionsVersion: string; stale: boolean; queued?: boolean
+  tier: RiskTier; label: 'rules' | 'model' | 'both'; findings: SkillScanFinding[]; hosts: string[]
+  perFile?: Record<string, Record<string, number>>; overall?: number; costUsd?: number; requests?: number; model?: string; partial?: boolean; error?: string
+}
 
 export interface SkillFileInfo { path: string; tokens: number; bytes: number; kind: SkillFileKind }
 export type SkillFileKind = 'instructions' | 'resource' | 'script' | 'binary'
@@ -119,6 +135,8 @@ export interface SkillsSettings {
   /** Model screener layer (Decisions API). OFF until calibrated with the user (§16). */
   modelScreener:    boolean
   screenerModel:    string
+  /** One-time confirmation that skill files may be sent to OpenRouter for scanning (§10 privacy). */
+  screenerConsent:  boolean
 }
 
 export const defaultSkillsSettings = (): SkillsSettings => ({
@@ -132,6 +150,7 @@ export const defaultSkillsSettings = (): SkillsSettings => ({
   autoScan: 'off',
   modelScreener: false,
   screenerModel: 'typesafe/jev-1.14',
+  screenerConsent: false,
 })
 
 const num = (v: unknown, lo: number, hi: number, d: number): number =>
@@ -152,6 +171,7 @@ export function sanitizeSkillsSettings(raw: unknown): SkillsSettings {
     autoScan: r.autoScan === 'import' || r.autoScan === 'change' ? r.autoScan : 'off',
     modelScreener: r.modelScreener === true,
     screenerModel: typeof r.screenerModel === 'string' && r.screenerModel.trim() ? r.screenerModel.trim() : d.screenerModel,
+    screenerConsent: r.screenerConsent === true,
   }
 }
 

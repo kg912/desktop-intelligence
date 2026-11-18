@@ -39,11 +39,23 @@ describe('Skills browser', () => {
   })
 
   it('a refused enable shows the reason in words', async () => {
+    // Phase 4: a rated skill opens the override dialog instead (next test); a refusal from main for a skill that
+    // needs no override is still shown in words.
+    api.skillsList.mockResolvedValue([sk('weekly-report'), sk('repo-triage', { origin: 'imported', tier: 'low', enabled: false })])
+    api.skillsSetEnabled.mockRejectedValueOnce(new Error("Error invoking remote method 'skills:set-enabled': Error: No such skill"))
+    render(<SkillsSettingsPanel />)
+    await waitFor(() => expect(items().length).toBe(2))
+    act(() => { fireEvent.click(document.querySelector('[aria-label="Enable repo-triage"]')!) })
+    await waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toBe('No such skill'))
+    expect(api.skillsSetEnabled).toHaveBeenCalledWith('repo-triage', true)
+  })
+
+  it('enabling a rated skill opens the override dialog and never calls set-enabled', async () => {
     render(<SkillsSettingsPanel />)
     await waitFor(() => expect(items().length).toBe(3))
     act(() => { fireEvent.click(document.querySelector('[aria-label="Enable repo-triage"]')!) })
-    await waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toBe('"repo-triage" is rated elevated: enable it with an override'))
-    expect(api.skillsSetEnabled).toHaveBeenCalledWith('repo-triage', true)
+    expect(document.querySelector('[role="dialog"]')!.getAttribute('aria-label')).toBe('Enable repo-triage anyway?')
+    expect(api.skillsSetEnabled).not.toHaveBeenCalled()
   })
 
   it('opens at the skill and tab a chat row asked for; Files lists kinds and opens a text file', async () => {

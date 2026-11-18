@@ -13,7 +13,7 @@ import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
 import { registerAgentToolsHandlers } from './ipc/agentToolsHandlers'
 import { registerSkillsHandlers } from './ipc/skillsHandlers'
 import { readSettings as readAppSettings, writeSettings as writeAppSettings } from './services/SettingsStore'
-import { skillService, skillImporter, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
+import { skillService, skillImporter, skillScreener, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
@@ -205,6 +205,7 @@ app.whenReady().then(async () => {
   registerSkillsHandlers({
     svc: skillService,
     importer: skillImporter,
+    screener: skillScreener,
     pick: async (kind) => {
       const r = await dialog.showOpenDialog({
         title: kind === 'folder' ? 'Import a skill folder' : 'Import a skill .zip',
@@ -217,8 +218,15 @@ app.whenReady().then(async () => {
     writeSettings: (skills) => writeAppSettings({ skills }),
     changed: broadcastSkillsChanged,
   })
-  // Folder skills edited outside the app are re-recorded (hash moves, overrides stop applying).
-  setTimeout(() => withSkills([], (s) => s.syncFolders()), 0)
+  // Folder skills edited outside the app are re-recorded (hash moves, overrides stop applying) and re-checked by
+  // the rules; queued model scans run if the model layer is reachable.
+  setTimeout(() => {
+    for (const id of withSkills<string[]>([], (s) => s.syncFolders())) {
+      const slug = withSkills<string | null>(null, (s) => s.get(id)?.slug ?? null)
+      if (slug) void skillScreener().auto(slug, 'change').catch(() => {})
+    }
+    void skillScreener().processQueue().catch(() => {})
+  }, 0)
 
   // ── Fullscreen state bridge ───────────────────────────────────
   // Renderer needs to know fullscreen state so TopBar can conditionally

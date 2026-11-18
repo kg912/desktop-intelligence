@@ -739,6 +739,11 @@ interface SkillScanResult { skillId; contentHash; model; tier; overallScore; cos
 <li><b>Screener gating:</b> the model screener is enabled whenever an OpenRouter key is configured (not only in OpenRouter mode); otherwise the button is disabled with the §10 tooltip. Rule-based screening always runs.</li>
 <li><b>Activation:</b> <code>/skill-name</code> applies to that turn only; auto-select is per turn; "Don't use in this chat" is the only sticky state.</li>
 </ul>
+<h3>Unresolved (kept open on purpose, 2026-11-18)</h3>
+<ul>
+<li><b>Decisions API:</b> the request/response shape was never exercised against the live alpha endpoint. The client accepts a probability or score per question and maps anything else to "unknown" (review, never Low); thresholds are a single uncalibrated 0.5 placeholder. The model layer ships behind <code>skills.modelScreener</code> = off and is tested only with mocked responses. Calibration with the user's key is pending.</li>
+<li><b>MTPLX first-token timing and the chart-quality A/B:</b> the user runs these; the prompt split stays behind <code>skills.promptSplit</code> = off.</li>
+</ul>
 </section>
 
 <p style="margin-top:50px;font:11px var(--mono);color:var(--t3)">Sources checked 2026-11-17: OpenRouter Decisions API reference and Jev documentation (openrouter.ai/docs). Alpha endpoint — re-verify shapes in Phase 0.</p>

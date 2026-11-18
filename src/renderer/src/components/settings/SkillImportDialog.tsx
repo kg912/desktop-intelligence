@@ -92,6 +92,10 @@ export function SkillImportDialog({ onClose, initialUrl }: { onClose: () => void
                   </div>
                   {s.description && <div className="skp-hint">{s.description}</div>}
                   {s.collision && <div className="skp-warn">A skill named {s.name} is already installed{s.collisionBuiltin ? ' (built in)' : ''}.</div>}
+                  {s.ruleTier && !s.errors.length && (
+                    <div className="skp-hint">Rule checks: <b>{s.ruleTier === 'low' ? 'no rule findings' : s.ruleTier}</b>{s.ruleFindings?.length ? ` — ${s.ruleFindings.slice(0, 3).map((f) => `${f.title} (${f.file}${f.line ? `:${f.line}` : ''})`).join('; ')}${s.ruleFindings.length > 3 ? ` and ${s.ruleFindings.length - 3} more` : ''}` : ''}</div>
+                  )}
+                  {s.neutralised?.map((n) => <div key={n} className="skp-warn">Will be removed from the stored copy: {n}</div>)}
                   {s.errors.map((e) => <div key={e} className="skp-err">{e}</div>)}
                   {s.warnings.map((w) => <div key={w} className="skp-warn">{w}</div>)}
                   <ul className="skp-flist">

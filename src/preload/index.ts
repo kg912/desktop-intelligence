@@ -8,7 +8,7 @@ import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type { AgentToolsSettings } from '../shared/agentTools'
-import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillImportPreview, SkillSummary, SkillsSettings } from '../shared/skills'
+import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillImportPreview, SkillScan, SkillSummary, SkillsSettings } from '../shared/skills'
 import type {
   ConnectionState,
   DaemonState,
@@ -296,6 +296,15 @@ const api = {
   skillsImportCommit: (importId: string, choices: Record<string, SkillImportChoice>): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_COMMIT, importId, choices),
   skillsImportCancel: (importId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_CANCEL, importId),
   skillsCheckUpdate: (slug: string): Promise<{ updateAvailable: boolean; currentRef: string; latestRef: string; url: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHECK_UPDATE, slug),
+  skillsScreenerStatus: (): Promise<{ modelAvailable: boolean; reason?: string; consent: boolean; model: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_STATUS),
+  skillsScan: (slug: string, mode: 'rules' | 'model'): Promise<SkillScan | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN, slug, mode),
+  skillsScanResult: (slug: string): Promise<SkillScan | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RESULT, slug),
+  skillsScreenerConsent: (): Promise<{ modelAvailable: boolean; reason?: string; consent: boolean; model: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_CONSENT),
+  onSkillsScanProgress: (cb: (p: { slug: string; done: number; total: number; file: string }) => void): (() => void) => {
+    const h = (_: Electron.IpcRendererEvent, p: { slug: string; done: number; total: number; file: string }): void => cb(p)
+    ipcRenderer.on(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, h)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, h)
+  },
   onSkillsChanged: (cb: () => void): (() => void) => {
     const h = (): void => cb()
     ipcRenderer.on(IPC_CHANNELS.SKILLS_CHANGED, h)

@@ -10,6 +10,7 @@ import { sanitizeSkillsSettings } from '../../../shared/skills'
 import { SkillService } from './SkillService'
 import { applySkillsMigration } from './skillsSchema'
 import { SkillImporter } from './SkillImporter'
+import { SkillScreener } from './SkillScreener'
 
 let svc: SkillService | null = null
 
@@ -32,9 +33,33 @@ export function skillService(): SkillService {
   return svc
 }
 
+let screener: SkillScreener | null = null
+export function skillScreener(): SkillScreener {
+  if (!screener) {
+    screener = new SkillScreener({
+      svc: skillService(),
+      db: getDB(),
+      settings: () => sanitizeSkillsSettings(readSettings().skills),
+      // The key is read here, in main; it never reaches the renderer.
+      apiKey: () => readSettings().openrouterApiKey?.trim() || null,
+      onProgress: (slug, done, total, file) => {
+        for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, { slug, done, total, file })
+      },
+    })
+  }
+  return screener
+}
+
 let importer: SkillImporter | null = null
 export function skillImporter(): SkillImporter {
-  if (!importer) importer = new SkillImporter({ svc: skillService(), stagingDir: join(app.getPath('userData'), 'skills-staging') })
+  if (!importer) {
+    importer = new SkillImporter({
+      svc: skillService(),
+      stagingDir: join(app.getPath('userData'), 'skills-staging'),
+      originalsDir: join(app.getPath('userData'), 'skills-originals'),
+      onInstalled: (slug, originals) => { void skillScreener().auto(slug, 'import', originals).catch((e) => console.warn('[Skills] auto-scan failed:', e)) },
+    })
+  }
   return importer
 }
 

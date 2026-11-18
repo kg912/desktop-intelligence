@@ -55,6 +55,7 @@ function Preview({ slug, current }: { slug: string; current: boolean }) {
 function Actions({ b, review }: { b: SkillBlock; review?: boolean }) {
   return (
     <div className="skr-acts">
+      {b.phase === 'done' && b.tier === 'unscanned' && <button className="skr-lnk" onClick={() => openSkillsBrowser(b.slug, 'security')}>Scan now</button>}
       {review && <button className="skr-lnk skr-red" onClick={() => openSkillsBrowser(b.slug, 'security')}>Review findings and decide</button>}
       <button className="skr-lnk" onClick={() => openSkillsBrowser(b.slug)}>Open in Skills browser</button>
       {!review && <button className="skr-lnk" onClick={() => skillChatAction('disable', b.slug)}>Don't use in this chat</button>}

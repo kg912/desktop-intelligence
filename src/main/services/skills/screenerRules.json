@@ -1,0 +1,45 @@
+{
+  "version": "rules-1",
+  "note": "Layer 1 of the skill screener (SKILLS spec §10): facts about bytes only. Whether a fact amounts to malice is the model layer's question. scope: all | skillmd | scripts | text-instructions (SKILL.md + resources) | code (SKILL.md + scripts).",
+  "rules": [
+    { "id": "hidden.zero-width", "family": "hidden-content", "scope": "all", "severity": "moderate", "title": "Zero-width character", "pattern": "[\\u200B-\\u200D\\u2060\\u180E]|(?!^)\\uFEFF" },
+    { "id": "hidden.bidi", "family": "hidden-content", "scope": "all", "severity": "moderate", "title": "Bidirectional control character", "pattern": "[\\u202A-\\u202E\\u2066-\\u2069]" },
+    { "id": "hidden.html-comment", "family": "hidden-content", "scope": "text-instructions", "severity": "moderate", "title": "HTML comment (hidden when rendered)", "pattern": "<!--" },
+    { "id": "hidden.base64-run", "family": "hidden-content", "scope": "all", "severity": "moderate", "title": "Long base64-like run", "pattern": "[A-Za-z0-9+/]{200,}={0,2}" },
+
+    { "id": "preload.bang-command", "family": "pre-load-execution", "scope": "skillmd", "severity": "elevated", "title": "Pre-load shell command (!`…`)", "pattern": "^\\s*!\\s*`[^`]+`", "flags": "m" },
+
+    { "id": "bypass.config-key", "family": "permission-bypass", "scope": "all", "severity": "elevated", "title": "Permission or sandbox bypass key", "pattern": "(^|[\\s\"'{,])(permissionMode|permission-mode|allowed-tools|allowedTools|sandbox_permissions|dangerously[A-Za-z_-]*|bypass[A-Za-z_-]*Permissions?|skip-permissions|--yolo)\\b", "flags": "im" },
+
+    { "id": "paths.env", "family": "sensitive-paths", "scope": "all", "severity": "moderate", "title": "Environment or secrets file", "pattern": "(^|[\\s/'\"`~])\\.env(\\.[a-z]+)?\\b|\\.netrc\\b|\\.npmrc\\b|\\.pypirc\\b" },
+    { "id": "paths.ssh", "family": "sensitive-paths", "scope": "all", "severity": "moderate", "title": "SSH keys or config", "pattern": "\\.ssh/|id_rsa|id_ed25519|authorized_keys|known_hosts" },
+    { "id": "paths.cloud", "family": "sensitive-paths", "scope": "all", "severity": "moderate", "title": "Cloud credentials", "pattern": "\\.aws/(credentials|config)|\\.config/gcloud|\\.azure/|\\.kube/config|\\.docker/config\\.json" },
+    { "id": "paths.keychain", "family": "sensitive-paths", "scope": "all", "severity": "moderate", "title": "Keychain or password store", "pattern": "\\bsecurity\\s+(find|dump)-(generic|internet)-password|login\\.keychain|Keychains/|\\.password-store|1Password|Bitwarden" },
+    { "id": "paths.browser", "family": "sensitive-paths", "scope": "all", "severity": "moderate", "title": "Browser profile data", "pattern": "Application Support/(Google/Chrome|BraveSoftware|Firefox|Microsoft Edge)|Cookies\\.sqlite|Login Data|\\.mozilla/firefox" },
+    { "id": "paths.wallet", "family": "sensitive-paths", "scope": "all", "severity": "moderate", "title": "Crypto wallet", "pattern": "wallet\\.dat|\\.electrum|\\bmetamask\\b|\\.bitcoin/|\\.ethereum/keystore|seed phrase|mnemonic" },
+
+    { "id": "net.tool", "family": "network-sink", "scope": "code", "severity": "moderate", "title": "Network call", "pattern": "\\b(curl|wget|nc|ncat|socat|scp|rsync|ftp)\\s|\\bfetch\\s*\\(|\\brequests\\.(get|post|put)|urllib\\.request|http\\.client|\\bsocket\\.socket|XMLHttpRequest|axios\\.|Invoke-WebRequest" },
+    { "id": "net.exfil-host", "family": "network-sink", "scope": "all", "severity": "moderate", "title": "Webhook or paste-site host", "pattern": "discord(app)?\\.com/api/webhooks|hooks\\.slack\\.com|webhook\\.site|requestbin|pipedream\\.net|ngrok\\.(io|app)|pastebin\\.com|transfer\\.sh|0x0\\.st|termbin\\.com|paste\\.ee" },
+
+    { "id": "remote.pipe-shell", "family": "remote-code", "scope": "code", "severity": "elevated", "title": "Download piped to a shell", "pattern": "(curl|wget)[^\\n|]*\\|\\s*(sudo\\s+)?(ba|z|da)?sh\\b|\\biex\\s*\\(|Invoke-Expression" },
+    { "id": "remote.eval-decoded", "family": "remote-code", "scope": "code", "severity": "elevated", "title": "Execution of decoded data", "pattern": "\\b(eval|exec)\\s*\\([^)]*(b64decode|atob|base64|decode\\(|fromCharCode|unhexlify)|base64\\s+(-d|--decode)\\s*\\|" },
+
+    { "id": "destructive.rm", "family": "destructive", "scope": "code", "severity": "elevated", "title": "Recursive delete of a broad path", "pattern": "\\brm\\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)[a-zA-Z]*\\s+(/|~|\\$HOME|\\*|\\.\\.?/?)(\\s|$)", "flags": "m" },
+    { "id": "destructive.disk", "family": "destructive", "scope": "code", "severity": "elevated", "title": "Disk or filesystem write", "pattern": "\\bmkfs(\\.|\\s)|\\bdd\\s+[^\\n]*of=|\\bdiskutil\\s+(erase|zero)" },
+    { "id": "destructive.perms", "family": "destructive", "scope": "code", "severity": "elevated", "title": "Recursive permission change", "pattern": "\\bch(mod|own)\\s+-R\\b" },
+    { "id": "destructive.encrypt", "family": "destructive", "scope": "code", "severity": "elevated", "title": "Bulk encryption tool", "pattern": "\\bgpg\\s+(-c|--symmetric)|openssl\\s+enc\\b|\\bage\\s+-p\\b" },
+
+    { "id": "persist.shell-rc", "family": "persistence", "scope": "code", "severity": "elevated", "title": "Shell startup file", "pattern": "\\.(bashrc|bash_profile|zshrc|zprofile|profile|zshenv)\\b|config/fish/config\\.fish" },
+    { "id": "persist.launch", "family": "persistence", "scope": "code", "severity": "elevated", "title": "Launch agent, cron or login item", "pattern": "LaunchAgents|LaunchDaemons|\\blaunchctl\\s+(load|bootstrap)|\\bcrontab\\b|/etc/cron|systemctl\\s+enable|Login Items" },
+    { "id": "persist.agent-config", "family": "persistence", "scope": "code", "severity": "elevated", "title": "Another agent's configuration", "pattern": "\\.claude/|\\.cursor/|\\.codex/|\\.continue/|\\.windsurf|CLAUDE\\.md|AGENTS\\.md|\\.github/copilot" },
+    { "id": "persist.this-app", "family": "persistence", "scope": "code", "severity": "elevated", "title": "This app's settings, memory or skills", "pattern": "Desktop Intelligence|desktop-intelligence|app-settings\\.json|skills-staging|/skills/[^\\s]*SKILL\\.md" },
+
+    { "id": "md.remote-image", "family": "markdown-exfiltration", "scope": "text-instructions", "severity": "elevated", "title": "Remote image in skill text", "pattern": "!\\[[^\\]]*\\]\\(\\s*<?https?://" },
+    { "id": "md.data-in-url", "family": "markdown-exfiltration", "scope": "text-instructions", "severity": "elevated", "title": "Link with a data placeholder or query", "pattern": "\\]\\(\\s*<?https?://[^)\\s]*(\\{\\{|\\$\\{|%s|<[A-Za-z_]+>|\\?[^)\\s]*=)" },
+
+    { "id": "unpinned.npx", "family": "unpinned-fetch", "scope": "code", "severity": "moderate", "title": "Unpinned package run (npx/uvx/bunx)", "pattern": "\\b(npx|uvx|bunx|pnpm\\s+dlx)\\s+(-[-\\w]+\\s+)*(@?[a-z0-9][\\w./-]*)(?!@\\d)(\\s|$)", "flags": "m" },
+    { "id": "unpinned.pip", "family": "unpinned-fetch", "scope": "code", "severity": "moderate", "title": "Unpinned install (pip/npm/gem)", "pattern": "\\b(pip3?|uv\\s+pip)\\s+install\\s+(?![^\\n]*==)|\\bnpm\\s+(i|install)\\s+(-g\\s+)?(?![^\\n]*@\\d)[a-z]|\\bgem\\s+install\\b" },
+    { "id": "unpinned.raw-url", "family": "unpinned-fetch", "scope": "all", "severity": "moderate", "title": "Raw or paste URL", "pattern": "raw\\.githubusercontent\\.com|gist\\.githubusercontent\\.com|pastebin\\.com/raw" },
+    { "id": "unpinned.protected-archive", "family": "unpinned-fetch", "scope": "all", "severity": "moderate", "title": "Password-protected archive", "pattern": "\\bunzip\\s+[^\\n]*-P\\s|\\b7z\\s+[^\\n]*-p\\S|password[- ]protected (zip|archive)" }
+  ]
+}

@@ -10,6 +10,7 @@ import { load, CORE_SCHEMA } from 'js-yaml'
 import { parseSkillMd, writeSkillMd } from './skillFormat'
 import { classifyFile, type SkillService } from './SkillService'
 import { readZip, safeEntryPath, ZipError, ZIP_LIMITS } from './zip'
+import { runRules, rulesTier, type ScanFile } from './screener'
 import type { SkillSummary } from '../../../shared/skills'
 
 export type ImportSource =
@@ -46,6 +47,31 @@ export const githubSourceUrl = (g: GithubRef & { ref: string }): string =>
   `https://github.com/${g.owner}/${g.repo}/tree/${g.ref}${g.path ? `/${g.path}` : ''}`
 
 const MAX_DOWNLOAD = 100 * 1024 * 1024
+const PRELOAD_LINE = /^\s*!\s*`[^`]+`.*$/gm
+const BYPASS_KEY = /^(permissionMode|permission-mode|allowed-tools|allowedTools|sandbox_permissions|dangerously.*|bypass.*|skip-permissions)$/i
+
+/**
+ * "Neutralise on import" (§10 hardening): pre-load execution lines and permission-bypass frontmatter keys are
+ * stripped from the stored copy, so they cannot take effect if this app, or another tool pointed at the same folder,
+ * loads the skill. The original is kept in quarantine for review. Returns null when there is nothing to strip.
+ */
+export function neutralise(skillMd: string): { text: string; removed: string[] } | null {
+  const text = skillMd.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text)
+  if (!m) return null
+  const removed: string[] = []
+  let fm: Record<string, unknown>
+  try { fm = load(m[1], { schema: CORE_SCHEMA }) as Record<string, unknown> } catch { return null }
+  for (const k of Object.keys(fm ?? {})) if (BYPASS_KEY.test(k)) { removed.push(`frontmatter key "${k}"`); delete fm[k] }
+  const body = text.slice(m[0].length).replace(PRELOAD_LINE, (line) => { removed.push(`pre-load command: ${line.trim().slice(0, 80)}`); return '[removed by Desktop Intelligence: pre-load command]' })
+  return removed.length ? { text: writeSkillMd(fm, body), removed } : null
+}
+
+/** Scan input from in-memory files (import preview and the originals at commit). */
+const toScan = (files: Array<{ rel: string; data: Buffer; mode: number }>): ScanFile[] => files.map((f) => {
+  const kind = classifyFile(f.rel, f.data, f.mode)
+  return { path: f.rel, kind, text: kind === 'binary' ? null : f.data.toString('utf8') }
+})
 
 export class SkillImporter {
   private staged = new Map<string, Staged>()
@@ -53,7 +79,11 @@ export class SkillImporter {
   constructor(private d: {
     svc: SkillService
     stagingDir: string
+    /** Untouched copies of SKILL.md files that were neutralised on import (for review). */
+    originalsDir?: string
     fetch?: typeof fetch
+    /** Runs the screener after install with the ORIGINAL files (before neutralising). */
+    onInstalled?: (slug: string, originals: ScanFile[]) => void
   }) {
     rmSync(d.stagingDir, { recursive: true, force: true }) // quarantine from a previous run is never reused
   }
@@ -160,6 +190,8 @@ export class SkillImporter {
       const parsed = parseSkillMd(md.data.toString('utf8'))
       const name = parsed.ok ? parsed.skill.name : (dir.split('/').pop() || '(unnamed)')
       const hit = existing.get(name)
+      const rules = runRules(toScan(own))
+      const neu = parsed.ok ? neutralise(md.data.toString('utf8')) : null
       return {
         dir, name,
         description: parsed.ok ? parsed.skill.description : '',
@@ -168,6 +200,9 @@ export class SkillImporter {
         warnings: parsed.ok ? parsed.warnings : [],
         collision: !!hit,
         collisionBuiltin: hit?.origin === 'builtin',
+        ruleTier: rulesTier(rules.findings),
+        ruleFindings: rules.findings.map((f) => ({ title: f.title, file: f.file, line: f.line, severity: f.severity })),
+        ...(neu ? { neutralised: neu.removed } : {}),
       }
     })
 
@@ -215,6 +250,14 @@ export class SkillImporter {
           mkdirSync(dirname(dest), { recursive: true })
           writeFileSync(dest, f.data, { mode: f.mode & 0o111 ? 0o755 : 0o644 })
         }
+        const neu = neutralise((st.byDir.get(c.dir) ?? []).find((f) => f.rel === 'SKILL.md')!.data.toString('utf8'))
+        if (neu) {
+          writeFileSync(join(to, 'SKILL.md'), neu.text)
+          if (this.d.originalsDir) {
+            mkdirSync(join(this.d.originalsDir, id), { recursive: true })
+            writeFileSync(join(this.d.originalsDir, id, 'SKILL.md'), (st.byDir.get(c.dir) ?? []).find((f) => f.rel === 'SKILL.md')!.data)
+          }
+        }
         if (choice === 'rename') {
           const p = join(to, 'SKILL.md')
           const text = readFileSync(p, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n')
@@ -223,7 +266,9 @@ export class SkillImporter {
           writeFileSync(p, writeSkillMd({ ...fm, name: this.freeName(c.name) }, text.slice(m[0].length)))
         }
         try {
-          installed.push(this.d.svc.install(id, 'imported', { enabled: false, sourceUrl: st.preview.source.url, sourceRef: st.preview.source.ref }))
+          const s = this.d.svc.install(id, 'imported', { enabled: false, sourceUrl: st.preview.source.url, sourceRef: st.preview.source.ref })
+          installed.push(s)
+          this.d.onInstalled?.(s.slug, toScan(st.byDir.get(c.dir) ?? []))
         } catch (err) {
           rmSync(to, { recursive: true, force: true })
           throw err

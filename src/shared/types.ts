@@ -510,6 +510,11 @@ export const IPC_CHANNELS = {
   SKILLS_IMPORT_COMMIT:    'skills:import-commit',
   SKILLS_IMPORT_CANCEL:    'skills:import-cancel',
   SKILLS_CHECK_UPDATE:     'skills:check-update',
+  SKILLS_SCREENER_STATUS:  'skills:screener-status',
+  SKILLS_SCAN:             'skills:scan',
+  SKILLS_SCAN_RESULT:      'skills:scan-result',
+  SKILLS_SCAN_PROGRESS:    'skills:scan-progress',     // main→renderer
+  SKILLS_SCREENER_CONSENT: 'skills:screener-consent',
   FS_PICK_FOLDER:       'fs:pickFolder',
   FS_LIST_CHAT_GRANTS:  'fs:listChatGrants',
   FS_REVOKE_CHAT_GRANT: 'fs:revokeChatGrant',
