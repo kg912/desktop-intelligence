@@ -53,6 +53,7 @@ import {
   type BufferContext,
 } from "../lib/chunkBuffer";
 import type { SnippetAttachment } from "../../../shared/snippets";
+import type { SkillBlock } from "../../../shared/skills";
 import { buildWireMessages } from "../lib/wireMessages";
 import type { WebSearchMeta } from "../../../shared/webSearch";
 
@@ -437,6 +438,24 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       },
     );
 
+    // ── Skill rows (SKILLS spec §05): the whole block arrives each time; upsert by id ──
+    const unsubSkill = window.api.onChatStreamSkill((block: SkillBlock) => {
+      if (!assistantIdRef.current) return;
+      if (currentBlocksRef.current.some((b) => b.id === block.id)) {
+        updateBlockById(block.id, block as Partial<MessageBlock>);
+        return;
+      }
+      processBuffer();
+      if (activeBlockIdRef.current) {
+        currentBlocksRef.current = closeAnswerBlockPure(currentBlocksRef.current as BlockState[], activeBlockIdRef.current) as MessageBlock[];
+      }
+      activeBlockIdRef.current = null;
+      inThinkBlockRef.current  = false;
+      chunkBufferRef.current   = "";
+      commitBlocksToState();
+      appendBlock(block as MessageBlock);
+    });
+
     // ── Stream end ────────────────────────────────────────────────
     const unsubEnd = window.api.onChatStreamEnd((stats: GenerationStats) => {
       const assistantMsgId   = assistantIdRef.current;
@@ -617,6 +636,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       unsubToolStart();
       unsubToolDone();
       unsubToolError();
+      unsubSkill();
       unsubStockChart();
       unsubEnd();
       unsubErr();

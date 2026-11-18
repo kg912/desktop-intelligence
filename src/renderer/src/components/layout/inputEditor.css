@@ -85,3 +85,8 @@
 .ie-mirror .ie-fn { color: #7aa2f7; }
 /* /skill-name tokens, standalone (no skills framework): one neutral style that never claims "valid". */
 .ie-mirror .ie-sk { color: #ef9a9a; text-decoration: underline dotted rgba(229, 57, 53, 0.55); }
+/* Skill-aware (phase 4b): colour, background, decoration and box-shadow only — nothing that changes width. */
+.ie-mirror .ie-sk-ok { color: #fecaca; text-decoration: none; background: rgba(185, 28, 28, 0.28); border-top-left-radius: 3px; border-top-right-radius: 3px; border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.45); }
+.ie-mirror .ie-sk-warn { color: #fcd34d; text-decoration: none; background: rgba(217, 119, 6, 0.18); border-top-left-radius: 3px; border-top-right-radius: 3px; border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.45); }
+.ie-mirror .ie-sk-lock { color: #a3a3a3; text-decoration: line-through rgba(220, 38, 38, 0.8); }
+

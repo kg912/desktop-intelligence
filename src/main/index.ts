@@ -11,6 +11,9 @@ import { registerIpcHandlers } from './ipc/handlers'
 import { registerRagSettingsHandlers } from './ipc/ragSettingsHandlers'
 import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
 import { registerAgentToolsHandlers } from './ipc/agentToolsHandlers'
+import { registerSkillsHandlers } from './ipc/skillsHandlers'
+import { readSettings as readAppSettings, writeSettings as writeAppSettings } from './services/SettingsStore'
+import { skillService, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
@@ -199,6 +202,14 @@ app.whenReady().then(async () => {
   registerRagDiagnosticsHandlers()
   void registerFsAccessHandlers()
   void registerAgentToolsHandlers()
+  registerSkillsHandlers({
+    svc: skillService,
+    readSettings: () => readAppSettings().skills,
+    writeSettings: (skills) => writeAppSettings({ skills }),
+    changed: broadcastSkillsChanged,
+  })
+  // Folder skills edited outside the app are re-recorded (hash moves, overrides stop applying).
+  setTimeout(() => withSkills([], (s) => s.syncFolders()), 0)
 
   // ── Fullscreen state bridge ───────────────────────────────────
   // Renderer needs to know fullscreen state so TopBar can conditionally

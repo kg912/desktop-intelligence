@@ -8,6 +8,7 @@ import type { ElectronAPI } from '../../../preload/index'
 import { DEFAULT_MULTI_AGENT_CONFIG } from '../../../shared/types'
 import type { ExaUsageSummary } from '../../../shared/webSearch'
 import { defaultFsAccessSettings, type FsAccessSettings } from '../../../shared/fsAccess'
+import { defaultSkillsSettings, type SkillsSettings } from '../../../shared/skills'
 import { multiAgentDemoApi, seedAgentChats } from './multiAgentDemo'
 import { observabilityMock } from './observabilityDemo'
 import type {
@@ -268,6 +269,23 @@ export const mockApi: ElectronAPI = {
   fsSaveSettings: async (settings: FsAccessSettings) => ({ settings, rejected: [] }),
   agentToolsGetSettings: async () => ({ projectContext: true, webFetch: true }),
   agentToolsSaveSettings: async (s: { projectContext: boolean; webFetch: boolean }) => s,
+  skillsList: async () => [],
+  skillsGet: async () => null,
+  skillsFiles: async () => [],
+  skillsFileText: async () => null,
+  skillsSetEnabled: async () => { throw new Error('mock') },
+  skillsOverride: async () => { throw new Error('mock') },
+  skillsRemove: async () => {},
+  skillsCommandList: async () => [],
+  skillsPromptBreakdown: async () => ({}),
+  skillsBudget: async () => ({ indexTokens: 0, indexCap: 1500, bodyBudget: 4000, indexEntries: 0 }),
+  skillsGetSettings: async () => defaultSkillsSettings(),
+  skillsSaveSettings: async (s: SkillsSettings) => s,
+  skillsChatDisable: async () => {},
+  skillsNoAuto: async () => {},
+  skillsVersionState: async (items: Array<{ slug: string; contentHash: string }>) => items.map(() => 'current' as const),
+  onSkillsChanged: () => () => {},
+  onChatStreamSkill: () => () => {},
   fsPickFolder: async () => ({ ok: false as const, cancelled: true as const }),
   fsListChatGrants: async () => [],
   fsRevokeChatGrant: async () => true,

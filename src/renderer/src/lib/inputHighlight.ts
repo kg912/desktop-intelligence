@@ -5,6 +5,7 @@
  * that changes glyph widths, so the textarea's caret stays on the mirror's text.
  */
 import { MAX_COMMANDS, bareSlashAt, isFenceLine, lineTokenRanges } from './slashTokens'
+import { getSkillIndexProvider, type SkillCommandInfo } from './skillIndex'
 import { langOf, tokenizeLine, type CodeLang } from './codeTokens'
 
 /** P1 length tiers: full highlight up to 4,000 chars, skill tokens + fences to 12,000, no mirror above. */
@@ -34,13 +35,30 @@ const INLINE = /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+(?:\*\*|$))|((?<![*\w]
  * list, bold, link text). Tokens never straddle markup: their end set holds no delimiter but ")", which
  * closes the segment after them. Inline code is excluded from the ranges.
  */
+// Skill-aware token colours (input-box phase 4b): with a ready provider, a known skill is a red pill, an
+// unscanned or moderate one amber, a locked one struck through; anything else keeps the neutral style.
+// The class map is rebuilt only when the provider's list changes (its array identity), and its version is part of
+// the line cache key, so a skills:changed repaints every line once.
+let skillList: SkillCommandInfo[] | null = null
+let skillClasses = new Map<string, string>()
+let skillVersion = 0
+function refreshSkillClasses(): void {
+  const p = getSkillIndexProvider()
+  const list = p.state === 'ready' ? p.list() : null
+  if (list === skillList) return
+  skillList = list
+  skillVersion++
+  skillClasses = new Map((list ?? []).map((s) => [s.slug,
+    s.locked ? 'ie-sk ie-sk-lock' : s.tier === 'unscanned' || s.tier === 'moderate' || s.tier === 'review' ? 'ie-sk ie-sk-warn' : 'ie-sk ie-sk-ok']))
+}
+
 function lineHtml(ln: string, tokens: Array<[number, number]>, tier: 'full' | 'lite'): string {
   const seg = (from: number, to: number) => {
     let out = ''
     let at = from
     for (const [s, e] of tokens) {
       if (e <= from || s >= to) continue
-      out += escapeHtml(ln.slice(at, s)) + span('ie-sk', escapeHtml(ln.slice(s, e)))
+      out += escapeHtml(ln.slice(at, s)) + span(skillClasses.get(ln.slice(s + 1, e)) ?? 'ie-sk', escapeHtml(ln.slice(s, e)))
       at = e
     }
     return out + escapeHtml(ln.slice(at, to))
@@ -114,6 +132,7 @@ function codeLine(ln: string, lang: CodeLang, inBlock: boolean): { html: string;
  */
 export function highlight(text: string, tier: HighlightTier = tierFor(text.length), caret = -1): string {
   if (tier === 'off' || text === '') return ''
+  refreshSkillClasses()
   const lines = text.split('\n')
   const parts: string[] = []
   let prevText = false
@@ -147,7 +166,7 @@ export function highlight(text: string, tier: HighlightTier = tierFor(text.lengt
       continue
     }
     const bare = caret >= lineStart && caret <= lineStart + ln.length && bareSlashAt(ln, caret - lineStart) ? caret - lineStart : -1
-    const key = tier[0] + left + bare + '|' + ln
+    const key = tier[0] + left + bare + ':' + skillVersion + '|' + ln
     let hit = cache.get(key)
     if (hit === undefined) {
       const tokens = lineTokenRanges(ln).slice(0, left)

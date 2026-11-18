@@ -11,6 +11,10 @@ export interface SkillCommandInfo {
   bodyTokens:  number
   locked:      boolean
   lockReason?: string
+  /** Optional ranking hints (skills framework): built-in skills sort first on an empty query. */
+  origin?:     'builtin' | 'created' | 'imported'
+  /** Last load, ms since epoch: recently used sort first. */
+  lastUsedAt?: number
 }
 
 export interface SkillIndexProvider {

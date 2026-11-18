@@ -14,6 +14,7 @@ import { cn } from '../../lib/utils'
 import { useModelStore } from '../../store/ModelStore'
 import { isStreamingSignal } from '../../signals/chatSignals'
 import { InputEditor } from './InputEditor'
+import { SkillStatusLine } from './SkillStatusLine'
 import { SearchSelector } from './SearchSelector'
 import { DraftSnippetCards, SnippetPreviewModal } from './SnippetTray'
 import { makeSnippet, snippetRefusal, MAX_SNIPPETS, type SnippetAttachment } from '../../../../shared/snippets'
@@ -591,6 +592,8 @@ export const InputBar = memo(function InputBar({
         </button>
       </div>
 
+      <SkillStatusLine textAreaSignal={textAreaSignal} />
+
       {/* Helper row */}
       <div className="pl-3.5 pr-3 pb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -636,6 +639,7 @@ export const InputBar = memo(function InputBar({
 
   return (
     <div
+      data-input-box=""
       className="ib-cq flex-shrink-0 px-4 pb-4 pt-2"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

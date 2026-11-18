@@ -8,6 +8,7 @@ import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type { AgentToolsSettings } from '../shared/agentTools'
+import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillSummary, SkillsSettings } from '../shared/skills'
 import type {
   ConnectionState,
   DaemonState,
@@ -273,6 +274,33 @@ const api = {
   fsSaveSettings: (settings: FsAccessSettings): Promise<FsSaveResult> => ipcRenderer.invoke(IPC_CHANNELS.FS_SAVE_SETTINGS, settings),
   agentToolsGetSettings: (): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_GET_SETTINGS),
   agentToolsSaveSettings: (settings: AgentToolsSettings): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_SAVE_SETTINGS, settings),
+
+  // ── Agent Skills (SKILLS spec §11) ─────────────────────────────
+  skillsList: (): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST),
+  skillsGet: (slug: string): Promise<SkillSummary | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET, slug),
+  skillsFiles: (slug: string): Promise<SkillFileInfo[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_FILES, slug),
+  skillsFileText: (slug: string, path: string): Promise<string | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_FILE_TEXT, slug, path),
+  skillsSetEnabled: (slug: string, enabled: boolean): Promise<SkillSummary> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SET_ENABLED, slug, enabled),
+  skillsOverride: (slug: string): Promise<SkillSummary> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_OVERRIDE, slug),
+  skillsRemove: (slug: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_REMOVE, slug),
+  skillsCommandList: (): Promise<SkillCommandRow[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_RESOLVE_COMMAND),
+  skillsPromptBreakdown: (): Promise<Record<string, number>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_PROMPT_BREAKDOWN),
+  skillsBudget: (): Promise<{ indexTokens: number; indexCap: number; bodyBudget: number; indexEntries: number }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_BUDGET),
+  skillsGetSettings: (): Promise<SkillsSettings> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET_SETTINGS),
+  skillsSaveSettings: (s: SkillsSettings): Promise<SkillsSettings> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SAVE_SETTINGS, s),
+  skillsChatDisable: (chatId: string, slug: string, disabled: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHAT_DISABLE, chatId, slug, disabled),
+  skillsNoAuto: (slug: string, noAuto: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_NO_AUTO, slug, noAuto),
+  skillsVersionState: (items: Array<{ slug: string; contentHash: string }>): Promise<Array<'current' | 'earlier' | 'removed'>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_VERSION_STATE, items),
+  onSkillsChanged: (cb: () => void): (() => void) => {
+    const h = (): void => cb()
+    ipcRenderer.on(IPC_CHANNELS.SKILLS_CHANGED, h)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SKILLS_CHANGED, h)
+  },
+  onChatStreamSkill: (cb: (block: SkillBlock) => void): (() => void) => {
+    const h = (_: Electron.IpcRendererEvent, b: SkillBlock): void => cb(b)
+    ipcRenderer.on(IPC_CHANNELS.CHAT_STREAM_SKILL, h)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.CHAT_STREAM_SKILL, h)
+  },
   fsPickFolder: (purpose: 'settings' | 'request'): Promise<FsPickResult> => ipcRenderer.invoke(IPC_CHANNELS.FS_PICK_FOLDER, purpose),
   fsListChatGrants: (): Promise<FsChatGrantView[]> => ipcRenderer.invoke(IPC_CHANNELS.FS_LIST_CHAT_GRANTS),
   fsRevokeChatGrant: (chatId: string, path: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.FS_REVOKE_CHAT_GRANT, chatId, path),

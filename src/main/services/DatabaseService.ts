@@ -629,6 +629,11 @@ export function deleteChatById(chatId: string): void {
   } catch (err) {
     console.warn('[DB] deleteRagDataForChat failed (non-fatal):', err)
   }
+  // Skill activation records (tables exist once the skills service has started).
+  try {
+    getDB().prepare('DELETE FROM chat_skills WHERE chat_id = ?').run(chatId)
+    getDB().prepare('DELETE FROM chat_skill_disabled WHERE chat_id = ?').run(chatId)
+  } catch { /* skills tables not created yet */ }
 
   getDB().prepare('DELETE FROM chats WHERE id = ?').run(chatId)
 }

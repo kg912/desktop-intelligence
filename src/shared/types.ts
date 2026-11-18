@@ -181,6 +181,7 @@ export type MessageBlock =
       phase:   'loading' | 'ready' | 'error'
       error?:  string
     }
+  | import('./skills').SkillBlock
 
 export type ThinkingMode = 'thinking' | 'fast'
 
@@ -258,6 +259,8 @@ export interface ChatSendPayload {
    * NEVER subject to the token-budget trim that applies to conversation history.
    */
   ragContext?:    string
+  /** Skill bodies loaded for this turn (slash, auto-select), set by handlers.ts; injected before the last user turn. */
+  skillContext?:  string
 }
 
 export interface GenerationStats {
@@ -485,6 +488,24 @@ export const IPC_CHANNELS = {
   // Agent tool settings (specs/agent-parity-part-2.md 3.1)
   AGENT_TOOLS_GET_SETTINGS:  'agentTools:getSettings',
   AGENT_TOOLS_SAVE_SETTINGS: 'agentTools:saveSettings',
+  // Agent Skills (specs/SKILLS_FRAMEWORK_SPEC.html §11)
+  SKILLS_LIST:             'skills:list',
+  SKILLS_GET:              'skills:get',
+  SKILLS_FILES:            'skills:files',
+  SKILLS_FILE_TEXT:        'skills:file-text',
+  SKILLS_SET_ENABLED:      'skills:set-enabled',
+  SKILLS_OVERRIDE:         'skills:override',
+  SKILLS_REMOVE:           'skills:remove',
+  SKILLS_RESOLVE_COMMAND:  'skills:resolve-command',
+  SKILLS_CHANGED:          'skills:changed',          // main→renderer
+  SKILLS_PROMPT_BREAKDOWN: 'skills:prompt-breakdown',
+  SKILLS_GET_SETTINGS:     'skills:get-settings',
+  SKILLS_SAVE_SETTINGS:    'skills:save-settings',
+  SKILLS_CHAT_DISABLE:     'skills:chat-disable',
+  SKILLS_NO_AUTO:          'skills:no-auto',
+  SKILLS_VERSION_STATE:    'skills:version-state',
+  SKILLS_BUDGET:           'skills:budget',
+  CHAT_STREAM_SKILL:       'chat:streamSkill',        // main→renderer: a whole skill block (upsert by id)
   FS_PICK_FOLDER:       'fs:pickFolder',
   FS_LIST_CHAT_GRANTS:  'fs:listChatGrants',
   FS_REVOKE_CHAT_GRANT: 'fs:revokeChatGrant',

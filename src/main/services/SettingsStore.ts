@@ -112,6 +112,8 @@ export interface AppSettings {
   fsAccess?: FsAccessSettings
   /** Project instructions and web_fetch (sanitizeAgentToolsSettings fills defaults: both on). */
   agentTools?: AgentToolsSettings
+  /** Agent Skills framework (sanitizeSkillsSettings fills defaults). */
+  skills?: import('../../shared/skills').SkillsSettings
 }
 
 function settingsPath(): string {

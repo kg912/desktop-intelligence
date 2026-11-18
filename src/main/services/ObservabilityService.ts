@@ -58,6 +58,7 @@ export type ObsEventType =
   | 'rag_query'
   | 'rag_eval'
   | 'sandbox_violation'
+  | 'prompt_breakdown'
 
 export interface ObsEvent {
   type: ObsEventType
@@ -83,6 +84,8 @@ interface SessionBuffer {
   hasImages:    boolean
 
   systemPrompt: string
+  /** Skills spec §04: tokens per prompt part (core, index, skill bodies, tools), approximate (cl100k). */
+  promptBreakdown?: Record<string, number>
   ragChunks:    Array<{ source: string; content: string }>
   messagesSent: unknown[]
 
@@ -235,6 +238,10 @@ export class ObservabilityService {
     switch (event.type) {
       case 'system_prompt':
         buf.systemPrompt = String(event.payload.text ?? '')
+        break
+
+      case 'prompt_breakdown':
+        buf.promptBreakdown = event.payload as Record<string, number>
         break
 
       case 'rag_chunks':
@@ -603,6 +610,11 @@ export class ObservabilityService {
     lines.push(OUTER)
     lines.push('')
 
+    if (buf.promptBreakdown) {
+      lines.push(`Prompt  : ${Object.entries(buf.promptBreakdown).map(([k, v]) => `${k} ${v}`).join(' · ')} (approx. tokens)`)
+      lines.push('')
+    }
+
     if (buf.systemPrompt) {
       lines.push(section('SYSTEM PROMPT'))
       lines.push(buf.systemPrompt)
@@ -718,6 +730,11 @@ export class ObservabilityService {
     mdLines.push(`| Tokens | ${buf.promptTokens ?? 0} in / ${buf.outputTokens ?? 0} out |`)
     mdLines.push(`| Duration | ${buf.durationMs ?? 0} ms |`)
     mdLines.push('')
+
+    if (buf.promptBreakdown) {
+      mdLines.push(`Prompt parts (approx. tokens): ${Object.entries(buf.promptBreakdown).map(([k, v]) => `${k} ${v}`).join(' · ')}`)
+      mdLines.push('')
+    }
 
     if (buf.systemPrompt) {
       mdLines.push('## System Prompt')

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import { ModelStoreProvider } from './store/ModelStore'
 import './styles/globals.css'
+import { startSkillsProvider } from './lib/skillsProvider'
 
 async function bootstrap(): Promise<void> {
   // In Electron, window.api is injected by the preload script.
@@ -24,6 +25,8 @@ async function bootstrap(): Promise<void> {
       mockModule.triggerDemo?.(text ?? 'Explain the math behind transformer self-attention')
     console.info('[DesktopIntelligence] Browser demo mode — call window.__desktopIntelligenceDemo() to start.')
   }
+
+  startSkillsProvider()
 
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>

@@ -65,6 +65,7 @@ import type { AgentStep } from '../../shared/types'
 import { exaUsageSummary, resetExaUsage, setExaStartingCredit } from '../services/search/ExaUsageLedger'
 import { parseStartingCredit } from '../../shared/webSearch'
 import { foldSnippets } from '../../shared/snippets'
+import { withSkills } from '../services/skills/skillServiceInstance'
 import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
@@ -474,6 +475,23 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         }
       } catch (err) {
         console.warn('[PlotRAG] searchPlots failed (non-fatal):', err)
+      }
+    }
+
+    // ── Skills: /skill-name commands, this turn only (SKILLS spec §05, §16) ──
+    // Resolved on the TYPED text before snippets are folded in, so pasted text can never trigger a skill. Loaded
+    // commands are stripped from what the model receives (the bubble keeps them); bodies ride as skillContext.
+    {
+      const msgs = enrichedPayload.messages
+      const li = msgs.map((m) => m.role).lastIndexOf('user')
+      const typed = li >= 0 ? msgs[li].content : null
+      if (typeof typed === 'string' && typed.includes('/')) {
+        const r = withSkills(null, (s) => s.resolveSlash(typed, payload.chatId, { provider: settings.backendProvider ?? 'lmstudio' }))
+        if (r) {
+          for (const b of r.blocks) send(IPC_CHANNELS.CHAT_STREAM_SKILL, b)
+          if (r.text !== typed) enrichedPayload = { ...enrichedPayload, messages: msgs.map((m, i) => (i === li ? { ...m, content: r.text } : m)) }
+          if (r.context) enrichedPayload = { ...enrichedPayload, skillContext: r.context }
+        }
       }
     }
 

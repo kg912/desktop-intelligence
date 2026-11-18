@@ -1,6 +1,6 @@
 {
   "name": "desktop-intelligence",
-  "version": "3.4.29",
+  "version": "3.4.30",
   "description": "Electron orchestration layer for local and cloud LLMs via LMStudio, Ollama, OpenRouter and Nvidia Build",
   "main": "out/main/index.js",
   "author": "Karan Grover",
@@ -41,6 +41,7 @@
     "framer-motion": "^11.3.8",
     "highlight.js": "^11.11.1",
     "hnswlib-node": "^3.0.0",
+    "js-yaml": "^4.3.2",
     "jsdom": "^29.1.1",
     "katex": "^0.16.38",
     "lucide-react": "^0.395.0",

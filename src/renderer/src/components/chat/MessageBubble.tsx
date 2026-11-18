@@ -7,7 +7,8 @@
 
 import { isRunAnswer } from '../../lib/claimsView'
 import { useState, useEffect, useRef, useMemo, memo } from 'react'
-import { Paperclip, Plug, FileText } from 'lucide-react'
+import { Paperclip, Plug, FileText, BookOpen } from 'lucide-react'
+import { SkillRow } from './SkillRow'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { ClaimLinkedMarkdown } from './ClaimLinks'
@@ -617,11 +618,13 @@ function RailSegment({
         const isLastGroup = groupIdx === groups.length - 1
 
         // Determine icon type for the gutter node
-        let iconType: 'thinking' | 'web-search' | 'mcp'
+        let iconType: 'thinking' | 'web-search' | 'mcp' | 'skill'
         if (group.kind === 'merged-search') {
           iconType = 'web-search'
         } else if (group.block.type === 'thinking') {
           iconType = 'thinking'
+        } else if (group.block.type === 'skill') {
+          iconType = 'skill'
         } else {
           iconType = isWebSearchBlock(group.block as SearchBlock) ? 'web-search' : 'mcp'
         }
@@ -691,6 +694,7 @@ function RailSegment({
                 flexShrink: 0,
                 marginTop: 0,
               }}>
+                {iconType === 'skill' && <BookOpen size={9} style={{ color: 'rgba(255,255,255,0.55)' }} aria-hidden="true" />}
                 {iconType === 'thinking' && (
                   <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'rgba(255,255,255,0.3)' }} />
                 )}
@@ -762,6 +766,7 @@ function RailSegment({
                   }}
                 />
               )}
+              {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} />}
               {group.kind === 'single' && group.block.type === 'search' && (
                 <ToolCallNotification
                   phase={group.block.phase}

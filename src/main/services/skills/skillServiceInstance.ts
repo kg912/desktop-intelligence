@@ -1,0 +1,40 @@
+// The app's SkillService, created on first use (never at import, so modules that import this stay testable).
+
+import { app, BrowserWindow } from 'electron'
+import { join } from 'path'
+import { getDB } from '../DatabaseService'
+import { readSettings } from '../SettingsStore'
+import { countTokens } from '../tokenUtils'
+import { IPC_CHANNELS } from '../../../shared/types'
+import { sanitizeSkillsSettings } from '../../../shared/skills'
+import { SkillService } from './SkillService'
+import { applySkillsMigration } from './skillsSchema'
+
+let svc: SkillService | null = null
+
+export function broadcastSkillsChanged(): void {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send(IPC_CHANNELS.SKILLS_CHANGED)
+}
+
+export function skillService(): SkillService {
+  if (!svc) {
+    const db = getDB()
+    applySkillsMigration(db)
+    svc = new SkillService({
+      db,
+      dir: join(app.getPath('userData'), 'skills'),
+      settings: () => sanitizeSkillsSettings(readSettings().skills),
+      countTokens,
+      onChanged: broadcastSkillsChanged,
+    })
+  }
+  return svc
+}
+
+/** Runs fn against the service; any failure (no DB in a test, a broken folder) degrades to `fallback`, never to a failed turn. */
+export function withSkills<T>(fallback: T, fn: (s: SkillService) => T): T {
+  try { return fn(skillService()) } catch (err) {
+    console.warn('[Skills] degraded to no skills:', (err as Error).message)
+    return fallback
+  }
+}

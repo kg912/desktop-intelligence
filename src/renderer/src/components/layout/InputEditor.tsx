@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Signal } from '@preact/signals-react'
 import { highlight, tierFor, type HighlightTier } from '../../lib/inputHighlight'
 import { isLargePaste } from '../../../../shared/snippets'
+import { getSkillIndexProvider } from '../../lib/skillIndex'
+import { tokenAtCaret } from '../../../../shared/slashTokens'
+import { SkillPopup, type SlashToken } from './SkillPopup'
 import './inputEditor.css'
 
 export interface InputEditorProps {
@@ -28,9 +31,34 @@ export function InputEditor({
   textareaRef,
   handleKeyDown,
   textAreaSignal,
-  placeholder = 'Message… (Shift+Enter for newline)',
+  placeholder,
   onSnippet,
 }: InputEditorProps) {
+  // Skills seam (INPUT_BOX_SPEC §4): the provider is read, never imported from the framework. Unavailable → no
+  // popup, no IPC, the neutral highlight only — the editor works the same with no skills installed.
+  const provider = getSkillIndexProvider()
+  const [skillsReady, setSkillsReady] = useState(provider.state === 'ready')
+  const [tok, setTok] = useState<SlashToken | null>(null)
+  const popupKeys = useRef<((e: KeyboardEvent<HTMLTextAreaElement>) => boolean) | null>(null)
+  const pendingCaret = useRef<number | null>(null)
+  const composing = useRef(false)
+  useEffect(() => provider.subscribe(() => {
+    setSkillsReady(provider.state === 'ready')
+    last.current = { v: '', t: '', c: -1 } // repaint: token colours depend on the list
+    const v = textAreaSignal.peek()
+    paint(v, tierFor(v.length))
+  }), [provider])
+  const trackToken = (el: HTMLTextAreaElement, v: string) => {
+    const t = skillsReady && !composing.current && el.selectionStart === el.selectionEnd ? tokenAtCaret(v, el.selectionStart) : null
+    setTok((p) => (p && t && p.start === t.start && p.end === t.end && p.query === t.query) || (!p && !t) ? p : t)
+  }
+  const accept = (t: SlashToken, slug: string) => {
+    const v = textAreaSignal.peek()
+    const ins = `/${slug} `
+    pendingCaret.current = t.start + ins.length
+    textAreaSignal.value = v.slice(0, t.start) + ins + v.slice(t.end)
+    setTok(null)
+  }
   const value = textAreaSignal.value
   const tier = tierFor(value.length)
   const mirrorRef = useRef<HTMLDivElement>(null)
@@ -58,7 +86,15 @@ export function InputEditor({
     lastHtml.current = html
   }
 
-  useLayoutEffect(() => paint(value, tier), [value, tier])
+  useLayoutEffect(() => {
+    paint(value, tier)
+    const ta = textareaRef.current
+    if (ta && pendingCaret.current !== null) {
+      ta.setSelectionRange(pendingCaret.current, pendingCaret.current)
+      pendingCaret.current = null
+      ta.focus()
+    }
+  }, [value, tier])
 
   return (
     <div className="ie-wrap" data-ie-tier={tier}>
@@ -66,11 +102,13 @@ export function InputEditor({
       <textarea
         ref={textareaRef}
         value={value}
-        onChange={(e) => { textAreaSignal.value = e.target.value }}
+        onChange={(e) => { textAreaSignal.value = e.target.value; trackToken(e.target, e.target.value) }}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'v') forceInline.current = true
+          if (tok && popupKeys.current?.(e)) return
           handleKeyDown(e)
         }}
+        onBlur={() => setTok(null)}
         onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') forceInline.current = false }}
         onPaste={(e) => {
           const inline = forceInline.current
@@ -80,16 +118,18 @@ export function InputEditor({
           const text = e.clipboardData.getData('text/plain')
           if (text && isLargePaste(text) && onSnippet(text)) e.preventDefault()
         }}
-        onSelect={() => { const v = textAreaSignal.peek(); paint(v, tierFor(v.length)) }}
+        onSelect={(e) => { const v = textAreaSignal.peek(); paint(v, tierFor(v.length)); trackToken(e.currentTarget, v) }}
         onScroll={(e) => { if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop }}
-        onCompositionStart={(e) => { e.currentTarget.parentElement?.setAttribute('data-composing', '') }}
-        onCompositionEnd={(e) => { e.currentTarget.parentElement?.removeAttribute('data-composing') }}
-        placeholder={placeholder}
+        onCompositionStart={(e) => { composing.current = true; setTok(null); e.currentTarget.parentElement?.setAttribute('data-composing', '') }}
+        onCompositionEnd={(e) => { composing.current = false; e.currentTarget.parentElement?.removeAttribute('data-composing') }}
+        placeholder={placeholder ?? (skillsReady ? 'Message… (type / for skills)' : 'Message… (Shift+Enter for newline)')}
+        {...(skillsReady ? { role: 'combobox', 'aria-controls': 'skill-popup-list', 'aria-autocomplete': 'list' as const } : {})}
         rows={1}
         spellCheck={false}
         className="ie-layer ie-input placeholder:text-content-muted selectable"
         style={{ height: 24, overflowY: 'hidden' }}
       />
+      {tok && skillsReady && <SkillPopup tok={tok} textareaRef={textareaRef} onAccept={accept} keyHandler={popupKeys} />}
     </div>
   )
 }
