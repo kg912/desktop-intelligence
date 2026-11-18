@@ -1,13 +1,11 @@
 // Built-in skills that are not cut out of BASE_SYSTEM_PROMPT (they are real skills whatever the prompt split flag
-// says). `indexed: false` keeps a skill out of the SKILLS index (reachable by /name and auto-select only), so the
-// base prompt does not grow for users who never use it.
+// says). Indexed like every other skill (SKILLS_SPEC_V2 §02: skill-builder was invisible to the model).
 
-export interface ExtraBuiltin { slug: string; description: string; body: string; requiresTools?: string[]; indexed?: boolean }
+export interface ExtraBuiltin { slug: string; description: string; body: string; requiresTools?: string[] }
 
 export const EXTRA_BUILTINS: ExtraBuiltin[] = [
   {
     slug: 'skill-builder',
-    indexed: false,
     description: 'Use when the user asks to create, write or change a skill (a reusable instruction file the app can load).',
     body: [
       '# Skill builder',

@@ -65,10 +65,9 @@ import type { AgentStep } from '../../shared/types'
 import { exaUsageSummary, resetExaUsage, setExaStartingCredit } from '../services/search/ExaUsageLedger'
 import { parseStartingCredit } from '../../shared/webSearch'
 import { foldSnippets } from '../../shared/snippets'
-import { withSkills, autoSkillsForTurn, skillDrafts } from '../services/skills/skillServiceInstance'
+import { withSkills, skillDrafts } from '../services/skills/skillServiceInstance'
 import type { SkillBlock } from '../../shared/skills'
 import { randomUUID } from 'crypto'
-import { sanitizeSkillsSettings } from '../../shared/skills'
 import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
@@ -489,20 +488,13 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
       const li = msgs.map((m) => m.role).lastIndexOf('user')
       const typed = li >= 0 ? msgs[li].content : null
       const ctx = { provider: settings.backendProvider ?? 'lmstudio' }
-      const skillsCfg = sanitizeSkillsSettings(settings.skills)
-      let text = typeof typed === 'string' ? typed : ''
+      const text = typeof typed === 'string' ? typed : ''
       const contexts: string[] = []
-      const loaded = new Set<string>()
-      let used = 0
       if (text.includes('/')) {
         const r = withSkills(null, (s) => s.resolveSlash(text, payload.chatId, ctx))
         if (r) {
-          for (const b of r.blocks) {
-            send(IPC_CHANNELS.CHAT_STREAM_SKILL, b)
-            loaded.add(b.slug)
-            if (b.phase === 'done') used += b.tokens
-          }
-          if (r.text !== text) { text = r.text; enrichedPayload = { ...enrichedPayload, messages: msgs.map((m, i) => (i === li ? { ...m, content: r.text } : m)) } }
+          for (const b of r.blocks) send(IPC_CHANNELS.CHAT_STREAM_SKILL, b)
+          if (r.text !== text) enrichedPayload = { ...enrichedPayload, messages: msgs.map((m, i) => (i === li ? { ...m, content: r.text } : m)) }
           if (r.context) contexts.push(r.context)
         }
       }
@@ -517,17 +509,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         if (t) {
           const block: SkillBlock = { id: randomUUID(), type: 'skill', slug: t.dr.name || 'untitled', origin: 'created', tier: 'unscanned', trigger: 'slash', phase: 'done', contentHash: '', files: [{ path: 'SKILL.md', tokens: t.c.bodyTokens }], tokens: t.c.bodyTokens, description: t.dr.description, draft: true }
           send(IPC_CHANNELS.CHAT_STREAM_SKILL, block)
-          loaded.add(block.slug)
-          used += block.tokens
           contexts.push(t.c.injected)
-        }
-      }
-      // Auto-select (Phase 5): embedding match on the message the model will see; per turn, top 2, shared budget.
-      if (skillsCfg.enabled && skillsCfg.autoSelect && text) {
-        const a = await autoSkillsForTurn(text, payload.chatId, ctx, loaded, skillsCfg.bodyBudgetTokens - used)
-        if (a) {
-          for (const b of a.blocks) send(IPC_CHANNELS.CHAT_STREAM_SKILL, b)
-          if (a.context) contexts.push(a.context)
         }
       }
       if (contexts.length) enrichedPayload = { ...enrichedPayload, skillContext: contexts.join('\n\n') }

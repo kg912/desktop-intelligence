@@ -285,11 +285,10 @@ const api = {
   skillsRemove: (slug: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_REMOVE, slug),
   skillsCommandList: (): Promise<SkillCommandRow[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_RESOLVE_COMMAND),
   skillsPromptBreakdown: (): Promise<Record<string, number>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_PROMPT_BREAKDOWN),
-  skillsBudget: (): Promise<{ indexTokens: number; indexCap: number; bodyBudget: number; indexEntries: number }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_BUDGET),
+  skillsBudget: (): Promise<{ indexTokens: number; indexCap: number; indexEntries: number }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_BUDGET),
   skillsGetSettings: (): Promise<SkillsSettings> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET_SETTINGS),
   skillsSaveSettings: (s: SkillsSettings): Promise<SkillsSettings> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SAVE_SETTINGS, s),
   skillsChatDisable: (chatId: string, slug: string, disabled: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHAT_DISABLE, chatId, slug, disabled),
-  skillsNoAuto: (slug: string, noAuto: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_NO_AUTO, slug, noAuto),
   skillsVersionState: (items: Array<{ slug: string; contentHash: string }>): Promise<Array<'current' | 'earlier' | 'removed'>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_VERSION_STATE, items),
   /** Folder and zip open the native picker in main (null when cancelled). */
   skillsImportPreview: (src: { kind: 'folder' | 'zip' | 'paste' | 'github'; text?: string; url?: string }): Promise<SkillImportPreview | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_PREVIEW, src),

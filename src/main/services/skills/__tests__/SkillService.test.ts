@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { makeService, tok } from './helpers'
-import { classifyFile, folderHash, needsOverride, wrapBody } from '../SkillService'
+import { classifyFile, folderHash, needsOverride, wrapBody, SLASH_BODY_BUDGET } from '../SkillService'
 import { BUILTIN_PROMPT_SKILLS } from '../../SystemPromptService'
 
 const ctx = { provider: 'lmstudio' }
@@ -21,15 +21,16 @@ describe('built-in skills', () => {
 
   it('split off + no user skills: the index is empty, so the prompt is byte-identical (base never grows)', () => {
     const { svc } = makeService()
+    svc.setEnabled('skill-builder', false) // indexed since SKILLS_SPEC_V2: "no enabled skill" now means it is off too
     expect(svc.buildIndex('c', ctx)).toBe('')
   })
 
   it('split on: built-ins are indexed (built-in before alphabetical); stock-tools only with its tools', () => {
     const { svc } = makeService({ promptSplit: true })
-    expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'stock-tools'])
+    expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'skill-builder', 'stock-tools'])
     expect(svc.indexEntries('c', { provider: 'lmstudio', toolNames: new Set(['get_ticker_price']) }).map((e) => e.slug)).not.toContain('stock-tools')
     const idx = svc.buildIndex('c', ctx)
-    expect(idx.split('\n').slice(2)).toEqual(BUILTIN_PROMPT_SKILLS.map((b) => `- ${b.slug}: ${b.description}`).sort())
+    expect(idx.split('\n').slice(2).filter((l) => !l.startsWith('- skill-builder:'))).toEqual(BUILTIN_PROMPT_SKILLS.map((b) => `- ${b.slug}: ${b.description}`).sort())
   })
 
   it('a built-in body is the verbatim slice, wrapped and token-counted', () => {
@@ -48,6 +49,7 @@ describe('built-in skills', () => {
 describe('folder skills', () => {
   it('install records hash, tokens and file kinds; created skills index; master switch off empties everything', () => {
     const { svc, add, settings } = makeService()
+    svc.setEnabled('skill-builder', false) // indexed since SKILLS_SPEC_V2; off so the index holds only this skill
     const s = add('weekly-report', 'Group by project.', { files: { 'scripts/run.sh': 'echo hi', 'resources/tpl.md': '# T', 'img.bin': '\u0000\u0001' } })
     expect(s.tier).toBe('unscanned')
     expect(s.lockReason).toBeUndefined()
@@ -60,6 +62,7 @@ describe('folder skills', () => {
 
   it('imported skills arrive disabled and are not indexed', () => {
     const { svc, add } = makeService()
+    svc.setEnabled('skill-builder', false)
     add('pdf-extract', 'x', { origin: 'imported', enabled: false })
     expect(svc.get('pdf-extract')!.lockReason).toBe('Turned off in the Skills browser')
     expect(svc.buildIndex('c', ctx)).toBe('')
@@ -166,10 +169,11 @@ describe('slash (§05, §16 per turn)', () => {
   })
 
   it('the per-turn body budget blocks the overflow', () => {
-    const { svc, add } = makeService({ bodyBudgetTokens: 500 })
-    add('big', 'x'.repeat(2400)); add('small', 'y')
+    // The budget was the bodyBudgetTokens setting; SKILLS_SPEC_V2 §06 retired the key, so it is a constant now.
+    const { svc, add } = makeService()
+    add('big', 'x'.repeat(SLASH_BODY_BUDGET * 4)); add('small', 'y')
     const r = svc.resolveSlash('/small /big go', 'c', ctx)
-    expect(r.blocks.map((b) => [b.slug, b.phase, b.reason])).toEqual([['small', 'done', undefined], ['big', 'blocked', "Over this turn's skill budget (500 tokens)"]])
+    expect(r.blocks.map((b) => [b.slug, b.phase, b.reason])).toEqual([['small', 'done', undefined], ['big', 'blocked', "Over this turn's skill budget (4,000 tokens)"]])
   })
 
   it("'Don't use in this chat' blocks it in that chat only", () => {
@@ -203,6 +207,7 @@ describe('load_skill (§05 model-invoked)', () => {
 
   it('an unknown name returns the corrective error listing valid names', () => {
     const { svc, add } = makeService()
+    svc.setEnabled('skill-builder', false)
     add('aa'); add('bb')
     const r = svc.loadForModel('chrts', 'c', ctx)
     expect(r.content).toBe('No skill named "chrts". Valid skill names: aa, bb. Call load_skill with one of these, or answer without a skill.')
@@ -241,6 +246,7 @@ describe('history (§05 reopened chats)', () => {
 
   it('recently used skills rank first in the index', () => {
     const { svc, add } = makeService()
+    svc.setEnabled('skill-builder', false)
     add('aa'); add('zz')
     svc.loadForModel('zz', 'c', ctx)
     expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['zz', 'aa'])
@@ -248,6 +254,7 @@ describe('history (§05 reopened chats)', () => {
 
   it('the index respects entry and token caps', () => {
     const { svc, add } = makeService({ indexMaxEntries: 2 })
+    svc.setEnabled('skill-builder', false)
     add('a1'); add('a2'); add('a3')
     expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['a1', 'a2'])
   })

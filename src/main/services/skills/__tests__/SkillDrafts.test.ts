@@ -1,5 +1,5 @@
 // SKILLS spec §08 builder: drafts are the only place the model writes, never loadable, published only by a person;
-// the skill-builder built-in is reachable by /name and auto-select but is not indexed (the base prompt never grows).
+// the skill-builder built-in is indexed like every skill (SKILLS_SPEC_V2 §02) and reachable by /name and load_skill.
 import { describe, it, expect } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -15,11 +15,11 @@ const setup = () => {
 const ctx = { provider: 'lmstudio' }
 
 describe('skill-builder built-in', () => {
-  it('exists, is loadable by slash and model, but never indexed: no user skills → empty index', () => {
+  it('exists, is loadable by slash and model, and is indexed with the §04 description', () => {
     const { svc } = makeService()
     expect(svc.get('skill-builder')!.origin).toBe('builtin')
     expect(svc.get('skill-builder')!.lockReason).toBeUndefined()
-    expect(svc.buildIndex('c', ctx)).toBe('')
+    expect(svc.buildIndex('c', ctx).split('\n').slice(-1)).toEqual(['- skill-builder: Use when the user asks to create, write or change a skill (a reusable instruction file the app can load).'])
     expect(svc.resolveSlash('/skill-builder make a report skill', 'c', ctx).blocks.map((b) => [b.slug, b.phase])).toEqual([['skill-builder', 'done']])
     expect(svc.loadForModel('skill-builder', 'c', ctx).content).toContain('Call save_skill_draft with them. This only saves a DRAFT')
   })

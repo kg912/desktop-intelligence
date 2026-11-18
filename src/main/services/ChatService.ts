@@ -3291,7 +3291,7 @@ export class ChatService {
       );
     }
 
-    // ── Skill bodies for this turn (slash, auto-select): right before the last user message, after any RAG
+    // ── Skill bodies for this turn (slash, builder test): right before the last user message, after any RAG
     // context, so the stable prefix is untouched (SKILLS spec §04, §16). Budget-capped where they were resolved.
     if (payload.skillContext && payload.skillContext.trim()) {
       const li = kept.map((m) => m.role).lastIndexOf("user");

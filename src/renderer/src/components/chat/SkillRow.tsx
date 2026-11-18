@@ -15,7 +15,7 @@ const DOT: Record<'grey' | 'amber' | 'red', string> = { grey: '#9e9e9e', amber: 
 
 export function triggerTag(b: SkillBlock): string {
   if (b.draft) return 'test draft'
-  return b.trigger === 'slash' ? `via /${b.slug}` : b.trigger === 'auto' ? `auto · ${(b.score ?? 0).toFixed(2)}` : 'model'
+  return b.trigger === 'slash' ? `via /${b.slug}` : b.trigger === 'auto' ? 'auto-loaded' : 'model'
 }
 
 /** Node tone for the rail gutter: red for blocked/failed, amber for an unscanned or moderate skill that loaded. */
@@ -35,7 +35,7 @@ const Chev = ({ open }: { open: boolean }) => <ChevronRight className={`skr-chev
 function why(b: SkillBlock): string {
   if (b.draft) return 'You are testing this unpublished draft from the skill builder (forced active on every message)'
   if (b.trigger === 'slash') return `You typed /${b.slug} (the command was removed from the text the model saw)`
-  if (b.trigger === 'auto') return `Your message matched this skill's description (similarity ${(b.score ?? 0).toFixed(2)}). Auto-select loads at most two skills.`
+  if (b.trigger === 'auto') return 'Loaded automatically by an earlier version of the app'
   return 'The model requested it (load_skill)'
 }
 
@@ -61,7 +61,6 @@ function Actions({ b, review }: { b: SkillBlock; review?: boolean }) {
       {review && <button className="skr-lnk skr-red" onClick={() => openSkillsBrowser(b.slug, 'security')}>Review findings and decide</button>}
       <button className="skr-lnk" onClick={() => openSkillsBrowser(b.slug)}>Open in Skills browser</button>
       {!review && <button className="skr-lnk" onClick={() => skillChatAction('disable', b.slug)}>Don't use in this chat</button>}
-      {b.trigger === 'auto' && <button className="skr-lnk" onClick={() => skillChatAction('no-auto', b.slug)}>Never auto-load this skill</button>}
     </div>
   )
 }
@@ -157,7 +156,7 @@ export function SkillRow({ block: b, expanded, onToggle }: { block: SkillBlock; 
   )
 }
 
-/** Two or more consecutive loaded skills: "Read 3 skills · 4.1k tok · 2 model · 1 auto" (§05 "Several skills"). */
+/** Two or more consecutive loaded skills: "Read 3 skills · 4.1k tok · 2 model · 1 slash" (§05 "Several skills"). */
 export function MergedSkillGroup({ blocks, expanded, onToggle }: { blocks: SkillBlock[]; expanded?: boolean; onToggle?: () => void }) {
   const [local, setLocal] = useState(false)
   const open = expanded ?? local
@@ -165,7 +164,7 @@ export function MergedSkillGroup({ blocks, expanded, onToggle }: { blocks: Skill
   const counts = (['slash', 'model', 'auto'] as const)
     .map((t) => [t, blocks.filter((b) => b.trigger === t).length] as const)
     .filter(([, n]) => n > 0)
-    .map(([t, n]) => `${n} ${t}`)
+    .map(([t, n]) => `${n} ${t === 'auto' ? 'auto-loaded' : t}`)
   return (
     <div className="skr" data-skill-row="merged">
       <button className="skr-hd" aria-expanded={open} onClick={onToggle ?? (() => setLocal(!local))}>

@@ -65,10 +65,6 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
         <div><div className="skp-title">Use skills</div><div className="skp-hint">Off: no skill index in the prompt, no load_skill tool, and /commands are sent as plain text.</div></div>
         <Switch label="Use skills" checked={s.enabled} onChange={(enabled) => save({ enabled })} />
       </div>
-      <div className="skp-row">
-        <div><div className="skp-title">Auto-select skills</div><div className="skp-hint">Load up to two skills whose description matches your message (shown as "auto" on the reply). Turn one off per skill with "Never auto-load".</div></div>
-        <Switch label="Auto-select skills" checked={s.autoSelect} disabled={!s.enabled} onChange={(autoSelect) => save({ autoSelect })} />
-      </div>
       <button className="skp-more" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Prompt budget and experimental options
       </button>
@@ -77,8 +73,6 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
           <div className="skp-grid">
             <NumberField label="Index entries (max)" value={s.indexMaxEntries} min={0} max={200} onCommit={(indexMaxEntries) => save({ indexMaxEntries })} />
             <NumberField label="Index tokens (max)" value={s.indexMaxTokens} min={100} max={10000} onCommit={(indexMaxTokens) => save({ indexMaxTokens })} />
-            <NumberField label="Skill bodies per turn (tokens)" value={s.bodyBudgetTokens} min={500} max={32000} onCommit={(bodyBudgetTokens) => save({ bodyBudgetTokens })} />
-            <NumberField label="Auto-select similarity (0.30–0.95)" value={s.autoThreshold} min={0.3} max={0.95} step={0.01} onCommit={(autoThreshold) => save({ autoThreshold })} />
           </div>
           <div className="skp-row">
             <div><div className="skp-title">Scan skills automatically</div>
@@ -108,14 +102,13 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
   )
 }
 
-function Overview({ sk, budget }: { sk: SkillSummary; budget: { indexTokens: number; indexCap: number; bodyBudget: number } | null }) {
+function Overview({ sk, budget }: { sk: SkillSummary; budget: { indexTokens: number; indexCap: number } | null }) {
   return (
     <div className="skp-pad">
       <p className="skp-desc">{sk.description}</p>
       {sk.lockReason && <div className="skp-callout"><Lock size={11} /> {sk.lockReason}</div>}
       <dl className="skp-kv">
-        <dt>Activation</dt><dd>{sk.noAuto ? 'Slash · model-invoked (auto-select off for this skill)' : 'Slash · auto-select · model-invoked'}
-          {' '}<button className="skp-link" onClick={() => void window.api.skillsNoAuto(sk.slug, !sk.noAuto)}>{sk.noAuto ? 'Allow auto-select' : 'Never auto-load'}</button></dd>
+        <dt>Activation</dt><dd>/{sk.slug} · model-invoked (load_skill)</dd>
         <dt>Index cost</dt><dd className="skp-mono">{sk.indexTokens.toLocaleString()} tokens (in the prompt while enabled)</dd>
         <dt>Body cost</dt><dd className="skp-mono">{sk.bodyTokens.toLocaleString()} tokens (only when active)</dd>
         <dt>Last used</dt><dd>{sk.lastUsedAt ? `${ago(sk.lastUsedAt)} · ${sk.useCount} load${sk.useCount === 1 ? '' : 's'}` : 'never'}</dd>
@@ -124,7 +117,7 @@ function Overview({ sk, budget }: { sk: SkillSummary; budget: { indexTokens: num
         <>
           <div className="skp-cap">Prompt budget (all enabled skills)</div>
           <div className="skp-meter"><i style={{ width: `${Math.min(100, (budget.indexTokens / Math.max(1, budget.indexCap)) * 100)}%` }} /></div>
-          <div className="skp-mono skp-sub">index {budget.indexTokens.toLocaleString()} / {budget.indexCap.toLocaleString()} tok · bodies up to {budget.bodyBudget.toLocaleString()} tok per turn</div>
+          <div className="skp-mono skp-sub">index {budget.indexTokens.toLocaleString()} / {budget.indexCap.toLocaleString()} tok</div>
         </>
       )}
     </div>
@@ -200,7 +193,7 @@ function Source({ sk, onReimport }: { sk: SkillSummary; onReimport: (url: string
 export function SkillsSettingsPanel() {
   const [list, setList] = useState<SkillSummary[]>([])
   const [settings, setSettings] = useState<SkillsSettings | null>(null)
-  const [budget, setBudget] = useState<{ indexTokens: number; indexCap: number; bodyBudget: number } | null>(null)
+  const [budget, setBudget] = useState<{ indexTokens: number; indexCap: number } | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [sel, setSel] = useState<string | null>(pendingSkillSelection.value?.slug ?? null)
   const [tab, setTab] = useState<SkillsBrowserTab>(pendingSkillSelection.value?.tab ?? 'overview')

@@ -504,7 +504,6 @@ export const IPC_CHANNELS = {
   SKILLS_GET_SETTINGS:     'skills:get-settings',
   SKILLS_SAVE_SETTINGS:    'skills:save-settings',
   SKILLS_CHAT_DISABLE:     'skills:chat-disable',
-  SKILLS_NO_AUTO:          'skills:no-auto',
   SKILLS_VERSION_STATE:    'skills:version-state',
   SKILLS_BUDGET:           'skills:budget',
   CHAT_STREAM_SKILL:       'chat:streamSkill',        // main→renderer: a whole skill block (upsert by id)

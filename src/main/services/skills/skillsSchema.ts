@@ -74,10 +74,7 @@ export function applySkillsMigration(db: Database.Database): void {
       skill_id TEXT NOT NULL,
       PRIMARY KEY (chat_id, skill_id)
     );
-    CREATE TABLE IF NOT EXISTS skill_embeddings (
-      skill_id  TEXT PRIMARY KEY REFERENCES skills(id) ON DELETE CASCADE,
-      text_hash TEXT NOT NULL,
-      vector    BLOB NOT NULL
-    );
+    -- Auto-select is gone (SKILLS_SPEC_V2 §06): its vectors go; triggers_json and no_auto above are no longer read or written.
+    DROP TABLE IF EXISTS skill_embeddings;
   `)
 }

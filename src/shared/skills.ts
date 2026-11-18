@@ -5,6 +5,7 @@ export type SkillOrigin = 'builtin' | 'created' | 'imported'
 /** Tier names follow the shipped input-box seam (src/renderer/src/lib/skillIndex.ts): 'review', not 'needs-review' (§16). */
 export type RiskTier = 'builtin' | 'low' | 'moderate' | 'elevated' | 'high' | 'review' | 'unscanned'
 export type TrustState = 'quarantined' | 'ready' | 'override'
+/** 'auto' is read-only history: auto-select was removed (SKILLS_SPEC_V2 §06); old rows still render. */
 export type SkillTrigger = 'slash' | 'auto' | 'model'
 
 /** Name grammar shared with the composer's slash tokens: [a-z0-9][a-z0-9-]{0,63}. */
@@ -33,10 +34,6 @@ export interface SkillSummary {
   sourceRef?:  string
   installedAt: number
   updatedAt:   number
-  /** Extra phrases for auto-select (metadata.desktop-intelligence.triggers). */
-  triggers?:   string[]
-  /** Skill never auto-loads (set from the chat row's "Never auto-load this skill"). */
-  noAuto?:     boolean
   /** Rule-layer or model-layer label of the last scan ('rules' = rules only). */
   scanLabel?:  'rules' | 'model' | 'both'
   lastUsedAt?: number
@@ -118,8 +115,6 @@ export interface SkillBlock {
   origin:      SkillOrigin
   tier:        RiskTier
   trigger:     SkillTrigger
-  /** Auto-select only: cosine similarity. */
-  score?:      number
   phase:       'loading' | 'done' | 'blocked' | 'error'
   /** blocked / error: the reason in words. */
   reason?:     string
@@ -140,12 +135,8 @@ export interface SkillsSettings {
   enabled:          boolean
   /** Built-in skill extraction (§04): use CORE_SYSTEM_PROMPT + built-in skills. OFF until the A/B eval passes. */
   promptSplit:      boolean
-  autoSelect:       boolean
-  /** Cosine similarity threshold for auto-select. */
-  autoThreshold:    number
   indexMaxEntries:  number
   indexMaxTokens:   number
-  bodyBudgetTokens: number
   autoScan:         'off' | 'import' | 'change'
   /** Model screener layer (Decisions API). OFF until calibrated with the user (§16). */
   modelScreener:    boolean
@@ -157,11 +148,8 @@ export interface SkillsSettings {
 export const defaultSkillsSettings = (): SkillsSettings => ({
   enabled: true,
   promptSplit: false,
-  autoSelect: true,
-  autoThreshold: 0.4, // from scripts/eval-skill-autoselect.ts (row 505): 0 false positives, best recall without a second wrong pick
   indexMaxEntries: 40,
   indexMaxTokens: 1500,
-  bodyBudgetTokens: 4000,
   autoScan: 'off',
   modelScreener: false,
   screenerModel: 'typesafe/jev-1.14',
@@ -171,18 +159,16 @@ export const defaultSkillsSettings = (): SkillsSettings => ({
 const num = (v: unknown, lo: number, hi: number, d: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d
 
-/** Fill defaults and clamp; anything malformed falls back to the default. */
+/** Fill defaults and clamp; anything malformed falls back to the default. Retired keys (autoSelect, autoThreshold,
+ *  bodyBudgetTokens) in an old settings file are dropped here, so they are never written back. */
 export function sanitizeSkillsSettings(raw: unknown): SkillsSettings {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const d = defaultSkillsSettings()
   return {
     enabled: r.enabled !== false,
     promptSplit: r.promptSplit === true,
-    autoSelect: r.autoSelect !== false,
-    autoThreshold: num(r.autoThreshold, 0.3, 0.95, d.autoThreshold),
     indexMaxEntries: Math.round(num(r.indexMaxEntries, 0, 200, d.indexMaxEntries)),
     indexMaxTokens: Math.round(num(r.indexMaxTokens, 100, 10000, d.indexMaxTokens)),
-    bodyBudgetTokens: Math.round(num(r.bodyBudgetTokens, 500, 32000, d.bodyBudgetTokens)),
     autoScan: r.autoScan === 'import' || r.autoScan === 'change' ? r.autoScan : 'off',
     modelScreener: r.modelScreener === true,
     screenerModel: typeof r.screenerModel === 'string' && r.screenerModel.trim() ? r.screenerModel.trim() : d.screenerModel,

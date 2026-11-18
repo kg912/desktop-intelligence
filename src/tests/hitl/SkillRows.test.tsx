@@ -35,29 +35,30 @@ describe('single rows', () => {
     expect(document.querySelector('.skr-body')).toBeNull()
   })
 
-  it('trigger tags: via /name, auto · score', () => {
-    render(<MessageBubble message={msg([sk('weekly-report', { trigger: 'slash', origin: 'created', tier: 'low' }), sk('x', { phase: 'blocked', reason: 'Turned off for this chat' }), sk('diagrams-mermaid', { trigger: 'auto', score: 0.741 }), ans])} />)
+  it('trigger tags: via /name; old auto rows read auto-loaded with no score (SKILLS_SPEC_V2 §06)', () => {
+    render(<MessageBubble message={msg([sk('weekly-report', { trigger: 'slash', origin: 'created', tier: 'low' }), sk('x', { phase: 'blocked', reason: 'Turned off for this chat' }), sk('diagrams-mermaid', { trigger: 'auto', score: 0.741 } as Partial<SkillBlock>), ans])} />)
     const r = rows()
     expect(r[0]).toBe('done|Readweekly-reportskillcreated1.4k tokvia /weekly-report')
-    expect(r[2]).toBe('done|Readdiagrams-mermaidskillbuilt-in1.4k tokauto · 0.74')
+    expect(r[2]).toBe('done|Readdiagrams-mermaidskillbuilt-in1.4k tokauto-loaded')
   })
 
   it('expanded: why, about, files, preview loaded on demand, and the actions', async () => {
     const opened = vi.fn(); const acted = vi.fn()
     window.addEventListener(OPEN_SKILLS_EVENT, opened); window.addEventListener(SKILL_CHAT_EVENT, acted)
-    render(<MessageBubble message={msg([sk('diagrams-mermaid', { trigger: 'auto', score: 0.74 }), ans])} />)
+    render(<MessageBubble message={msg([sk('diagrams-mermaid', { trigger: 'auto' }), ans])} />)
     act(() => { fireEvent.click(document.querySelector('[data-skill-row] button')!) })
     const body = document.querySelector('.skr-body')!.textContent!
-    expect(body).toContain("whyYour message matched this skill's description (similarity 0.74). Auto-select loads at most two skills.")
+    expect(body).toContain('whyLoaded automatically by an earlier version of the app')
+    expect(body).not.toContain('similarity')
     expect(body).toContain('aboutAbout diagrams-mermaid')
     expect(body).toContain('SKILL.md1.4k tok')
     act(() => { fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Preview SKILL.md')!) })
     await waitFor(() => expect(document.querySelector('.skr-pv')!.textContent).toBe('---\nname: x\n---\nBody'))
     const links = [...document.querySelectorAll('.skr-lnk')].map((b) => b.textContent)
-    expect(links).toEqual(['Open in Skills browser', "Don't use in this chat", 'Never auto-load this skill'])
-    act(() => { (document.querySelectorAll('.skr-lnk')[0] as HTMLElement).click(); (document.querySelectorAll('.skr-lnk')[1] as HTMLElement).click(); (document.querySelectorAll('.skr-lnk')[2] as HTMLElement).click() })
+    expect(links).toEqual(['Open in Skills browser', "Don't use in this chat"])
+    act(() => { (document.querySelectorAll('.skr-lnk')[0] as HTMLElement).click(); (document.querySelectorAll('.skr-lnk')[1] as HTMLElement).click() })
     expect(opened.mock.calls[0][0].detail).toEqual({ slug: 'diagrams-mermaid', tab: 'overview' })
-    expect(acted.mock.calls.map((c) => c[0].detail)).toEqual([{ kind: 'disable', slug: 'diagrams-mermaid' }, { kind: 'no-auto', slug: 'diagrams-mermaid' }])
+    expect(acted.mock.calls.map((c) => c[0].detail)).toEqual([{ kind: 'disable', slug: 'diagrams-mermaid' }])
     window.removeEventListener(OPEN_SKILLS_EVENT, opened); window.removeEventListener(SKILL_CHAT_EVENT, acted)
   })
 
@@ -91,11 +92,11 @@ describe('single rows', () => {
 
 describe('merging', () => {
   it('two or more loaded rows merge with totals and per-trigger counts; expand lists one row each', () => {
-    render(<MessageBubble message={msg([sk('a'), sk('b', { tokens: 900 }), sk('c', { trigger: 'auto', score: 0.8, tokens: 1800 }), ans])} />)
-    expect(rows()).toEqual(['merged|Read3 skills4.1k tok · 2 model · 1 auto'])
+    render(<MessageBubble message={msg([sk('a'), sk('b', { tokens: 900 }), sk('c', { trigger: 'auto', tokens: 1800 }), ans])} />)
+    expect(rows()).toEqual(['merged|Read3 skills4.1k tok · 2 model · 1 auto-loaded'])
     act(() => { fireEvent.click(document.querySelector('[data-skill-row] button')!) })
     expect([...document.querySelectorAll('.skr-mrow')].map((r) => r.textContent)).toEqual([
-      'Readaskillbuilt-in1.4k tokmodel', 'Readbskillbuilt-in900 tokmodel', 'Readcskillbuilt-in1.8k tokauto · 0.80',
+      'Readaskillbuilt-in1.4k tokmodel', 'Readbskillbuilt-in900 tokmodel', 'Readcskillbuilt-in1.8k tokauto-loaded',
     ])
   })
 

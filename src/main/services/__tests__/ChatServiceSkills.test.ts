@@ -73,6 +73,7 @@ describe('index and load_skill offering', () => {
     await send()
     expect(toolNames(bodies()[0])).toEqual(['get_ticker_price', 'get_stock_chart'])
     box.svc = makeService().svc
+    box.svc.setEnabled('skill-builder', false) // no enabled skill (skill-builder is indexed since SKILLS_SPEC_V2)
     mockFetch.mockClear()
     await send()
     const b = bodies()[0]
@@ -119,6 +120,7 @@ describe('model-invoked load_skill', () => {
 
   it('an unknown name: error row and the corrective tool message', async () => {
     const m = makeService(); m.add('weekly-report'); box.svc = m.svc
+    m.svc.setEnabled('skill-builder', false)
     queue.push(sse(toolCall('t1', 'load_skill', { name: 'weekly-reprot' })))
     await send()
     expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL).at(-1).phase).toBe('error')
@@ -127,6 +129,7 @@ describe('model-invoked load_skill', () => {
 
   it('load_skill with no skills indexed is screened out by validToolNames (no row, corrective message)', async () => {
     box.svc = makeService().svc
+    box.svc.setEnabled('skill-builder', false)
     queue.push(sse(toolCall('t1', 'load_skill', { name: 'x' })))
     await send()
     expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL)).toEqual([])

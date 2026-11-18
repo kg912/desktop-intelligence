@@ -9,7 +9,6 @@ export interface SkillMeta {
   promptFragment: boolean
   requiresTools:  string[]
   providerScope:  string[]
-  triggers:       string[]
   tokenHint?:     number
 }
 
@@ -69,7 +68,6 @@ export function parseSkillMd(raw: string): ParseResult {
         promptFragment: di['prompt-fragment'] !== false,
         requiresTools: strList(di['requires-tools']),
         providerScope: scope.length ? scope : ['all'],
-        triggers: strList(di.triggers),
         ...(typeof hint === 'number' && Number.isFinite(hint) ? { tokenHint: hint } : {}),
       },
     },

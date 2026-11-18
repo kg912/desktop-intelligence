@@ -25,13 +25,15 @@ describe('parseSkillMd', () => {
     expect(r.skill.name).toBe('weekly-report')
     expect(r.skill.description).toBe('Use when the user pastes notes and wants a weekly report.')
     expect(r.skill.body).toBe('# Body\nDo the thing.')
-    expect(r.skill.meta).toEqual({ promptFragment: false, requiresTools: ['get_ticker_price'], providerScope: ['openrouter', 'lmstudio'], triggers: ['friday update'], tokenHint: 900 })
+    expect(r.skill.meta).toEqual({ promptFragment: false, requiresTools: ['get_ticker_price'], providerScope: ['openrouter', 'lmstudio'], tokenHint: 900 })
     expect(r.skill.frontmatter['allowed-tools']).toEqual(['Bash'])
+    // SKILLS_SPEC_V2 §06: triggers is ignored but kept in the frontmatter, so export writes it back unchanged.
+    expect((r.skill.frontmatter.metadata as Record<string, Record<string, unknown>>)['desktop-intelligence'].triggers).toEqual(['friday update'])
   })
 
   it('defaults: prompt-fragment true, provider scope all, no tools, no triggers; CRLF and BOM tolerated', () => {
     const r = parseSkillMd('﻿---\r\nname: a\r\ndescription: Use when x.\r\n---\r\nbody\r\n')
-    expect(r.ok && r.skill.meta).toEqual({ promptFragment: true, requiresTools: [], providerScope: ['all'], triggers: [] })
+    expect(r.ok && r.skill.meta).toEqual({ promptFragment: true, requiresTools: [], providerScope: ['all'] })
     expect(r.ok && r.skill.body).toBe('body\n')
   })
 

@@ -45,8 +45,8 @@ export function openSkillsBrowser(slug?: string, tab: SkillsBrowserTab = 'overvi
   window.dispatchEvent(new CustomEvent(OPEN_SKILLS_EVENT, { detail: { slug, tab } }))
 }
 
-/** 'disable' = "Don't use in this chat" (the only sticky state, §16); 'no-auto' = "Never auto-load this skill". */
-export function skillChatAction(kind: 'disable' | 'no-auto', slug: string): void {
+/** 'disable' = "Don't use in this chat" (the only sticky state, §16). */
+export function skillChatAction(kind: 'disable', slug: string): void {
   window.dispatchEvent(new CustomEvent(SKILL_CHAT_EVENT, { detail: { kind, slug } }))
 }
 

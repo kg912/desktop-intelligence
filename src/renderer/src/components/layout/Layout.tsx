@@ -90,9 +90,8 @@ export function Layout() {
       setSettingsOpen(true)
     }
     const act = (e: Event): void => {
-      const d = (e as CustomEvent<{ kind: 'disable' | 'no-auto'; slug: string }>).detail
-      if (d.kind === 'no-auto') void window.api.skillsNoAuto(d.slug, true)
-      else if (activeChatId) void window.api.skillsChatDisable(activeChatId, d.slug, true)
+      const d = (e as CustomEvent<{ kind: 'disable'; slug: string }>).detail
+      if (activeChatId) void window.api.skillsChatDisable(activeChatId, d.slug, true)
     }
     const close = (): void => setSettingsOpen(false)
     window.addEventListener(OPEN_SKILLS_EVENT, open)

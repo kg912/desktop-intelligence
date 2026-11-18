@@ -54,7 +54,6 @@ export function registerSkillsHandlers(d: {
   h(IPC_CHANNELS.SKILLS_PROMPT_BREAKDOWN, () => d.svc().promptBreakdown())
   h(IPC_CHANNELS.SKILLS_BUDGET, () => d.svc().budget())
   h(IPC_CHANNELS.SKILLS_CHAT_DISABLE, (chatId: string, slug: string, disabled: boolean) => d.svc().setChatDisabled(chatId, slug, disabled !== false))
-  h(IPC_CHANNELS.SKILLS_NO_AUTO, (slug: string, noAuto: boolean) => d.svc().setNoAuto(slug, noAuto !== false))
   h(IPC_CHANNELS.SKILLS_VERSION_STATE, (items: Array<{ slug: string; contentHash: string }>) =>
     (Array.isArray(items) ? items : []).map((i) => d.svc().versionState(String(i.slug), String(i.contentHash ?? ''))))
   // Import (§07): folder and zip paths come only from the native picker in main, never from the renderer.
