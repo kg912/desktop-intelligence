@@ -506,6 +506,10 @@ export const IPC_CHANNELS = {
   SKILLS_VERSION_STATE:    'skills:version-state',
   SKILLS_BUDGET:           'skills:budget',
   CHAT_STREAM_SKILL:       'chat:streamSkill',        // main→renderer: a whole skill block (upsert by id)
+  SKILLS_IMPORT_PREVIEW:   'skills:import-preview',
+  SKILLS_IMPORT_COMMIT:    'skills:import-commit',
+  SKILLS_IMPORT_CANCEL:    'skills:import-cancel',
+  SKILLS_CHECK_UPDATE:     'skills:check-update',
   FS_PICK_FOLDER:       'fs:pickFolder',
   FS_LIST_CHAT_GRANTS:  'fs:listChatGrants',
   FS_REVOKE_CHAT_GRANT: 'fs:revokeChatGrant',

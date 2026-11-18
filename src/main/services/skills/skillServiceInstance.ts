@@ -9,6 +9,7 @@ import { IPC_CHANNELS } from '../../../shared/types'
 import { sanitizeSkillsSettings } from '../../../shared/skills'
 import { SkillService } from './SkillService'
 import { applySkillsMigration } from './skillsSchema'
+import { SkillImporter } from './SkillImporter'
 
 let svc: SkillService | null = null
 
@@ -29,6 +30,12 @@ export function skillService(): SkillService {
     })
   }
   return svc
+}
+
+let importer: SkillImporter | null = null
+export function skillImporter(): SkillImporter {
+  if (!importer) importer = new SkillImporter({ svc: skillService(), stagingDir: join(app.getPath('userData'), 'skills-staging') })
+  return importer
 }
 
 /** Runs fn against the service; any failure (no DB in a test, a broken folder) degrades to `fallback`, never to a failed turn. */

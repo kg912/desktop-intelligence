@@ -76,3 +76,24 @@
 .skp-viewer { margin-top: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: #0c0c0c; border: 0.5px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px; padding: 10px 12px; font: 11px/1.55 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.65); }
 @container (max-width: 720px) { .skp-side { width: 210px; overflow-x: hidden; } .skp-seg { flex-wrap: wrap; } .skp-inbase { display: none; } .skp-tabs { padding: 0 8px; } .skp-tabs button { padding: 9px 7px; } }
+.skp-start { justify-content: flex-start; }
+.skp-mt { margin-top: 12px; }
+.skp-modal { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.skp-modal-card { width: min(640px, 100%); max-height: 86vh; overflow-y: auto; background: #121212; border: 0.5px solid rgba(255, 255, 255, 0.12); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7); }
+.skp-modal-hd { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 0.5px solid rgba(255, 255, 255, 0.07); font-size: 13px; color: #fff; font-weight: 600; }
+.skp-modal-hd button { background: none; border: 0; color: rgba(255, 255, 255, 0.5); cursor: pointer; }
+.skp-modal-hd button:hover { color: #fff; }
+.skp-seg-wide { padding: 0 0 10px; }
+.skp-seg-wide button { font-size: 11px; padding: 4px 10px; }
+.skp-input { width: 100%; margin-top: 8px; background: #0e0e0e; border: 0.5px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 8px 10px; color: #f5f5f5; font: 12px 'SF Mono', ui-monospace, Menlo, monospace; }
+.skp-input:focus { outline: none; border-color: rgba(220, 38, 38, 0.6); }
+.skp-paste { min-height: 180px; resize: vertical; }
+.skp-cands { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.skp-cand { border: 0.5px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 10px 12px; background: #0a0a0a; display: flex; flex-direction: column; gap: 4px; }
+.skp-cand select { background: #111; color: #e5e5e5; border: 0.5px solid rgba(255, 255, 255, 0.12); border-radius: 6px; font-size: 11px; padding: 3px 6px; }
+.skp-err { font-size: 11.5px; color: #ff8a80; }
+.skp-warn { font-size: 11.5px; color: #ffb74d; }
+.skp-flist { list-style: none; margin: 4px 0 0; padding: 0; }
+.skp-flist li { display: flex; gap: 10px; align-items: center; font-size: 11px; color: rgba(255, 255, 255, 0.6); padding: 2px 0; }
+.skp-flist li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.skp-btn:disabled:hover { color: rgba(255, 255, 255, 0.6); border-color: rgba(255, 255, 255, 0.1); }

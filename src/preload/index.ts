@@ -8,7 +8,7 @@ import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type { AgentToolsSettings } from '../shared/agentTools'
-import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillSummary, SkillsSettings } from '../shared/skills'
+import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillImportPreview, SkillSummary, SkillsSettings } from '../shared/skills'
 import type {
   ConnectionState,
   DaemonState,
@@ -291,6 +291,11 @@ const api = {
   skillsChatDisable: (chatId: string, slug: string, disabled: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHAT_DISABLE, chatId, slug, disabled),
   skillsNoAuto: (slug: string, noAuto: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_NO_AUTO, slug, noAuto),
   skillsVersionState: (items: Array<{ slug: string; contentHash: string }>): Promise<Array<'current' | 'earlier' | 'removed'>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_VERSION_STATE, items),
+  /** Folder and zip open the native picker in main (null when cancelled). */
+  skillsImportPreview: (src: { kind: 'folder' | 'zip' | 'paste' | 'github'; text?: string; url?: string }): Promise<SkillImportPreview | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_PREVIEW, src),
+  skillsImportCommit: (importId: string, choices: Record<string, SkillImportChoice>): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_COMMIT, importId, choices),
+  skillsImportCancel: (importId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_CANCEL, importId),
+  skillsCheckUpdate: (slug: string): Promise<{ updateAvailable: boolean; currentRef: string; latestRef: string; url: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHECK_UPDATE, slug),
   onSkillsChanged: (cb: () => void): (() => void) => {
     const h = (): void => cb()
     ipcRenderer.on(IPC_CHANNELS.SKILLS_CHANGED, h)

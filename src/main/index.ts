@@ -4,7 +4,7 @@
 // eslint-disable-next-line @typescript-eslint/no-var-requires, @typescript-eslint/no-unsafe-call
 ; (require('fix-path') as () => void)()
 
-import { app, BrowserWindow, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, protocol, shell } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
@@ -13,7 +13,7 @@ import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
 import { registerAgentToolsHandlers } from './ipc/agentToolsHandlers'
 import { registerSkillsHandlers } from './ipc/skillsHandlers'
 import { readSettings as readAppSettings, writeSettings as writeAppSettings } from './services/SettingsStore'
-import { skillService, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
+import { skillService, skillImporter, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
@@ -204,6 +204,15 @@ app.whenReady().then(async () => {
   void registerAgentToolsHandlers()
   registerSkillsHandlers({
     svc: skillService,
+    importer: skillImporter,
+    pick: async (kind) => {
+      const r = await dialog.showOpenDialog({
+        title: kind === 'folder' ? 'Import a skill folder' : 'Import a skill .zip',
+        properties: kind === 'folder' ? ['openDirectory'] : ['openFile'],
+        ...(kind === 'zip' ? { filters: [{ name: 'Zip archive', extensions: ['zip'] }] } : {}),
+      })
+      return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
+    },
     readSettings: () => readAppSettings().skills,
     writeSettings: (skills) => writeAppSettings({ skills }),
     changed: broadcastSkillsChanged,

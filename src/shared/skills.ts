@@ -55,6 +55,29 @@ export interface SkillCommandRow {
   lastUsedAt?: number
 }
 
+/** Import review (§07). */
+export interface SkillImportCandidate {
+  /** Folder of the skill inside the import ('' = the root). */
+  dir: string
+  name: string
+  description: string
+  files: Array<{ path: string; bytes: number; kind: SkillFileKind }>
+  errors: string[]
+  warnings: string[]
+  /** An installed skill already has this name (offer replace / keep both / skip). */
+  collision: boolean
+  /** The installed one is built-in: it can only be kept both (renamed). */
+  collisionBuiltin: boolean
+}
+
+export interface SkillImportPreview {
+  importId: string
+  source: { kind: 'folder' | 'zip' | 'paste' | 'github'; url?: string; ref?: string; label: string }
+  skills: SkillImportCandidate[]
+}
+
+export type SkillImportChoice = 'install' | 'replace' | 'rename' | 'skip'
+
 export interface SkillFileInfo { path: string; tokens: number; bytes: number; kind: SkillFileKind }
 export type SkillFileKind = 'instructions' | 'resource' | 'script' | 'binary'
 

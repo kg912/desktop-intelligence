@@ -4,6 +4,7 @@ import {
   fmtTokens, tierLabel, type SkillFileInfo, type SkillsSettings, type SkillSummary,
 } from '../../../../shared/skills'
 import type { SkillsBrowserTab } from '../../lib/skillHistory'
+import { SkillImportDialog } from './SkillImportDialog'
 import './skillsPanel.css'
 
 /**
@@ -150,7 +151,16 @@ function Security({ sk }: { sk: SkillSummary }) {
   )
 }
 
-function Source({ sk }: { sk: SkillSummary }) {
+function Source({ sk, onReimport }: { sk: SkillSummary; onReimport: (url: string) => void }) {
+  const [upd, setUpd] = useState<string | null>(null)
+  const [newer, setNewer] = useState(false)
+  useEffect(() => { setUpd(null); setNewer(false) }, [sk.slug, sk.sourceRef])
+  const check = () => {
+    setUpd('Checking…')
+    window.api.skillsCheckUpdate(sk.slug)
+      .then((r) => { setNewer(r.updateAvailable); setUpd(r.updateAvailable ? `A newer commit is available (${r.latestRef.slice(0, 7)}). Updates are never applied silently: review it as a re-import.` : `Up to date (${r.currentRef.slice(0, 7)}).`) })
+      .catch((e) => setUpd(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')))
+  }
   return (
     <div className="skp-pad">
       <dl className="skp-kv">
@@ -161,6 +171,13 @@ function Source({ sk }: { sk: SkillSummary }) {
         <dt>Installed</dt><dd>{new Date(sk.installedAt).toLocaleString()}</dd>
         <dt>Updated</dt><dd>{new Date(sk.updatedAt).toLocaleString()}</dd>
       </dl>
+      {sk.sourceUrl?.startsWith('https://github.com/') && (
+        <div className="skp-btns skp-start skp-mt">
+          <button className="skp-btn" onClick={check}>Check for update</button>
+          {newer && <button className="skp-btn skp-btn-red" onClick={() => onReimport(sk.sourceUrl!)}>Review update</button>}
+        </div>
+      )}
+      {upd && <p className="skp-hint skp-mt" role="status">{upd}</p>}
     </div>
   )
 }
@@ -173,6 +190,7 @@ export function SkillsSettingsPanel() {
   const [sel, setSel] = useState<string | null>(pendingSkillSelection.value?.slug ?? null)
   const [tab, setTab] = useState<SkillsBrowserTab>(pendingSkillSelection.value?.tab ?? 'overview')
   const [error, setError] = useState<string | null>(null)
+  const [importing, setImporting] = useState<{ url?: string } | null>(null)
 
   const refresh = useCallback(() => {
     window.api.skillsList().then(setList).catch(() => setList([]))
@@ -214,8 +232,10 @@ export function SkillsSettingsPanel() {
           <h2 className="skp-h">Skills</h2>
           <p className="skp-hint">Instructions the model loads only when a task needs them: type /name, or let the model call load_skill.</p>
         </div>
+        <div className="skp-btns"><button className="skp-btn" onClick={() => setImporting({})}>Import</button></div>
       </div>
       {settings && <SettingsBlock s={settings} save={save} />}
+      {importing && <SkillImportDialog initialUrl={importing.url} onClose={() => { setImporting(null); refresh() }} />}
       {error && <div className="skp-error" role="alert">{error}</div>}
       <div className="skp-browser">
         <div className="skp-side">
@@ -262,7 +282,7 @@ export function SkillsSettingsPanel() {
             {tab === 'files' && <Files sk={sk} />}
             {tab === 'impact' && <Impact sk={sk} />}
             {tab === 'security' && <Security sk={sk} />}
-            {tab === 'source' && <Source sk={sk} />}
+            {tab === 'source' && <Source sk={sk} onReimport={(url) => setImporting({ url })} />}
           </div>
         )}
       </div>

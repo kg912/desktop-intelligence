@@ -6,6 +6,7 @@ import { IPC_CHANNELS } from '../../shared/types'
 import { sanitizeSkillsSettings, type SkillCommandRow, type SkillsSettings, type SkillSummary } from '../../shared/skills'
 export type { SkillCommandRow }
 import type { SkillService } from '../services/skills/SkillService'
+import type { ImportChoice, ImportSource, SkillImporter } from '../services/skills/SkillImporter'
 
 /**
  * The composer list (§05 "What it lists"): enabled skills, plus enabled-but-locked ones (dimmed, with the reason).
@@ -24,6 +25,9 @@ export function commandRows(list: SkillSummary[], settings: SkillsSettings): Ski
 
 export function registerSkillsHandlers(d: {
   svc: () => SkillService
+  importer: () => SkillImporter
+  /** Native picker for folder / .zip imports; null when cancelled. */
+  pick: (kind: 'folder' | 'zip') => Promise<string | null>
   readSettings: () => unknown
   writeSettings: (s: SkillsSettings) => void
   /** Broadcast skills:changed (settings change the list: master switch, prompt split). */
@@ -45,6 +49,19 @@ export function registerSkillsHandlers(d: {
   h(IPC_CHANNELS.SKILLS_NO_AUTO, (slug: string, noAuto: boolean) => d.svc().setNoAuto(slug, noAuto !== false))
   h(IPC_CHANNELS.SKILLS_VERSION_STATE, (items: Array<{ slug: string; contentHash: string }>) =>
     (Array.isArray(items) ? items : []).map((i) => d.svc().versionState(String(i.slug), String(i.contentHash ?? ''))))
+  // Import (§07): folder and zip paths come only from the native picker in main, never from the renderer.
+  h(IPC_CHANNELS.SKILLS_IMPORT_PREVIEW, async (src: { kind: ImportSource['kind']; text?: string; url?: string }) => {
+    if (src?.kind === 'folder' || src?.kind === 'zip') {
+      const path = await d.pick(src.kind)
+      return path ? d.importer().preview({ kind: src.kind, path }) : null
+    }
+    if (src?.kind === 'paste') return d.importer().preview({ kind: 'paste', text: String(src.text ?? '') })
+    if (src?.kind === 'github') return d.importer().preview({ kind: 'github', url: String(src.url ?? '') })
+    throw new Error('Unknown import source')
+  })
+  h(IPC_CHANNELS.SKILLS_IMPORT_COMMIT, (importId: string, choices: Record<string, ImportChoice>) => d.importer().commit(String(importId), choices ?? {}))
+  h(IPC_CHANNELS.SKILLS_IMPORT_CANCEL, (importId: string) => d.importer().cancel(String(importId)))
+  h(IPC_CHANNELS.SKILLS_CHECK_UPDATE, (slug: string) => d.importer().checkUpdate(String(slug)))
   h(IPC_CHANNELS.SKILLS_GET_SETTINGS, () => settings())
   h(IPC_CHANNELS.SKILLS_SAVE_SETTINGS, (raw: unknown) => {
     const s = sanitizeSkillsSettings(raw)
