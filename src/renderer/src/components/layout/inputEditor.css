@@ -1,0 +1,59 @@
+/* Composer editor: a transparent textarea over a highlight mirror (specs/INPUT_BOX_SPEC.html §3, option A).
+   Both layers carry .ie-layer, so font, size, line height, padding, wrapping and width are identical.
+   No animation, no will-change, no backdrop-filter, no content-visibility here (spec P7). */
+
+.ie-wrap { position: relative; flex: 1 1 0%; min-width: 0; }
+
+.ie-layer {
+  font: inherit;
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  text-align: start;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  padding: 1px 0;
+}
+
+.ie-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: #f5f5f5;
+}
+
+.ie-input {
+  position: relative;
+  z-index: 1;
+  display: block;
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: #f5f5f5;
+  max-height: min(200px, 35vh);
+  /* A visible scrollbar would narrow the textarea's content box and make the layers wrap differently. */
+  scrollbar-width: none;
+}
+.ie-input::-webkit-scrollbar { display: none; }
+.ie-input::selection { background: rgba(220, 38, 38, 0.35); color: transparent; }
+
+/* Tier "off" (very long text) and IME composition: the textarea shows its own text, the mirror steps aside. */
+.ie-wrap[data-ie-tier="off"] .ie-mirror,
+.ie-wrap[data-composing] .ie-mirror { display: none; }
+.ie-wrap[data-ie-tier="off"] .ie-input,
+.ie-wrap[data-composing] .ie-input { color: #f5f5f5; }
+.ie-wrap[data-ie-tier="off"] .ie-input::selection,
+.ie-wrap[data-composing] .ie-input::selection { color: #f5f5f5; }

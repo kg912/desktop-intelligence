@@ -13,7 +13,7 @@ import { Paperclip, ArrowUp, Square, X, FileText, ImageIcon, AlertCircle, Zap, B
 import { cn } from '../../lib/utils'
 import { useModelStore } from '../../store/ModelStore'
 import { isStreamingSignal } from '../../signals/chatSignals'
-import { InputTextArea } from './InputTextArea'
+import { InputEditor } from './InputEditor'
 import { SearchSelector } from './SearchSelector'
 import type { ChatMode } from '../../../../shared/types'
 
@@ -157,6 +157,8 @@ export interface InputBarProps {
 
 const MAX_TEXTAREA_HEIGHT = 200
 const MIN_TEXTAREA_HEIGHT = 24
+/** The field grows to the smaller of 200 px and 35% of the window (spec §9); innerHeight is not a layout read. */
+const maxFieldHeight = () => Math.min(MAX_TEXTAREA_HEIGHT, Math.floor(window.innerHeight * 0.35))
 
 export const InputBar = memo(function InputBar({
   onSend,
@@ -348,7 +350,8 @@ export const InputBar = memo(function InputBar({
     prevNewlineCountRef.current = newlines
 
     // Fast Path: if already at max height and only appending text, skip measuring/resizing
-    const isAtMaxHeight = el.style.height === `${MAX_TEXTAREA_HEIGHT}px`
+    const maxHeight = maxFieldHeight()
+    const isAtMaxHeight = el.style.height === `${maxHeight}px`
     const isGrowing = currentText.length >= prevLength && newlines >= prevNewlines
     if (isAtMaxHeight && isGrowing) {
       return
@@ -361,7 +364,7 @@ export const InputBar = memo(function InputBar({
       if (needsShrinkCheck) el.style.height = `${MIN_TEXTAREA_HEIGHT}px`
       
       const scrollHeight = el.scrollHeight
-      const targetHeightVal = Math.min(scrollHeight, MAX_TEXTAREA_HEIGHT)
+      const targetHeightVal = Math.min(scrollHeight, maxHeight)
       const targetHeight = `${targetHeightVal}px`
       
       if (prevHeight !== targetHeight) {
@@ -371,7 +374,7 @@ export const InputBar = memo(function InputBar({
       }
 
       // Manage overflow state directly on DOM node to prevent render pipeline overhead
-      const targetOverflow = scrollHeight > MAX_TEXTAREA_HEIGHT ? 'auto' : 'hidden'
+      const targetOverflow = scrollHeight > maxHeight ? 'auto' : 'hidden'
       if (el.style.overflowY !== targetOverflow) {
         el.style.overflowY = targetOverflow
       }
@@ -452,7 +455,7 @@ export const InputBar = memo(function InputBar({
         className="overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out"
         style={{ maxHeight: sizeError ? '200px' : '0px', opacity: sizeError ? 1 : 0 }}
       >
-        <div className="px-4 pt-3 flex items-center gap-2">
+        <div className="pl-3.5 pr-4 pt-3 flex items-center gap-2">
           <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 text-red-500" />
           <span className="text-xs text-red-400">{sizeError}</span>
           <button onClick={() => setSizeError(null)} className="ml-auto text-content-muted hover:text-content-secondary">
@@ -466,7 +469,7 @@ export const InputBar = memo(function InputBar({
         className="overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out"
         style={{ maxHeight: attachments.length > 0 ? '200px' : '0px', opacity: attachments.length > 0 ? 1 : 0 }}
       >
-        <div className="px-4 pt-3 flex flex-wrap gap-2">
+        <div className="pl-3.5 pr-4 pt-3 flex flex-wrap gap-2">
           {attachments.map((a) => (
             <AttachmentBadge
               key={a.id}
@@ -477,8 +480,14 @@ export const InputBar = memo(function InputBar({
         </div>
       </div>
 
-      {/* Input row */}
-      <div className="flex items-end gap-2 px-3 py-3">
+      {/* Input row — text starts at the shared 14px edge; no leading icon (spec §9) */}
+      <div className="flex items-end gap-2 pl-3.5 pr-3 py-3">
+        <InputEditor
+          handleKeyDown={handleKeyDown}
+          textareaRef={textareaRef}
+          textAreaSignal={textAreaSignal}
+          placeholder={multiAgentMode ? 'Describe a complex task for the agent network…' : undefined}
+        />
         <button
           onClick={() => fileInputRef.current?.click()}
           disabled={multiAgentMode}
@@ -496,12 +505,6 @@ export const InputBar = memo(function InputBar({
           multiple
           className="hidden"
           onChange={handleFileInput}
-        />
-        <InputTextArea
-          handleKeyDown={handleKeyDown}
-          textareaRef={textareaRef}
-          textAreaSignal={textAreaSignal}
-          placeholder={multiAgentMode ? 'Describe a complex task for the agent network…' : undefined}
         />
         <button
           onClick={isStreaming ? onAbort : handleSend}
@@ -531,7 +534,7 @@ export const InputBar = memo(function InputBar({
       </div>
 
       {/* Helper row */}
-      <div className="px-3 pb-2.5 flex items-center justify-between gap-2">
+      <div className="pl-3.5 pr-3 pb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             onClick={() => setThinkingMode(thinkingMode === 'thinking' ? 'fast' : 'thinking')}
@@ -615,7 +618,7 @@ export const InputBar = memo(function InputBar({
         >
           {disabled && lockedMessage && (
             <div
-              className="flex items-center gap-2 px-4 pt-2.5 text-[11px] text-accent-300"
+              className="flex items-center gap-2 pl-3.5 pr-4 pt-2.5 text-[11px] text-accent-300"
               role="status"
               data-testid="input-locked-message"
             >
