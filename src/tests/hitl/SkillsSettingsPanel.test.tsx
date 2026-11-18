@@ -1,0 +1,68 @@
+// SKILLS spec §06 browser + §12 settings: list with filters and counts, enable switch (refusal shown in words),
+// detail tabs, files viewer, master switch and the prompt-split flag (saved, default off), opening at a skill.
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest'
+import { render, fireEvent, act, cleanup, waitFor } from '@testing-library/react'
+import { SkillsSettingsPanel, pendingSkillSelection } from '../../renderer/src/components/settings/SkillsSettingsPanel'
+import { defaultSkillsSettings, type SkillSummary } from '../../shared/skills'
+
+const sk = (slug: string, o: Partial<SkillSummary> = {}): SkillSummary => ({
+  id: slug, slug, description: `About ${slug}`, origin: 'created', enabled: true, tier: 'low', trustState: 'ready',
+  indexTokens: 12, bodyTokens: 900, contentHash: 'abcdef1234567890', installedAt: 0, updatedAt: 0, ...o,
+})
+let api: Record<string, ReturnType<typeof vi.fn>>
+beforeEach(() => {
+  api = {
+    skillsList: vi.fn(async () => [sk('charts-echarts', { origin: 'builtin', tier: 'builtin', inBasePrompt: true }), sk('weekly-report'), sk('repo-triage', { origin: 'imported', tier: 'elevated', enabled: false })]),
+    skillsBudget: vi.fn(async () => ({ indexTokens: 12, indexCap: 1500, bodyBudget: 4000, indexEntries: 1 })),
+    skillsGetSettings: vi.fn(async () => defaultSkillsSettings()),
+    skillsSaveSettings: vi.fn(async (s) => s),
+    skillsSetEnabled: vi.fn(async () => { throw new Error("Error invoking remote method 'skills:set-enabled': Error: \"repo-triage\" is rated elevated: enable it with an override") }),
+    skillsFiles: vi.fn(async () => [{ path: 'SKILL.md', tokens: 900, bytes: 3000, kind: 'instructions' }, { path: 'scripts/run.sh', tokens: 4, bytes: 9, kind: 'script' }, { path: 'logo.png', tokens: 0, bytes: 2048, kind: 'binary' }]),
+    skillsFileText: vi.fn(async () => 'echo hi'),
+    skillsRemove: vi.fn(async () => {}),
+    onSkillsChanged: vi.fn(() => () => {}),
+  }
+  ;(window as any).api = api
+})
+afterEach(() => cleanup())
+
+const items = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.querySelector('.skp-n1 span')!.textContent)
+
+describe('Skills browser', () => {
+  it('lists every skill with filters and counts; built-ins in the base prompt have no switch', async () => {
+    render(<SkillsSettingsPanel />)
+    await waitFor(() => expect(items()).toEqual(['charts-echarts', 'weekly-report', 'repo-triage']))
+    expect([...document.querySelectorAll('.skp-seg button')].map((b) => b.textContent)).toEqual(['All 3', 'Built-in 1', 'Created 1', 'Imported 1'])
+    expect(document.querySelectorAll('[role="option"]')[0].textContent).toContain('in base prompt')
+    act(() => { fireEvent.click(document.querySelectorAll('.skp-seg button')[3]) })
+    expect(items()).toEqual(['repo-triage'])
+  })
+
+  it('a refused enable shows the reason in words', async () => {
+    render(<SkillsSettingsPanel />)
+    await waitFor(() => expect(items().length).toBe(3))
+    act(() => { fireEvent.click(document.querySelector('[aria-label="Enable repo-triage"]')!) })
+    await waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toBe('"repo-triage" is rated elevated: enable it with an override'))
+    expect(api.skillsSetEnabled).toHaveBeenCalledWith('repo-triage', true)
+  })
+
+  it('opens at the skill and tab a chat row asked for; Files lists kinds and opens a text file', async () => {
+    pendingSkillSelection.value = { slug: 'weekly-report', tab: 'files' }
+    render(<SkillsSettingsPanel />)
+    await waitFor(() => expect(document.querySelector('.skp-name')!.textContent).toBe('weekly-report'))
+    await waitFor(() => expect([...document.querySelectorAll('.skp-files li')].map((l) => l.textContent)).toEqual(['SKILL.mdinstructions900 tok', 'scripts/run.shscript4 tok', 'logo.pngcannot be screened2,048 B']))
+    act(() => { fireEvent.click(document.querySelectorAll('.skp-files button')[1]) })
+    await waitFor(() => expect(document.querySelector('.skp-viewer')!.textContent).toBe('echo hi'))
+    expect(api.skillsFileText).toHaveBeenCalledWith('weekly-report', 'scripts/run.sh')
+    expect(pendingSkillSelection.value).toBeNull()
+  })
+
+  it('master switch and the split flag save through skills:save-settings (split stays off by default)', async () => {
+    render(<SkillsSettingsPanel />)
+    await waitFor(() => expect(document.querySelector('[aria-label="Use skills"]')).not.toBeNull())
+    act(() => { fireEvent.click(document.querySelector('[aria-label="Use skills"]')!) })
+    await waitFor(() => expect(api.skillsSaveSettings).toHaveBeenCalledWith({ ...defaultSkillsSettings(), enabled: false }))
+    act(() => { fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Prompt budget'))!) })
+    expect(document.querySelector('[aria-label="Split the base prompt"]')!.getAttribute('aria-checked')).toBe('false')
+  })
+})

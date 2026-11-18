@@ -1,0 +1,54 @@
+/* Skill rail rows (specs/designs/skill-chat-mockups.html): same 13 px mono headers as thinking and search.
+   No green anywhere; amber only for unscanned/moderate, red only for blocked or failed. */
+.skr { min-width: 0; }
+.skr-hd { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: none; border: 0; padding: 0; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.skr-static { cursor: default; }
+.skr-k, .skr-nm, .skr-meta, .skr-live { font: 500 13px/1 'SF Mono', 'Fira Code', ui-monospace, Menlo, monospace; }
+.skr-k { color: rgba(255, 255, 255, 0.4); transition: color 0.1s; }
+.skr-hd:hover .skr-k { color: rgba(255, 255, 255, 0.6); }
+.skr-nm { color: rgba(255, 255, 255, 0.88); }
+.skr-meta { font-weight: 400; color: rgba(255, 255, 255, 0.22); }
+.skr-amb { color: rgba(255, 183, 77, 0.85); }
+.skr-err { color: rgb(255, 77, 77); }
+.skr-dim { color: rgba(255, 255, 255, 0.22) !important; }
+.skr-gone { color: rgba(255, 255, 255, 0.4); }
+.skr-live { font-weight: 400; letter-spacing: 0.03em; word-spacing: 0.12em; }
+.skr-chev { width: 10px; height: 10px; color: rgba(255, 255, 255, 0.22); transition: transform 0.15s; flex: none; }
+.skr-open { transform: rotate(90deg); }
+.skr-hd:hover .skr-chev { color: rgba(255, 255, 255, 0.4); }
+.skr-chip { display: inline-flex; align-items: center; gap: 6px; font: 500 11px/1 'SF Mono', 'Fira Code', ui-monospace, Menlo, monospace;
+  border-radius: 5px; padding: 3px 7px; margin: -3px 0; border: 0.5px solid rgba(255, 255, 255, 0.09); color: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.02); white-space: nowrap; }
+.skr-chip i { display: block; width: 6px; height: 6px; border-radius: 50%; }
+.skr-tag { color: rgba(255, 255, 255, 0.4); }
+.skr-body { padding-top: 8px; }
+.skr-kv { display: grid; grid-template-columns: 78px 1fr; gap: 5px 10px; font: 11px/1.55 'SF Mono', ui-monospace, Menlo, monospace;
+  color: rgba(255, 255, 255, 0.4); margin: 0 0 8px; }
+.skr-kv dt { color: rgba(255, 255, 255, 0.22); }
+.skr-kv dd { margin: 0; color: rgba(255, 255, 255, 0.6); min-width: 0; overflow-wrap: anywhere; }
+.skr-files { font: 11px/1.7 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.4); margin: 0 0 8px; padding: 0; list-style: none; }
+.skr-files li { display: flex; gap: 10px; justify-content: space-between; }
+.skr-files li span:last-child { color: rgba(255, 255, 255, 0.22); white-space: nowrap; }
+.skr-prevtog { font: 10.5px 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.4); background: none;
+  border: 0.5px solid rgba(255, 255, 255, 0.09); border-radius: 5px; padding: 3px 8px; cursor: pointer; }
+.skr-prevtog:hover { color: rgba(255, 255, 255, 0.6); border-color: rgba(255, 255, 255, 0.16); }
+.skr-pv { margin: 8px 0 0; max-height: 150px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 0.5px solid rgba(255, 255, 255, 0.09);
+  background: #0c0c0c; border-radius: 8px; padding: 10px 12px; font: 11px/1.55 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.6); }
+.skr-acts { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 9px; }
+.skr-lnk { font: 10.5px 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.4); background: none; border: 0; padding: 0;
+  cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, 0.2); }
+.skr-lnk:hover { color: rgba(255, 255, 255, 0.6); }
+.skr-red { color: #ff8a80; text-decoration-color: rgba(255, 82, 82, 0.4); }
+.skr-errt { font: 11px/1.6 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 77, 77, 0.6); margin: 6px 0 0; }
+.skr-errt b { font-weight: 500; color: rgba(255, 77, 77, 0.85); }
+.skr-callout { border-left: 2px solid #ffb74d; background: rgba(255, 152, 0, 0.06); border-radius: 0 6px 6px 0; padding: 8px 12px;
+  font-size: 12px; line-height: 1.6; color: rgba(255, 255, 255, 0.6); margin: 0 0 8px; }
+.skr-callout-red { border-color: #ff5252; background: rgba(255, 82, 82, 0.06); }
+.skr-callout b { color: rgba(255, 255, 255, 0.88); font-weight: 500; }
+.skr-mb { margin-bottom: 8px; }
+.skr-mrow { padding: 8px 0; border-top: 0.5px solid rgba(255, 255, 255, 0.05); }
+.skr-mrow:first-child { border-top: 0; padding-top: 2px; }
+.skr-mrow .skr-nm { font-size: 12.5px; }
+.skr-loading { display: flex; align-items: center; }
+.skill-cmd { color: #ef9a9a; }

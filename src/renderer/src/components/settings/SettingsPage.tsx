@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
-import { Settings, Globe, Info, Plug, Server, Bug, Database, Workflow, FolderLock } from "lucide-react";
+import { Settings, Globe, Info, Plug, Server, Bug, Database, Workflow, FolderLock, BookOpen } from "lucide-react";
+import { SkillsSettingsPanel } from "./SkillsSettingsPanel";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { MCPSettingsPanel } from "./MCPSettingsPanel";
 import { McpToolsPanel } from "./McpToolsPanel";
@@ -10,7 +11,7 @@ import { MultiAgentSettingsPanel } from "./MultiAgentSettingsPanel";
 import { FsAccessSettingsPanel } from "./FsAccessSettingsPanel";
 import { version, author } from "../../../../../package.json";
 
-export type SettingsTab = "model" | "websearch" | "tools" | "files" | "backend" | "rag" | "agents" | "debug" | "about";
+export type SettingsTab = "model" | "websearch" | "tools" | "files" | "skills" | "backend" | "rag" | "agents" | "debug" | "about";
 
 interface SettingsPageProps {
   onClose: () => void;
@@ -245,6 +246,12 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
               onClick={() => setTab("files")}
             />
             <TabItem
+              icon={<BookOpen size={15} />}
+              label="Skills"
+              active={tab === "skills"}
+              onClick={() => setTab("skills")}
+            />
+            <TabItem
               icon={<Server size={15} />}
               label="Backend"
               active={tab === "backend"}
@@ -282,12 +289,13 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
       <div className="flex-1 overflow-y-auto">
         <div
           className="mx-auto px-12 pb-8 w-full"
-          style={{ maxWidth: 720, paddingTop }}
+          style={{ maxWidth: tab === "skills" ? 980 : 720, paddingTop: tab === "skills" ? 40 : paddingTop }}
         >
           {tab === "model"     && <ModelSettingsPanel onReloadingChange={handleReloadingChange} />}
           {tab === "websearch" && <MCPSettingsPanel />}
           {tab === "tools"     && <McpToolsPanel />}
           {tab === "files"     && <FsAccessSettingsPanel />}
+          {tab === "skills"    && <SkillsSettingsPanel />}
           {tab === "backend"   && <InferenceProviderSettingsPanel />}
           {tab === "rag"       && <RagSettings />}
           {tab === "agents"    && <MultiAgentSettingsPanel />}

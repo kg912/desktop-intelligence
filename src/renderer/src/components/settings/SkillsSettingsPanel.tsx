@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
+import {
+  fmtTokens, tierLabel, type SkillFileInfo, type SkillsSettings, type SkillSummary,
+} from '../../../../shared/skills'
+import type { SkillsBrowserTab } from '../../lib/skillHistory'
+import './skillsPanel.css'
+
+/**
+ * Settings → Skills (SKILLS spec §06 browser, §12 settings; mockup 1). Lists built-in, created and imported skills
+ * with filters, an enable switch, tier badge and token cost; the detail pane has Overview, Files, Prompt impact,
+ * Security and Source tabs. The renderer never reads skill files itself: every view goes through skills:* IPC.
+ */
+
+/** Set by a chat row's "Open in Skills browser" before Settings opens (Layout owns the event). */
+export const pendingSkillSelection: { value: { slug?: string; tab?: SkillsBrowserTab } | null } = { value: null }
+
+type Filter = 'all' | 'builtin' | 'created' | 'imported'
+const TABS: Array<[SkillsBrowserTab, string]> = [['overview', 'Overview'], ['files', 'Files'], ['impact', 'Prompt impact'], ['security', 'Security'], ['source', 'Source']]
+
+export function TierBadge({ tier }: { tier: SkillSummary['tier'] }) {
+  if (tier === 'builtin') return null
+  const cls = tier === 'moderate' ? 'skp-t-mod' : tier === 'elevated' ? 'skp-t-elev' : tier === 'high' ? 'skp-t-hi' : tier === 'review' ? 'skp-t-rev' : 'skp-t-grey'
+  return <span className={`skp-tier ${cls}`}>{tierLabel(tier)}</span>
+}
+
+export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      role="switch" aria-label={label} aria-checked={checked} disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onChange(!checked) }}
+      className={`skp-sw${checked ? ' skp-sw-on' : ''}`}
+    />
+  )
+}
+
+function ago(ms: number): string {
+  const s = Math.max(0, (Date.now() - ms) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)} minutes ago`
+  if (s < 86400) return `${Math.round(s / 3600)} hours ago`
+  return `${Math.round(s / 86400)} days ago`
+}
+
+function NumberField({ label, value, min, max, onCommit }: { label: string; value: number; min: number; max: number; onCommit: (n: number) => void }) {
+  const [v, setV] = useState(String(value))
+  useEffect(() => setV(String(value)), [value])
+  return (
+    <label className="skp-num">
+      <span>{label}</span>
+      <input type="number" min={min} max={max} value={v} onChange={(e) => setV(e.target.value)}
+        onBlur={() => { const n = Number(v); if (Number.isFinite(n)) onCommit(n); else setV(String(value)) }} />
+    </label>
+  )
+}
+
+function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<SkillsSettings>) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="skp-settings">
+      <div className="skp-row">
+        <div><div className="skp-title">Use skills</div><div className="skp-hint">Off: no skill index in the prompt, no load_skill tool, and /commands are sent as plain text.</div></div>
+        <Switch label="Use skills" checked={s.enabled} onChange={(enabled) => save({ enabled })} />
+      </div>
+      <button className="skp-more" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Prompt budget and experimental options
+      </button>
+      {open && (
+        <div className="skp-adv">
+          <div className="skp-grid">
+            <NumberField label="Index entries (max)" value={s.indexMaxEntries} min={0} max={200} onCommit={(indexMaxEntries) => save({ indexMaxEntries })} />
+            <NumberField label="Index tokens (max)" value={s.indexMaxTokens} min={100} max={10000} onCommit={(indexMaxTokens) => save({ indexMaxTokens })} />
+            <NumberField label="Skill bodies per turn (tokens)" value={s.bodyBudgetTokens} min={500} max={32000} onCommit={(bodyBudgetTokens) => save({ bodyBudgetTokens })} />
+          </div>
+          <div className="skp-row">
+            <div><div className="skp-title">Split the base prompt into built-in skills <span className="skp-exp">experimental</span></div>
+              <div className="skp-hint">Chart, diagram, SVG and stock-tool rules leave the system prompt and load as skills when needed. Off until a chart-quality comparison shows no regression.</div></div>
+            <Switch label="Split the base prompt" checked={s.promptSplit} onChange={(promptSplit) => save({ promptSplit })} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Overview({ sk, budget }: { sk: SkillSummary; budget: { indexTokens: number; indexCap: number; bodyBudget: number } | null }) {
+  return (
+    <div className="skp-pad">
+      <p className="skp-desc">{sk.description}</p>
+      {sk.lockReason && <div className="skp-callout"><Lock size={11} /> {sk.lockReason}</div>}
+      <dl className="skp-kv">
+        <dt>Activation</dt><dd>Slash · model-invoked</dd>
+        <dt>Index cost</dt><dd className="skp-mono">{sk.indexTokens.toLocaleString()} tokens (in the prompt while enabled)</dd>
+        <dt>Body cost</dt><dd className="skp-mono">{sk.bodyTokens.toLocaleString()} tokens (only when active)</dd>
+        <dt>Last used</dt><dd>{sk.lastUsedAt ? `${ago(sk.lastUsedAt)} · ${sk.useCount} load${sk.useCount === 1 ? '' : 's'}` : 'never'}</dd>
+      </dl>
+      {budget && (
+        <>
+          <div className="skp-cap">Prompt budget (all enabled skills)</div>
+          <div className="skp-meter"><i style={{ width: `${Math.min(100, (budget.indexTokens / Math.max(1, budget.indexCap)) * 100)}%` }} /></div>
+          <div className="skp-mono skp-sub">index {budget.indexTokens.toLocaleString()} / {budget.indexCap.toLocaleString()} tok · bodies up to {budget.bodyBudget.toLocaleString()} tok per turn</div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Files({ sk }: { sk: SkillSummary }) {
+  const [files, setFiles] = useState<SkillFileInfo[]>([])
+  const [viewing, setViewing] = useState<{ path: string; text: string | null } | null>(null)
+  useEffect(() => { window.api.skillsFiles(sk.slug).then(setFiles).catch(() => setFiles([])); setViewing(null) }, [sk.slug, sk.contentHash])
+  return (
+    <div className="skp-pad">
+      <ul className="skp-files">
+        {files.map((f) => (
+          <li key={f.path}>
+            <button disabled={f.kind === 'binary'} onClick={() => window.api.skillsFileText(sk.slug, f.path).then((text) => setViewing({ path: f.path, text }))}>
+              <span className="skp-mono">{f.path}</span>
+              <span className={`skp-kind skp-kind-${f.kind}`}>{f.kind === 'binary' ? 'cannot be screened' : f.kind}</span>
+              <span className="skp-mono skp-sub">{f.kind === 'binary' ? `${f.bytes.toLocaleString()} B` : `${fmtTokens(f.tokens)} tok`}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {viewing && <pre className="skp-viewer" aria-label={`Contents of ${viewing.path}`}>{viewing.text ?? '(cannot be shown)'}</pre>}
+    </div>
+  )
+}
+
+function Impact({ sk }: { sk: SkillSummary }) {
+  return (
+    <div className="skp-pad">
+      <dl className="skp-kv">
+        <dt>Index line</dt><dd className="skp-mono">{sk.indexTokens} tok on every request while enabled</dd>
+        <dt>Body</dt><dd className="skp-mono">{sk.bodyTokens.toLocaleString()} tok on the turns that load it</dd>
+        <dt>Loads</dt><dd>{sk.useCount ?? 0}{sk.lastUsedAt ? ` · last ${ago(sk.lastUsedAt)}` : ''}</dd>
+        {sk.inBasePrompt && <><dt>Note</dt><dd>Its rules are still part of the base prompt (the split option is off), so it costs nothing extra and is not listed.</dd></>}
+      </dl>
+    </div>
+  )
+}
+
+function Security({ sk }: { sk: SkillSummary }) {
+  return (
+    <div className="skp-pad">
+      {sk.origin === 'builtin'
+        ? <p className="skp-desc">Built-in skills ship with the app and are not scanned.</p>
+        : <p className="skp-desc">{sk.tier === 'unscanned' ? 'Not scanned yet. Unscanned skills stay usable; the badge stays visible.' : `Rated ${tierLabel(sk.tier)}${sk.scanLabel === 'rules' ? ' (rules only)' : ''}.`}</p>}
+    </div>
+  )
+}
+
+function Source({ sk }: { sk: SkillSummary }) {
+  return (
+    <div className="skp-pad">
+      <dl className="skp-kv">
+        <dt>Origin</dt><dd>{sk.origin === 'builtin' ? 'Ships with the app' : sk.origin === 'created' ? 'Created in this app' : 'Imported'}</dd>
+        {sk.sourceUrl && <><dt>Source</dt><dd className="skp-mono">{sk.sourceUrl}</dd></>}
+        {sk.sourceRef && <><dt>Pinned commit</dt><dd className="skp-mono">{sk.sourceRef.slice(0, 12)}</dd></>}
+        <dt>Content hash</dt><dd className="skp-mono">{sk.contentHash.slice(0, 12)}…</dd>
+        <dt>Installed</dt><dd>{new Date(sk.installedAt).toLocaleString()}</dd>
+        <dt>Updated</dt><dd>{new Date(sk.updatedAt).toLocaleString()}</dd>
+      </dl>
+    </div>
+  )
+}
+
+export function SkillsSettingsPanel() {
+  const [list, setList] = useState<SkillSummary[]>([])
+  const [settings, setSettings] = useState<SkillsSettings | null>(null)
+  const [budget, setBudget] = useState<{ indexTokens: number; indexCap: number; bodyBudget: number } | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [sel, setSel] = useState<string | null>(pendingSkillSelection.value?.slug ?? null)
+  const [tab, setTab] = useState<SkillsBrowserTab>(pendingSkillSelection.value?.tab ?? 'overview')
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = useCallback(() => {
+    window.api.skillsList().then(setList).catch(() => setList([]))
+    window.api.skillsBudget().then(setBudget).catch(() => setBudget(null))
+  }, [])
+  useEffect(() => {
+    pendingSkillSelection.value = null
+    refresh()
+    window.api.skillsGetSettings().then(setSettings).catch(() => {})
+    return window.api.onSkillsChanged(refresh)
+  }, [refresh])
+
+  const save = (patch: Partial<SkillsSettings>) => {
+    if (!settings) return
+    window.api.skillsSaveSettings({ ...settings, ...patch }).then((s) => { setSettings(s); refresh() }).catch((e) => setError(String(e?.message ?? e)))
+  }
+  const counts = useMemo(() => ({
+    all: list.length,
+    builtin: list.filter((s) => s.origin === 'builtin').length,
+    created: list.filter((s) => s.origin === 'created').length,
+    imported: list.filter((s) => s.origin === 'imported').length,
+  }), [list])
+  const shown = list.filter((s) => filter === 'all' || s.origin === filter)
+  const sk = list.find((s) => s.slug === sel) ?? shown[0] ?? null
+
+  const toggle = (s: SkillSummary, on: boolean) => {
+    setError(null)
+    window.api.skillsSetEnabled(s.slug, on).then(refresh).catch((e) => setError(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
+  }
+  const remove = (s: SkillSummary) => {
+    if (!window.confirm(`Remove ${s.slug}? Its files are deleted from this app's skills folder.`)) return
+    window.api.skillsRemove(s.slug).then(() => { setSel(null); refresh() }).catch((e) => setError(String(e?.message ?? e)))
+  }
+
+  return (
+    <div className="skp" data-skills-panel="">
+      <div className="skp-top">
+        <div>
+          <h2 className="skp-h">Skills</h2>
+          <p className="skp-hint">Instructions the model loads only when a task needs them: type /name, or let the model call load_skill.</p>
+        </div>
+      </div>
+      {settings && <SettingsBlock s={settings} save={save} />}
+      {error && <div className="skp-error" role="alert">{error}</div>}
+      <div className="skp-browser">
+        <div className="skp-side">
+          <div className="skp-seg" role="tablist" aria-label="Filter skills">
+            {(['all', 'builtin', 'created', 'imported'] as Filter[]).map((f) => (
+              <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? 'skp-on' : ''} onClick={() => setFilter(f)}>
+                {f === 'all' ? 'All' : f === 'builtin' ? 'Built-in' : f[0].toUpperCase() + f.slice(1)} {counts[f]}
+              </button>
+            ))}
+          </div>
+          <div role="listbox" aria-label="Skills">
+            {shown.map((s) => (
+              <div key={s.id} role="option" aria-selected={sk?.id === s.id} tabIndex={0}
+                className={`skp-item${sk?.id === s.id ? ' skp-item-on' : ''}${s.lockReason && s.enabled ? ' skp-item-lock' : ''}`}
+                onClick={() => setSel(s.slug)} onKeyDown={(e) => { if (e.key === 'Enter') setSel(s.slug) }}>
+                <div className="skp-n1"><span>{s.slug}</span>{s.origin === 'builtin' ? null : <TierBadge tier={s.tier} />}</div>
+                <div className="skp-n2">
+                  <span>{s.origin === 'builtin' ? 'built-in' : s.origin}</span><span>{fmtTokens(s.bodyTokens)} tok</span>
+                  {s.inBasePrompt ? <span className="skp-inbase">in base prompt</span>
+                    : <Switch label={`Enable ${s.slug}`} checked={s.enabled} onChange={(on) => toggle(s, on)} />}
+                </div>
+              </div>
+            ))}
+            {shown.length === 0 && <div className="skp-empty">No {filter === 'all' ? '' : filter + ' '}skills yet.</div>}
+          </div>
+        </div>
+        {sk && (
+          <div className="skp-main">
+            <div className="skp-pad skp-headrow">
+              <div>
+                <div className="skp-name">{sk.slug}</div>
+                <div className="skp-mono skp-sub">{sk.origin === 'builtin' ? 'built-in' : sk.origin} · /{sk.slug}</div>
+              </div>
+              <div className="skp-btns">
+                {sk.origin !== 'builtin' && <button className="skp-btn" onClick={() => remove(sk)}>Remove</button>}
+              </div>
+            </div>
+            <div className="skp-tabs" role="tablist">
+              {TABS.map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'skp-on' : ''} onClick={() => setTab(k)}>{label}</button>
+              ))}
+            </div>
+            {tab === 'overview' && <Overview sk={sk} budget={budget} />}
+            {tab === 'files' && <Files sk={sk} />}
+            {tab === 'impact' && <Impact sk={sk} />}
+            {tab === 'security' && <Security sk={sk} />}
+            {tab === 'source' && <Source sk={sk} />}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -8,7 +8,10 @@
 import { isRunAnswer } from '../../lib/claimsView'
 import { useState, useEffect, useRef, useMemo, memo } from 'react'
 import { Paperclip, Plug, FileText, BookOpen } from 'lucide-react'
-import { SkillRow } from './SkillRow'
+import { SkillRow, MergedSkillGroup, skillNodeTone } from './SkillRow'
+import type { SkillBlock } from '../../../../shared/skills'
+import { SkillPills } from './SkillPills'
+import { useSkillVersions } from '../../lib/skillHistory'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { ClaimLinkedMarkdown } from './ClaimLinks'
@@ -61,6 +64,8 @@ function UserBubble({ content, attachments }: { content: string; attachments?: M
       <div className="max-w-[72%]">
         {/* Pasted-text cards — collapsed, click to expand (the text is not in content) */}
         {snippets.length > 0 && <MessageSnippets snippets={snippets} />}
+        {/* /skill-name commands, pilled like attachments (SKILLS spec §05 "Slash commands") */}
+        <SkillPills content={content} />
         {/* Attachment pills — rendered above the text bubble */}
         {files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-2 justify-end">
@@ -390,6 +395,7 @@ type SearchBlock = Extract<MessageBlock, { type: 'search' }>
 
 type BlockGroup =
   | { kind: 'merged-search'; blocks: SearchBlock[] }
+  | { kind: 'merged-skill'; blocks: SkillBlock[] }
   | { kind: 'single'; block: MessageBlock; index: number }
 
 function isWebSearchBlock(b: SearchBlock): boolean {
@@ -400,11 +406,20 @@ function isWebSearchBlock(b: SearchBlock): boolean {
 /** Searches merge only with the same provider and Exa type: a change starts a new block. Old blocks (no provider) were Brave. */
 const searchKey = (b: SearchBlock): string => (b.provider === 'exa' ? `exa:${b.mode ?? ''}` : 'brave')
 
-function groupBlocks(blocks: MessageBlock[]): BlockGroup[] {
+function groupBlocks(blocks: MessageBlock[], skillVersions: Record<string, string> = {}): BlockGroup[] {
   const groups: BlockGroup[] = []
   let i = 0
   while (i < blocks.length) {
     const b = blocks[i]
+    // Skills: two or more consecutive loaded skills merge (a failure never merges into a success group).
+    // Rows whose version is earlier or removed stay separate so history says so (mockup tab 5).
+    const mergeable = (x: MessageBlock): boolean => x.type === 'skill' && x.phase === 'done' && (skillVersions[x.id] ?? 'current') === 'current'
+    if (mergeable(b)) {
+      const run: SkillBlock[] = []
+      while (i < blocks.length && mergeable(blocks[i])) run.push(blocks[i++] as SkillBlock)
+      groups.push(run.length === 1 ? { kind: 'single', block: run[0], index: i - 1 } : { kind: 'merged-skill', blocks: run })
+      continue
+    }
     // Only merge done web-search blocks
     if (b.type === 'search' && b.phase === 'done' && isWebSearchBlock(b)) {
       const run: SearchBlock[] = []
@@ -607,7 +622,8 @@ function RailSegment({
   const lastBlock     = blocks[blocks.length - 1]
   const hasLiveSearch = lastBlock?.type === 'search' && (lastBlock as Extract<MessageBlock, { type: 'search' }>).phase === 'searching'
   const doneBlocks    = hasLiveSearch ? blocks.slice(0, -1) : blocks
-  const groups        = groupBlocks(doneBlocks)
+  const skillVersions = useSkillVersions(doneBlocks.filter((b): b is SkillBlock => b.type === 'skill' && b.phase === 'done'))
+  const groups        = groupBlocks(doneBlocks, skillVersions)
 
   const [expandedStates, setExpandedStates] = useState<Record<string, boolean>>({})
   const [scrollableStates, setScrollableStates] = useState<Record<string, boolean>>({})
@@ -621,6 +637,8 @@ function RailSegment({
         let iconType: 'thinking' | 'web-search' | 'mcp' | 'skill'
         if (group.kind === 'merged-search') {
           iconType = 'web-search'
+        } else if (group.kind === 'merged-skill') {
+          iconType = 'skill'
         } else if (group.block.type === 'thinking') {
           iconType = 'thinking'
         } else if (group.block.type === 'skill') {
@@ -630,11 +648,17 @@ function RailSegment({
         }
 
         // Node circle styles — type-default colours only
-        const nodeBackground = iconType === 'mcp' ? 'rgba(229,57,53,0.08)' : 'rgba(255,255,255,0.06)'
-        const nodeBorder     = iconType === 'mcp' ? '0.5px solid rgba(229,57,53,0.35)' : '0.5px solid rgba(255,255,255,0.15)'
+        // Skills: neutral grey like search; amber for unscanned/moderate, red only for blocked or failed (§05).
+        const skillTone = iconType === 'skill'
+          ? skillNodeTone(group.kind === 'merged-skill' ? group.blocks : group.kind === 'single' ? [group.block as SkillBlock] : [])
+          : null
+        const nodeBackground = skillTone === 'red' ? 'rgba(255,82,82,0.12)' : skillTone === 'amber' ? 'rgba(255,152,0,0.1)'
+          : iconType === 'mcp' ? 'rgba(229,57,53,0.08)' : 'rgba(255,255,255,0.06)'
+        const nodeBorder     = skillTone === 'red' ? '0.5px solid rgba(255,82,82,0.45)' : skillTone === 'amber' ? '0.5px solid rgba(255,152,0,0.4)'
+          : iconType === 'mcp' ? '0.5px solid rgba(229,57,53,0.35)' : '0.5px solid rgba(255,255,255,0.15)'
 
         // Per-block props computed before render to avoid inline complexity
-        const globalLastBlock = group.kind === 'merged-search'
+        const globalLastBlock = group.kind === 'merged-search' || group.kind === 'merged-skill'
           ? group.blocks[group.blocks.length - 1]
           : group.block
         const globalIdx    = allBlocks.indexOf(globalLastBlock)
@@ -645,13 +669,17 @@ function RailSegment({
           && group.block.id === allBlocks[allBlocks.length - 1].id
 
         const isThinkingBlock = group.kind === 'single' && group.block.type === 'thinking'
-        const rowKey = group.kind === 'merged-search' ? group.blocks[0].id : group.block.id
+        const rowKey = group.kind === 'merged-search' || group.kind === 'merged-skill' ? group.blocks[0].id : group.block.id
         const isScrollable = scrollableStates[rowKey] ?? false
 
         // Compute default expanded state
         let defaultExpanded = false
         if (group.kind === 'merged-search') {
           defaultExpanded = !hasNonSearch
+        } else if (group.kind === 'merged-skill') {
+          defaultExpanded = false
+        } else if (group.block.type === 'skill') {
+          defaultExpanded = group.block.phase === 'blocked' || group.block.phase === 'error' // only failures open
         } else if (group.block.type === 'thinking') {
           defaultExpanded = isActiveThink
         } else if (group.block.type === 'search') {
@@ -694,7 +722,10 @@ function RailSegment({
                 flexShrink: 0,
                 marginTop: 0,
               }}>
-                {iconType === 'skill' && <BookOpen size={9} style={{ color: 'rgba(255,255,255,0.55)' }} aria-hidden="true" />}
+                {iconType === 'skill' && (
+                  <BookOpen size={9} aria-hidden="true" style={{ color: skillTone === 'red' ? 'rgba(255,82,82,0.95)' : skillTone === 'amber' ? 'rgba(255,183,77,0.9)'
+                    : group.kind === 'single' && skillVersions[group.block.id] === 'removed' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.55)' }} />
+                )}
                 {iconType === 'thinking' && (
                   <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'rgba(255,255,255,0.3)' }} />
                 )}
@@ -766,7 +797,8 @@ function RailSegment({
                   }}
                 />
               )}
-              {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} />}
+              {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} expanded={isExpanded} onToggle={handleToggle} />}
+              {group.kind === 'merged-skill' && <MergedSkillGroup blocks={group.blocks} expanded={isExpanded} onToggle={handleToggle} />}
               {group.kind === 'single' && group.block.type === 'search' && (
                 <ToolCallNotification
                   phase={group.block.phase}
@@ -901,7 +933,8 @@ function AssistantBubble({
               //     done search: tool fired before any answer tokens so isStreaming
               //     never flipped true, but model is still running
               const active = isStreaming || (!isStreaming && !isThinking && !isSearching && hasBlocks)
-              if (!active) return null
+              // A finished turn (stats or an error recorded) is never "working", e.g. a skill row with no answer.
+              if (!active || stats || error) return null
               if (blocks.some(b => b.type === 'answer')) return null
               if (blocks.length === 0) return null
               const last = blocks[blocks.length - 1]
@@ -909,6 +942,8 @@ function AssistantBubble({
               if (last.type === 'search' && last.phase === 'searching') return null
               // Active thinking: ThinkingAccordion already shows Reasoning
               if (last.type === 'thinking') return null
+              // A skill being read already shimmers "Reading X skill"
+              if (last.type === 'skill' && last.phase === 'loading') return null
               return <WorkingIndicator />
             })()}
           </>

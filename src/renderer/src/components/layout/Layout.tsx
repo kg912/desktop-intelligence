@@ -1,4 +1,6 @@
 import type { SnippetAttachment } from '../../../../shared/snippets'
+import { OPEN_SKILLS_EVENT, SKILL_CHAT_EVENT, type SkillsBrowserTab } from '../../lib/skillHistory'
+import { pendingSkillSelection } from '../settings/SkillsSettingsPanel'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { uuid } from '../../lib/uuid'
@@ -79,6 +81,23 @@ export function Layout() {
   // ── Chat history list (sidebar) ───────────────────────────────
   const [chats,        setChats]        = useState<Chat[]>([])
   const [activeChatId, setActiveChatId] = useState<string | null>(null)
+
+  // ── Skills: chat rows open the browser and act on this chat (lib/skillHistory events) ──
+  useEffect(() => {
+    const open = (e: Event): void => {
+      pendingSkillSelection.value = (e as CustomEvent<{ slug?: string; tab?: SkillsBrowserTab }>).detail ?? null
+      setSettingsTab('skills')
+      setSettingsOpen(true)
+    }
+    const act = (e: Event): void => {
+      const d = (e as CustomEvent<{ kind: 'disable' | 'no-auto'; slug: string }>).detail
+      if (d.kind === 'no-auto') void window.api.skillsNoAuto(d.slug, true)
+      else if (activeChatId) void window.api.skillsChatDisable(activeChatId, d.slug, true)
+    }
+    window.addEventListener(OPEN_SKILLS_EVENT, open)
+    window.addEventListener(SKILL_CHAT_EVENT, act)
+    return () => { window.removeEventListener(OPEN_SKILLS_EVENT, open); window.removeEventListener(SKILL_CHAT_EVENT, act) }
+  }, [activeChatId])
 
   // Load chat list on mount
   useEffect(() => {

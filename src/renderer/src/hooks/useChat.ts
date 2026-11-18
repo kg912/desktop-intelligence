@@ -625,6 +625,9 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         error:       msg,
       };
       completedMessages.value = [...completedMessages.value, errorMsg];
+      // The error message took this turn's blocks; a stream end that follows must not rebuild them into a
+      // second message (seen with a slash skill row before an empty response).
+      currentBlocksRef.current = [];
       streamingMessage.value  = null;
       streamingBlocks.value   = [];
       isStreamingSignal.value = false;

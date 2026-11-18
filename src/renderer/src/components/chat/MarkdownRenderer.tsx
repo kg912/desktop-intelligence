@@ -27,6 +27,8 @@ import {
   useContext,
   type ComponentPropsWithoutRef
 } from 'react'
+import { rehypeSkillCommands } from '../../lib/rehypeSkillCommands'
+import { getSkillIndexProvider } from '../../lib/skillIndex'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkMath from 'remark-math'
 import remarkGfm from 'remark-gfm'
@@ -60,6 +62,12 @@ import {
   splitMarkdownIntoBlocks,
 } from '../../lib/markdownUtils'
 import { ChatIdCtx } from '../layout/ChatArea'
+
+/** Slugs the composer's provider lists (empty with no skills framework). */
+function knownSkillSlugs(): Set<string> {
+  const p = getSkillIndexProvider()
+  return new Set(p.state === 'ready' ? p.list().map((x) => x.slug) : [])
+}
 
 // ----------------------------------------------------------------
 // Mermaid — initialised once at module load.
@@ -1424,13 +1432,14 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isStre
   const prepared = useMemo(() => escapeCurrencyDollars(prepareUserContent(content)), [content])
 
   // ── User variant — no think parsing, no cursor ───────────────────────────
+  // Known /skill commands are tinted (the text is unchanged).
   if (variant === 'user') {
     return (
       <StreamingCtx.Provider value={false}>
         <div className="prose-chat prose-user selectable">
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}
-            rehypePlugins={[rehypeKatex]}
+            rehypePlugins={[rehypeKatex, [rehypeSkillCommands, { slugs: knownSkillSlugs() }]]}
             components={userComponents}
           >
             {prepared}
