@@ -76,8 +76,11 @@ kbd{font:10px var(--mono);border:.5px solid rgba(255,255,255,.15);border-radius:
 .mirror .lk{color:#7aa2f7;text-decoration:underline rgba(122,162,247,.4)}
 .mirror .bq{color:rgba(255,255,255,.5)}
 .mirror .li{color:#ffab91}
-.mirror .fence{color:#c5e1a5;background:rgba(255,255,255,.045);box-shadow:-6px 0 0 rgba(255,255,255,.045),6px 0 0 rgba(255,255,255,.045)}
-.mirror .fence.m{color:rgba(255,255,255,.28)}
+.mirror .fb{display:block;color:#d4d4d4;background:rgba(255,255,255,.055);box-shadow:-8px 0 0 rgba(255,255,255,.055),8px 0 0 rgba(255,255,255,.055)}
+.mirror .fb.first{border-radius:6px 6px 0 0}.mirror .fb.last{border-radius:0 0 6px 6px}.mirror .fb.first.last{border-radius:6px}
+.mirror .fb.m{color:rgba(255,255,255,.3)}
+.mirror .t-kw{color:#ff8a80}.mirror .t-str{color:#c5e1a5}.mirror .t-cm{color:rgba(255,255,255,.34)}.mirror .t-num{color:#ffcc80}.mirror .t-lit{color:#90caf9}.mirror .t-fn{color:#ffd180}
+.mirror .sk-bare{color:#ff8a80;background:rgba(229,57,53,.16);border-radius:4px;box-shadow:0 0 0 1px rgba(229,57,53,.28)}
 .send{flex:none;width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:15px;background:#141414;border:.5px solid rgba(255,255,255,.1);color:var(--t3);transition:all .15s}
 .send.on{background:#b91c1c;border-color:#b91c1c;color:#fff;box-shadow:0 0 12px rgba(185,28,28,.35)}
 .status{display:none;padding:0 14px 8px 14px;font:10px var(--mono);color:rgba(255,255,255,.35);gap:12px;flex-wrap:wrap}
@@ -228,30 +231,81 @@ function inline(line){
   return s.replace(/\u0000(\d+)\u0000/g,(m,i)=>hold[+i]);
 }
 const lineCache=new Map();
-function hlLine(ln,inFence){
-  const key=(inFence?'1':'0')+ln; let h=lineCache.get(key); if(h!==undefined) return h;
+// ---- fenced-code colouring: tiny line-local tokenizer, colour only (no metrics change) ----
+const LANGS={
+  ts:{kw:'const let var function return if else for while do switch case break continue new class extends implements interface type enum import export from as default async await try catch finally throw typeof instanceof in of void yield static public private protected readonly satisfies',lit:'true false null undefined this super NaN Infinity',cm:['//','/*','*/']},
+  py:{kw:'def class return if elif else for while in not and or is import from as with try except finally raise lambda yield pass break continue async await global nonlocal del assert',lit:'True False None self',cm:['#']},
+  sh:{kw:'if then else elif fi for do done while case esac function in export local return echo cd',lit:'',cm:['#']},
+  json:{kw:'',lit:'true false null',cm:[]},
+  sql:{kw:'select from where group by order having join left right inner outer on insert into values update set delete create table drop alter and or not null as limit',lit:'',cm:['--']}
+};
+const ALIAS={ts:'ts',tsx:'ts',js:'ts',jsx:'ts',javascript:'ts',typescript:'ts',py:'py',python:'py',sh:'sh',bash:'sh',zsh:'sh',shell:'sh',json:'json',sql:'sql'};
+const kwSet={}; for(const k in LANGS){ kwSet[k]={kw:new Set(LANGS[k].kw.split(' ').filter(Boolean)),lit:new Set(LANGS[k].lit.split(' ').filter(Boolean))}; }
+const TOK=/(\/\/.*$|#.*$|--.*$)|(\/\*.*?(?:\*\/|$))|("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?)|(\b0x[0-9a-f]+\b|\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)(?=\s*\()|([A-Za-z_$][\w$]*)/gi;
+function codeLine(ln,lang,state){ // returns [html,newState]; state is 'bc' while inside /* */
+  const L=LANGS[lang]; if(!L) return [esc(ln),state];
+  let out='',at=0,st=state;
+  if(st==='bc'){ const e=ln.indexOf('*/'); if(e<0) return ['<span class="t-cm">'+esc(ln)+'</span>','bc']; out+='<span class="t-cm">'+esc(ln.slice(0,e+2))+'</span>'; at=e+2; st=null; }
+  const rest=ln.slice(at); let last=0,m; TOK.lastIndex=0;
+  const lineCm = lang==='py'||lang==='sh'?/^#/:lang==='sql'?/^--/:/^\/\//;
+  while((m=TOK.exec(rest))){
+    out+=esc(rest.slice(last,m.index)); const t=m[0]; last=m.index+t.length;
+    if(m[1]){ if(lineCm.test(t)) out+='<span class="t-cm">'+esc(t)+'</span>'; else { out+=esc(t); } }
+    else if(m[2]){ if(!L.cm.includes('/*')) out+=esc(t); else { out+='<span class="t-cm">'+esc(t)+'</span>'; if(!t.endsWith('*/')) st='bc'; } }
+    else if(m[3]) out+='<span class="t-str">'+esc(t)+'</span>';
+    else if(m[4]) out+='<span class="t-num">'+esc(t)+'</span>';
+    else if(m[5]){ const w=kwSet[lang]; out+= w.kw.has(t)?'<span class="t-kw">'+esc(t)+'</span>':'<span class="t-fn">'+esc(t)+'</span>'; }
+    else { const w=kwSet[lang]; out+= w.kw.has(t)?'<span class="t-kw">'+esc(t)+'</span>': w.lit.has(t)?'<span class="t-lit">'+esc(t)+'</span>':esc(t); }
+  }
+  return [out+esc(rest.slice(last)),st];
+}
+function hlLine(ln){
+  const key='t'+ln; let h=lineCache.get(key); if(h!==undefined) return h;
   let m;
-  if(inFence==='open'||inFence==='close') h='<span class="fence m">'+esc(ln)+'</span>';
-  else if(inFence) h='<span class="fence">'+esc(ln)+'</span>';
-  else if((m=ln.match(/^(#{1,6})(\s.*)?$/))) h='<span class="mk">'+m[1]+'</span><span class="h">'+esc(m[2]||'')+'</span>';
+  if((m=ln.match(/^(#{1,6})(\s.*)?$/))) h='<span class="mk">'+m[1]+'</span><span class="h">'+esc(m[2]||'')+'</span>';
   else if((m=ln.match(/^(\s*)([-*+]|\d+\.)(\s)(.*)$/))) h=m[1]+'<span class="li">'+m[2]+'</span>'+m[3]+inline(m[4]);
   else if((m=ln.match(/^(>\s?)(.*)$/))) h='<span class="mk">'+esc(m[1])+'</span><span class="bq">'+inline(m[2])+'</span>';
   else h=inline(ln);
   if(lineCache.size>3000) lineCache.clear();
   lineCache.set(key,h); return h;
 }
-function highlight(text){
-  const lines=text.split('\n'); let inFence=false; const out=new Array(lines.length);
+function fenceBody(ln,lang,state){ // cached by (lang,state,line)
+  const key='f'+lang+'|'+(state||'')+'|'+ln; let h=lineCache.get(key); if(h===undefined){ h=codeLine(ln,lang,state); if(lineCache.size>3000) lineCache.clear(); lineCache.set(key,h); } return h;
+}
+function bareSlashCol(text,caret){ // a lone "/" the caret sits right after, at start or after whitespace
+  if(caret<=0||text[caret-1]!=='/') return -1;
+  if(caret-1>0 && !/\s/.test(text[caret-2])) return -1;
+  if(caret<text.length && !/[\s.,;:!?)]/.test(text[caret])) return -1;
+  return caret-1;
+}
+function highlight(text,caret){
+  // Text lines are inline and joined by "\n" (pre-wrap, like the textarea). Fenced lines are block divs, so the
+  // code block is one unbroken surface: blank lines inside it keep the background. Blocks break lines on their
+  // own, so "\n" goes only between two consecutive text lines; a text run that ends in an empty line gets a
+  // zero-width space so that line keeps its height.
+  const lines=text.split('\n'); const out=[]; let run=[]; let inFence=false, lang='', state=null, pos=0;
+  const bare=caret==null?-1:bareSlashCol(text,caret);
+  const flush=()=>{ if(!run.length) return; let h=run.join('\n'); if(run[run.length-1]==='') h+='​'; out.push(h); run=[]; };
   for(let i=0;i<lines.length;i++){
-    const ln=lines[i];
-    if(/^\s*```/.test(ln)){ out[i]=hlLine(ln,'open'); inFence=!inFence; continue; }
-    out[i]=hlLine(ln,inFence);
+    const ln=lines[i], lineStart=pos; pos+=ln.length+1;
+    if(/^\s*```/.test(ln)){
+      flush();
+      if(!inFence){ inFence=true; const info=ln.replace(/^\s*```\s*/,'').trim().toLowerCase().split(/\s+/)[0]; lang=ALIAS[info]||''; state=null;
+        out.push('<div class="fb first m">'+(esc(ln)||'​')+'</div>'); }
+      else { inFence=false; out.push('<div class="fb last m">'+(esc(ln)||'​')+'</div>'); }
+    } else if(inFence){
+      const [h,ns]=fenceBody(ln,lang,state); state=ns; flush();
+      out.push('<div class="fb">'+(h||'​')+'</div>');
+    } else if(bare>=lineStart && bare<=lineStart+ln.length){
+      const c=bare-lineStart; run.push(hlLine(ln.slice(0,c))+'<span class="sk-bare">/</span>'+hlLine(ln.slice(c+1)));
+    } else run.push(hlLine(ln));
   }
-  let h=out.join('\n'); if(text.endsWith('\n')) h+='\u200b'; return h;
+  flush();
+  return out.join('');
 }
 let lastHtml='';
 function render(){
-  const html=highlight(ta.value); if(html!==lastHtml){ mirror.innerHTML=html; lastHtml=html; }
+  const html=highlight(ta.value,ta.selectionStart); if(html!==lastHtml){ mirror.innerHTML=html; lastHtml=html; }
   // autosize
   ta.style.height='26px'; const h=Math.min(ta.scrollHeight,200); ta.style.height=h+'px';
   ta.style.overflowY = ta.scrollHeight>200 ? 'auto':'hidden';
@@ -335,10 +389,13 @@ function accept(i){
   const p=popRange.start+ins.length; ta.setSelectionRange(p,p); closePop(); render(); ta.focus();
 }
 pop.addEventListener('mousedown',e=>{ const it=e.target.closest('.it'); if(it){ e.preventDefault(); accept(+it.dataset.i); } });
+let lastPX=-1,lastPY=-1; // select by pointer MOVEMENT, so wheel-scrolling under a still pointer does not change the selection
+pop.addEventListener('mousemove',e=>{ if(e.clientX===lastPX&&e.clientY===lastPY) return; lastPX=e.clientX; lastPY=e.clientY;
+  const it=e.target.closest('.it'); if(!it) return; const i=+it.dataset.i; if(i!==sel){ pop.querySelector('.it.sel')?.classList.remove('sel'); it.classList.add('sel'); sel=i; } });
 
 ta.addEventListener('input',()=>{ popDismissedAt=-1; render(); openPop(); });
-ta.addEventListener('click',()=>{ openPop(); });
-ta.addEventListener('keyup',e=>{ if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) openPop(); });
+ta.addEventListener('click',()=>{ const h=highlight(ta.value,ta.selectionStart); if(h!==lastHtml){ mirror.innerHTML=h; lastHtml=h; } openPop(); });
+ta.addEventListener('keyup',e=>{ if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){ const h=highlight(ta.value,ta.selectionStart); if(h!==lastHtml){ mirror.innerHTML=h; lastHtml=h; } openPop(); } });
 ta.addEventListener('keydown',e=>{
   const open=pop.classList.contains('on') && matches.length>0;
   if(open){
@@ -410,7 +467,7 @@ document.querySelectorAll('[data-ex]').forEach(b=>b.addEventListener('click',()=
   const k=b.dataset.ex; ta.focus();
   if(k==='clear'){ ta.value=''; snippets=[]; paintTray(); render(); closePop(); return; }
   if(k==='slash'){ ta.value='/charts-matplotlib plot monthly revenue from the table below, then /diagrams-mermaid for the data flow. Also see /usr/local/bin and /repo-triage'; render(); return; }
-  if(k==='md'){ ta.value='# Release notes draft\n\nPlease tighten this **intro** and keep *tone* neutral. See [the spec](https://example.com/spec).\n\n- keep `version` pinned\n- drop the old section\n> quoted line from the ticket\n\n```ts\nconst x: number = 1\n```\n\nThen run /weekly-report on it.'; render(); return; }
+  if(k==='md'){ ta.value='# Release notes draft\n\nPlease tighten this **intro** and keep *tone* neutral. See [the spec](https://example.com/spec).\n\n- keep `version` pinned\n- drop the old section\n> quoted line from the ticket\n\n```ts\nexport const func = (t: any) => {\n  // a comment\n  const s = \'hi\'\n\n  return t.map(x => x * 2)\n}\n```\n\nThen run /weekly-report on it.'; render(); return; }
   if(k==='paste-code'){ addSnippet(fakeCode(480)); return; }
   if(k==='paste-log'){ addSnippet(fakeLog(2000)); return; }
   if(k==='paste-huge'){ addSnippet(fakeLog(2000)+'\n'+fakeLog(2000)+'\n'+fakeLog(2000)+'\n'+fakeLog(2000), {warn:true}); return; }

@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skill activity in the chat: mockups</title>
+<style>
+:root{
+  --bg:#0f0f0f; --bg2:#141414; --bg3:#0c0c0c; --b:rgba(255,255,255,.09); --b2:rgba(255,255,255,.16);
+  --t:rgba(255,255,255,.88); --t2:rgba(255,255,255,.6); --t3:rgba(255,255,255,.4); --t4:rgba(255,255,255,.22);
+  --red:#e53935; --red2:rgb(255,77,77); --blue:#7aa2f7; --amber:#ffb74d; --green:#81c784;
+  --mono:'SF Mono','Fira Code',ui-monospace,Menlo,monospace; --sans:Inter,system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#080808;color:var(--t);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.page{max-width:1080px;margin:0 auto;padding:36px 28px 80px}
+h1{font-size:22px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--t3);font-size:13px;line-height:1.6;max-width:760px;margin:0 0 22px}
+h2{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--t3);font-weight:500;margin:34px 0 10px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tab,.seg button{font:500 12px var(--sans);color:var(--t3);background:transparent;border:.5px solid var(--b);border-radius:7px;padding:6px 11px;cursor:pointer}
+.tab:hover,.seg button:hover{color:var(--t2);border-color:var(--b2)}
+.tab.on,.seg button.on{color:#fff;background:rgba(229,57,53,.14);border-color:rgba(229,57,53,.4)}
+.bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.bar .lab{font:11px var(--mono);color:var(--t4)}
+.seg{display:flex;gap:6px}
+.panel{display:none}.panel.on{display:block}
+.note{font-size:12px;line-height:1.65;color:var(--t3);max-width:780px;margin:0 0 14px}
+.note b{color:var(--t2);font-weight:500}
+.note code,.rules code{font:11px var(--mono);color:#f4b6a8;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px}
+
+/* ---------- app frame ---------- */
+.frame{margin:0 auto;background:var(--bg);border:.5px solid var(--b);border-radius:14px;padding:22px 22px 26px;transition:width .15s}
+.frame[data-w="900"]{width:760px;max-width:100%}
+.frame[data-w="560"]{width:520px;max-width:100%}
+.frame[data-w="380"]{width:360px;max-width:100%}
+.cap{font:10px var(--mono);color:var(--t4);letter-spacing:.04em;margin:0 0 10px}
+.msg{margin-bottom:22px}
+.msg:last-child{margin-bottom:0}
+.sep{height:.5px;background:var(--b);margin:20px 0}
+
+/* user bubble (matches UserBubble: right aligned, grey tint, attachment pills above) */
+.u{display:flex;justify-content:flex-end}
+.u .in{max-width:72%}
+.u .pills{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-bottom:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;background:rgba(127,29,29,.28);color:#f87171;font-size:12px;padding:4px 8px;border-radius:6px}
+.pill svg{width:12px;height:12px;flex:none}
+.pill.warn{background:rgba(255,152,0,.12);color:var(--amber)}
+.pill.lock{background:rgba(255,82,82,.1);color:#ff8a80;text-decoration:line-through;text-decoration-color:rgba(255,82,82,.55)}
+.bub{background:rgb(71 71 71 / 22%);padding:12px 16px;border-radius:16px 16px 4px 16px;font-size:15px;line-height:1.6}
+.bub .cmd{color:#ef9a9a}
+
+/* assistant rail (matches RailSegment: 22px gutter, 16px node, 1px connector) */
+.row{display:flex;align-items:stretch}
+.g{width:22px;display:flex;flex-direction:column;align-items:center;flex:none}
+.node{width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.06);border:.5px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;flex:none}
+.node svg{width:9px;height:9px}
+.node.skill{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.15)}
+.node.warn{background:rgba(255,152,0,.1);border-color:rgba(255,152,0,.4)}
+.node.err{background:rgba(255,82,82,.12);border-color:rgba(255,82,82,.45)}
+.line{width:1px;flex:1;min-height:8px;background:rgba(255,255,255,.1)}
+.rb{flex:1;min-width:0;padding:2px 0 14px 8px}
+.row:last-child .rb{padding-bottom:6px}
+.dot{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.3)}
+
+/* headers: same type as ThinkingAccordion / ToolCallNotification */
+.hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0}
+.hd .k{font:500 13px/1 var(--mono);color:var(--t3);transition:color .1s}
+.hd:hover .k{color:var(--t2)}
+.hd .nm{font:500 13px/1 var(--mono);color:var(--t)}
+.hd .via{font:13px/1 var(--mono);color:var(--t4)}
+.hd .meta{font:13px/1 var(--mono);color:var(--t4)}
+.hd .meta.err{color:rgba(255,77,77,.8)}
+.hd .meta.amb{color:rgba(255,183,77,.85)}
+.chev{width:10px;height:10px;color:rgba(255,255,255,.22);transition:transform .15s;flex:none}
+.open .chev{transform:rotate(90deg)}
+.hd:hover .chev{color:rgba(255,255,255,.4)}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 11px/1 var(--mono);border-radius:5px;padding:3px 7px;margin:-3px 0;border:.5px solid rgba(255,255,255,.09);color:var(--t2);background:rgba(255,255,255,.02);white-space:nowrap}
+.chip i{display:block;width:6px;height:6px;border-radius:50%}
+.chip.tag{color:var(--t3)}
+.shimmer{background:linear-gradient(90deg,rgba(255,255,255,.28) 0%,rgba(255,255,255,.7) 50%,rgba(255,255,255,.28) 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sh 1.8s linear infinite;font:13px/1 var(--mono);letter-spacing:.02em}
+@keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.shimmer{animation:none;color:var(--t3);background:none}}
+
+.body{display:none;padding-top:8px}
+.open>.body{display:block}
+.kv{display:grid;grid-template-columns:78px 1fr;gap:5px 10px;font:11px/1.55 var(--mono);color:var(--t3);margin:0 0 8px}
+.kv dt{color:var(--t4)}
+.kv dd{margin:0;color:var(--t2);min-width:0;overflow-wrap:anywhere}
+.files{font:11px/1.7 var(--mono);color:var(--t3);margin:0 0 8px;padding:0;list-style:none}
+.files li{display:flex;gap:10px;justify-content:space-between}
+.files li span:last-child{color:var(--t4);white-space:nowrap}
+.prevtog{font:10.5px var(--mono);color:var(--t3);background:none;border:.5px solid var(--b);border-radius:5px;padding:3px 8px;cursor:pointer}
+.prevtog:hover{color:var(--t2);border-color:var(--b2)}
+pre.pv{margin:8px 0 0;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-word;border:.5px solid var(--b);background:var(--bg3);border-radius:8px;padding:10px 12px;font:11px/1.55 var(--mono);color:var(--t2);display:none}
+.pvopen pre.pv{display:block}
+.acts{display:flex;gap:14px;flex-wrap:wrap;margin-top:9px}
+.lnk{font:10.5px var(--mono);color:var(--t3);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.2)}
+.lnk:hover{color:var(--t2)}
+.lnk.red{color:#ff8a80;text-decoration-color:rgba(255,82,82,.4)}
+.err-t{font:11px/1.6 var(--mono);color:rgba(255,77,77,.6);margin:6px 0 0}
+.err-t b{font-weight:500;color:rgba(255,77,77,.85)}
+.callout{border-left:2px solid var(--amber);background:rgba(255,152,0,.06);border-radius:0 6px 6px 0;padding:8px 12px;font-size:12px;line-height:1.6;color:var(--t2);margin-top:8px}
+.callout.red{border-color:#ff5252;background:rgba(255,82,82,.06)}
+.callout b{color:var(--t);font-weight:500}
+
+/* merged group rows */
+.mrow{padding:8px 0;border-top:.5px solid rgba(255,255,255,.05)}
+.mrow:first-child{border-top:0;padding-top:2px}
+.mrow .hd .nm{font-size:12.5px}
+
+/* answer pane */
+.ans{font-size:15px;line-height:1.65;color:var(--t);padding-left:0;margin:4px 0 0}
+.ans p{margin:0 0 10px}
+.ans code{font:12.5px var(--mono);color:#f4b6a8;background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px}
+.stats{font:10.5px var(--mono);color:var(--t4);margin-top:8px}
+.agent{border:.5px solid var(--b);background:var(--bg2);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.agent .t{font:500 12px var(--sans);color:var(--t2);margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.agent .st{font:10.5px var(--mono);color:var(--t4)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-top:6px}
+.rule{background:var(--bg2);border:.5px solid var(--b);border-radius:8px;padding:12px 14px;font-size:12px;line-height:1.65;color:var(--t3)}
+.rule b{display:block;color:var(--t);font-weight:500;font-size:12.5px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Skill activity in the chat</h1>
+  <p class="sub">What the user sees when a skill is used. A skill is one more step on the existing assistant rail, next to "Thought for 4s" and "Searched the web via Exa", so it reads as part of how the answer was made. One row design covers all three ways a skill can load (you typed <code style="font:11px var(--mono)">/name</code>, auto-select, or the model called <code style="font:11px var(--mono)">load_skill</code>); only the small tag changes. Click any header to expand it.</p>
+
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-p="p1">1 · Model uses a skill</button>
+    <button class="tab" data-p="p2">2 · Three ways in</button>
+    <button class="tab" data-p="p3">3 · Not loaded and errors</button>
+    <button class="tab" data-p="p4">4 · Several skills</button>
+    <button class="tab" data-p="p5">5 · History and agents</button>
+  </div>
+  <div class="bar">
+    <span class="lab">CHAT COLUMN WIDTH</span>
+    <div class="seg" id="wseg"><button data-w="900" class="on">Wide</button><button data-w="560">Medium</button><button data-w="380">Narrow</button></div>
+  </div>
+
+<!-- ============ 1 ============ -->
+<div class="panel on" id="p1">
+  <p class="note"><b>The case you asked about.</b> The model decides it needs <code>charts-matplotlib</code> and calls <code>load_skill</code>. While it loads, the rail shows the usual shimmer; when done it collapses to one line: what was used, where it came from, how many tokens it added. Use the switch to see the three states.</p>
+  <div class="bar"><span class="lab">STATE</span><div class="seg" id="s1"><button data-s="load">Loading</button><button data-s="done" class="on">Done</button><button data-s="open">Expanded</button></div></div>
+  <div class="frame" data-w="900">
+    <div class="msg"><div class="u"><div class="in"><div class="bub">Plot monthly revenue for the table above as a bar chart with a trend line.</div></div></div></div>
+    <div class="msg" id="m1"></div>
+  </div>
+</div>
+
+<!-- ============ 2 ============ -->
+<div class="panel" id="p2">
+  <p class="note"><b>Same row, three tags.</b> <code>via /weekly-report</code> when you typed it (the command is also pilled above your message, like attachments), <code>auto · 0.74</code> when the message matched a skill's description (with a one-click "don't auto-load this skill"), and <code>model</code> when the model asked for it. Nothing loads invisibly.</p>
+  <div class="frame" data-w="900">
+    <div class="cap">YOU TYPED THE COMMAND</div>
+    <div class="msg">
+      <div class="u"><div class="in"><div class="pills"><span class="pill"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 2.5h7l3 3V13.5H3z"/><path d="M5.5 8h5M5.5 10.5h5"/></svg>/weekly-report</span></div>
+        <div class="bub"><span class="cmd">/weekly-report</span> turn these notes into the Friday update</div></div></div>
+    </div>
+    <div class="msg" id="m2a"></div>
+    <div class="sep"></div>
+    <div class="cap">AUTO-SELECT MATCHED</div>
+    <div class="msg"><div class="u"><div class="in"><div class="bub">Sketch the data flow between the worker and the vector store</div></div></div></div>
+    <div class="msg" id="m2b"></div>
+  </div>
+</div>
+
+<!-- ============ 3 ============ -->
+<div class="panel" id="p3">
+  <p class="note"><b>Never silent, never alarming.</b> A skill that cannot load says why, in the same row, with the way to fix it. Locked and unscanned skills are the screener's states: <b>needs override</b> (amber/red), <b>unscanned</b> (amber, still loads), <b>disabled or quarantined</b>. An unknown name from the model shows the corrective error it received, like other tool failures.</p>
+  <div class="frame" data-w="900">
+    <div class="cap">SLASH COMMAND FOR A SKILL THAT NEEDS AN OVERRIDE (WILL NOT LOAD)</div>
+    <div class="msg">
+      <div class="u"><div class="in"><div class="pills"><span class="pill lock"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>/deploy-helper</span></div>
+        <div class="bub"><span class="cmd">/deploy-helper</span> push the build to staging</div></div></div>
+    </div>
+    <div class="msg" id="m3a"></div>
+    <div class="sep"></div>
+    <div class="cap">MODEL ASKED FOR A NAME THAT DOES NOT EXIST</div>
+    <div class="msg" id="m3b"></div>
+    <div class="sep"></div>
+    <div class="cap">LOADED, BUT NOT YET SCANNED</div>
+    <div class="msg" id="m3c"></div>
+  </div>
+</div>
+
+<!-- ============ 4 ============ -->
+<div class="panel" id="p4">
+  <p class="note"><b>Merging, like web searches.</b> Two or more consecutive skill steps collapse into one line with a total ("Used 3 skills · 4.1k tok"), and expand into one row each. Consecutive steps from the same message never produce a tall stack of near-identical lines.</p>
+  <div class="frame" data-w="900"><div class="msg" id="m4"></div></div>
+</div>
+
+<!-- ============ 5 ============ -->
+<div class="panel" id="p5">
+  <p class="note"><b>Reopened chats and multi-agent runs.</b> The row is built from the record of what happened (<code>chat_skills</code> plus the content hash that loaded), not from the skills currently installed, so history stays truthful after a skill is edited, updated or deleted. In a multi-agent run each worker step lists the skills it was given as chips on the step header.</p>
+  <div class="frame" data-w="900">
+    <div class="cap">OPENED A WEEK LATER: THE SKILL WAS UPDATED SINCE, THEN ANOTHER WAS DELETED</div>
+    <div class="msg" id="m5a"></div>
+    <div class="sep"></div>
+    <div class="cap">MULTI-AGENT: WORKER STEPS (AGENT FOCUS VIEW)</div>
+    <div class="agent"><div class="t">Step 2 · Chart the quarterly totals <span class="st">worker · running</span></div>
+      <div class="chips"><span class="chip"><i style="background:#9e9e9e"></i>charts-echarts<span style="color:var(--t4)">· built-in · 1.1k</span></span><span class="chip"><i style="background:#9e9e9e"></i>python-and-math<span style="color:var(--t4)">· built-in · 0.9k</span></span></div></div>
+    <div class="agent"><div class="t">Step 3 · Draft the summary <span class="st">worker · done</span></div>
+      <div class="chips"><span class="chip"><i style="background:var(--amber)"></i>weekly-report<span style="color:var(--t4)">· imported · unscanned · 0.9k</span></span></div></div>
+  </div>
+</div>
+
+  <h2>Rules these mockups encode</h2>
+  <div class="rules">
+    <div class="rule"><b>One row, on the rail</b>Skill steps are rail nodes like thinking and search. They are never a banner, toast or modal, and they never move the answer text.</div>
+    <div class="rule"><b>Collapsed by default</b>One line: "Used skill · name · origin chip · token cost · how it was triggered". Details are one click away; a finished skill never takes screen space.</div>
+    <div class="rule"><b>What the expanded body shows</b>Why it loaded, description, files loaded with token sizes, a preview of SKILL.md (collapsed), and two actions: open in the Skills browser, and "don't use in this chat".</div>
+    <div class="rule"><b>Tier only when it matters</b>The dot on the origin chip is grey for built-in and Low, amber for unscanned or Moderate, red for Elevated or above. Low never reads as "safe"; there is no green.</div>
+    <div class="rule"><b>Honest about failure</b>If a skill did not load, the row says so in words and offers the fix. A model error for an unknown name is shown as the same "failed" row used for other tools.</div>
+    <div class="rule"><b>Cheap to render</b>Static markup, no timers except the existing shimmer while loading, no layout reads. Built from stored activation records, so it virtualises and re-renders like any other block.</div>
+  </div>
+</div>
+
+<script>
+const CH='<svg class="chev" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
+const SKI='<svg viewBox="0 0 10 10" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.1" stroke-linecap="round"><path d="M5 .8v2.2M5 7v2.2M.8 5H3M7 5h2.2M2 2l1.5 1.5M6.5 6.5 8 8M8 2 6.5 3.5M3.5 6.5 2 8"/></svg>';
+const SKW=SKI.replace(/rgba\(255,255,255,\.55\)/,'rgba(255,183,77,.9)');
+const SKE=SKI.replace(/rgba\(255,255,255,\.55\)/,'rgba(255,82,82,.95)');
+const THK='<div class="dot"></div>';
+const TIERDOT={builtin:'#9e9e9e',low:'#9e9e9e',unscanned:'#ffb74d',moderate:'#ffb74d',elevated:'#ff8a65',high:'#ff5252'};
+const chip=(origin,tier)=>`<span class="chip"><i style="background:${TIERDOT[tier]}"></i>${origin}</span>`;
+const $=s=>document.querySelector(s);
+
+function node(kind,inner,last){return `<div class="g"><div class="node ${kind}">${inner}</div>${last?'':'<div class="line"></div>'}</div>`}
+function row(kind,inner,body,last,open){return `<div class="row">${node(kind,inner,last)}<div class="rb ${open?'open':''}">${body}</div></div>`}
+function think(sec){return row('',THK,`<button class="hd" data-t><span class="k">Thought for ${sec}s</span>${CH}</button>`,false,false)}
+
+function skillRow({name,origin,tier,tok,tag,state='done',open=false,last=false,why,desc,files,preview,kind='skill',updated}){
+  let head;
+  if(state==='load') head=`<span class="shimmer">Loading skill</span><span class="nm">${name}</span>`;
+  else head=`<button class="hd" data-t><span class="k">Used skill</span><span class="nm">${name}</span>${chip(origin,tier)}${CH}<span class="meta">${tok}</span><span class="chip tag">${tag}</span></button>`;
+  const body=state==='load'?'':`<div class="body">
+    <dl class="kv"><dt>why</dt><dd>${why}</dd><dt>about</dt><dd>${desc}</dd>${updated?`<dt>version</dt><dd>${updated}</dd>`:''}</dl>
+    <ul class="files">${files.map(f=>`<li><span>${f[0]}</span><span>${f[1]}</span></li>`).join('')}</ul>
+    <div class="pvwrap"><button class="prevtog" data-pv>Preview SKILL.md</button><pre class="pv">${preview}</pre></div>
+    <div class="acts"><button class="lnk">Open in Skills browser</button><button class="lnk">Don't use in this chat</button>${tag.startsWith('auto')?'<button class="lnk">Never auto-load this skill</button>':''}</div>
+  </div>`;
+  return row(kind,SKI,head+body,last,open);
+}
+const MPL={name:'charts-matplotlib',origin:'built-in',tier:'builtin',tok:'1.4k tok',tag:'model',
+  why:'The model requested it (load_skill) after reading your request',desc:'Render charts with matplotlib using the app’s plotting conventions',
+  files:[['SKILL.md','1.1k tok'],['resources/style.md','0.3k tok']],
+  preview:'---\nname: charts-matplotlib\ndescription: Render charts with matplotlib…\n---\nUse a ```matplotlib fenced block. Keep figures\nunder 1000×600 px. Label axes and units…'};
+const answer=`<div class="ans"><p>Here is the bar chart with a linear trend line fitted over the 12 months.</p><p>Revenue grew about <code>6.2%</code> per month, with a dip in <code>Mar</code>.</p></div><div class="stats">38.4 tok/s · 412 tokens · 1.4k from skill</div>`;
+
+function render1(state){
+  let h=think(4);
+  if(state==='load') h+=skillRow({...MPL,state:'load',last:true});
+  else h+=skillRow({...MPL,state:'done',open:state==='open'});
+  h+=state==='load'?'':answer.replace('class="ans"','class="ans" style="margin-top:6px"');
+  $('#m1').innerHTML=h;
+}
+render1('done');
+document.querySelectorAll('#s1 button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#s1 button').forEach(x=>x.classList.remove('on'));b.classList.add('on');render1(b.dataset.s)}));
+
+// 2
+$('#m2a').innerHTML=skillRow({name:'weekly-report',origin:'created',tier:'low',tok:'0.9k tok',tag:'via /weekly-report',why:'You typed /weekly-report (the command was removed from the text the model saw)',desc:'Turn raw notes into the Friday status update',files:[['SKILL.md','0.9k tok']],preview:'---\nname: weekly-report\n---\nStructure: Wins, Risks, Next week…'})
+  +`<div class="ans" style="margin-top:6px"><p>Here is your Friday update, drafted from the notes.</p></div>`;
+$('#m2b').innerHTML=think(2)+skillRow({name:'diagrams-mermaid',origin:'built-in',tier:'builtin',tok:'0.8k tok',tag:'auto · 0.74',why:'Your message matched this skill’s description (similarity 0.74). Auto-select loads at most two skills.',desc:'Draw flowcharts, sequence and architecture diagrams with Mermaid',files:[['SKILL.md','0.8k tok']],preview:'---\nname: diagrams-mermaid\n---\nUse a ```mermaid block…'})
+  +`<div class="ans" style="margin-top:6px"><p>Here is the data flow as a flowchart.</p></div>`;
+
+// 3
+function blocked(){return row('err',SKE,`<button class="hd" data-t><span class="k">Skill not loaded</span><span class="nm">deploy-helper</span>${chip('imported · needs review','elevated')}${CH}<span class="chip tag">via /deploy-helper</span></button>
+  <div class="body"><div class="callout red"><b>This skill needs your approval before it can run.</b> The screener rated it Elevated: it asks the model to read <code style="font:11px var(--mono)">~/.aws</code> and send output to a remote host. The message was sent without it.</div>
+  <div class="acts"><button class="lnk red">Review findings and decide</button><button class="lnk">Open in Skills browser</button></div></div>`,false,true)}
+$('#m3a').innerHTML=blocked()+`<div class="ans" style="margin-top:6px"><p>I can’t deploy without a deploy skill; here are the steps you would run manually…</p></div>`;
+$('#m3b').innerHTML=think(3)+row('err',SKE,`<button class="hd" data-t><span class="k" style="color:rgb(255,77,77)">Skill not found</span><span class="nm" style="color:var(--t4)">chrts-matplotlib</span>${CH}</button>
+  <div class="body"><p class="err-t"><b>load_skill</b> returned: no skill named “chrts-matplotlib”. Available: charts-matplotlib, charts-echarts, diagrams-mermaid, graphics-svg, python-and-math, stock-tools, weekly-report.</p>
+  <p class="err-t" style="color:var(--t4)">The model received this list and can retry. Nothing was loaded.</p></div>`,false,true)
+  +skillRow({...MPL,tag:'model',last:false}).replace('<div class="row">','<div class="row">')+`<div class="ans" style="margin-top:6px"><p>Retried with the right name; chart below.</p></div>`;
+$('#m3c').innerHTML=row('warn',SKW,`<button class="hd" data-t><span class="k">Used skill</span><span class="nm">meeting-minutes</span>${chip('imported · unscanned','unscanned')}${CH}<span class="meta">0.7k tok</span><span class="chip tag">auto · 0.69</span></button>
+  <div class="body"><div class="callout"><b>This imported skill has not been scanned.</b> It loaded because unscanned skills stay usable. Rules found nothing; the model scan has not run.</div>
+  <div class="acts"><button class="lnk">Scan now</button><button class="lnk">Open in Skills browser</button><button class="lnk">Never auto-load this skill</button></div></div>`,true,false)
+  +`<div class="ans" style="margin-top:6px"><p>Minutes drafted below.</p></div>`;
+
+// 4
+function merged(open){
+  const rows=[
+    ['charts-matplotlib','built-in','builtin','1.4k','model'],['python-and-math','built-in','builtin','0.9k','model'],['stock-tools','built-in','builtin','1.8k','auto · 0.81']];
+  const body=`<div class="body">${rows.map(r=>`<div class="mrow"><div class="hd" style="cursor:default"><span class="k">Used skill</span><span class="nm">${r[0]}</span>${chip(r[1],r[2])}<span class="meta" style="font-size:12px">${r[3]}k tok</span><span class="chip tag">${r[4]}</span></div></div>`).join('')}
+    <div class="acts"><button class="lnk">Open in Skills browser</button><button class="lnk">Don’t use these in this chat</button></div></div>`;
+  return row('skill',SKI,`<button class="hd" data-t><span class="k">Used 3 skills</span>${CH}<span class="meta">4.1k tok · 2 model · 1 auto</span></button>${body}`,false,open);
+}
+$('#m4').innerHTML=think(6)+merged(false)+`<div class="ans" style="margin-top:6px"><p>NVDA closed at $… and here is the chart with the moving average.</p></div>`;
+
+// 5
+$('#m5a').innerHTML=skillRow({name:'weekly-report',origin:'created',tier:'low',tok:'0.9k tok',tag:'via /weekly-report',why:'You typed /weekly-report on 11 Nov',desc:'Turn raw notes into the Friday status update',updated:'content changed since this message (loaded a1f3…, current 9c20…)',files:[['SKILL.md','0.9k tok (as loaded)']],preview:'(the text that was actually loaded is not kept; only its hash)'})
+ .replace('<div class="acts">','<div class="callout" style="margin:0 0 8px"><b>Edited since.</b> This message used an earlier version of the skill.</div><div class="acts">')
+ +row('',SKI.replace('rgba(255,255,255,.55)','rgba(255,255,255,.3)'),`<button class="hd" data-t><span class="k" style="color:var(--t4)">Used skill</span><span class="nm" style="color:var(--t3)">old-notes-style</span><span class="chip tag">removed</span>${CH}</button>
+  <div class="body"><p class="err-t" style="color:var(--t3)">This skill has been deleted. It is shown because it was used in this message.</p></div>`,true,false)
+ +`<div class="ans" style="margin-top:6px"><p>Here is your Friday update.</p></div>`;
+
+// tabs, widths, toggles
+document.querySelectorAll('#tabs .tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id===t.dataset.p));}));
+document.querySelectorAll('#wseg button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#wseg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  document.querySelectorAll('.frame').forEach(f=>f.dataset.w=b.dataset.w);}));
+document.addEventListener('click',e=>{
+  const h=e.target.closest('[data-t]'); if(h){const rb=h.closest('.rb'); if(rb) rb.classList.toggle('open');}
+  const pv=e.target.closest('[data-pv]'); if(pv){pv.closest('.pvwrap').classList.toggle('pvopen')}
+});
+</script>
+</body>
+</html>

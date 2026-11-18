@@ -67,7 +67,7 @@ tr:last-child td{border-bottom:none}
 <div class="tag">Specification</div>
 <h1>Custom Input Box</h1>
 <p class="sub">Replaces the plain <code>InputTextArea</code> with an editor that highlights <code>/skill-name</code> commands and suggests them while typing, highlights markdown, and turns large pastes into cards above the field. Fully independent of the skills spec: it ships first against a null skills provider, and skill suggestions switch on by themselves when the skills framework lands. Designed for every window size the app allows and for a 2× slower CPU than the M5 it is developed on.</p>
-<div class="meta"><div>Status <span>phases 1, 2, 2b, 3 and 4a shipped (3.4.23–3.4.27) · 4b pending (needs the skills framework)</span></div><div>Updated <span>2026-11-18</span></div><div>Mockup <span>specs/designs/input-box-mockups.html (interactive)</span></div><div>Companion <span>SKILLS_FRAMEWORK_SPEC.html</span></div></div>
+<div class="meta"><div>Status <span>phases 1, 2, 3 and 4a shipped (3.4.23–3.4.26) · 2b visual fixes pending · 4b pending (needs the skills framework)</span></div><div>Updated <span>2026-11-18</span></div><div>Mockup <span>specs/designs/input-box-mockups.html (interactive)</span></div><div>Companion <span>SKILLS_FRAMEWORK_SPEC.html</span></div></div>
 
 <section id="overview">
 <h2><span class="n">01</span>Overview</h2>
@@ -127,22 +127,20 @@ lib/slashTokens.ts          pure: parse/locate command tokens, caret-token looku
 <tr><td>Token</td><td><code>/</code> followed by <code>[a-z0-9-]</code>, up to 64 chars, where the <code>/</code> is at the start of the text or preceded by whitespace, and the token ends at whitespace, end of text, or <code>. , ; : ! ? )</code></td></tr>
 <tr><td>Where</td><td>Anywhere in the message, not only at the start. Up to 3 recognised commands per message.</td></tr>
 <tr><td>Ignored regions</td><td>Inside fenced code, inside inline code, inside quoted/pasted snippets. A path such as <code>/usr/local/bin</code> is not a command: <code>/usr</code> matches no skill (so it stays plain) and <code>/local</code> is not preceded by whitespace.</td></tr>
+<tr><td>Bare <code>/</code></td><td>A lone <code>/</code> typed at the start of the text or after whitespace is highlighted <strong>while the caret is directly after it</strong>, in both states (standalone and with skills), so the highlight starts the moment <code>/</code> is typed and the user sees the command mode begin. It stops being highlighted when the caret moves away or when a non-command character follows, so prose such as "and / or" or a path is not marked. The highlight reads the caret from the textarea (a selection read, no layout), and a caret move only rewrites the mirror if the highlight actually changed (P3).</td></tr>
 <tr><td>Recognised</td><td>Name matches an enabled skill → red pill. Matches a skill that needs attention → amber (unscanned) or struck-through (needs override, will not load). Anything else → dotted underline, treated as plain text.</td></tr>
 <tr><td>Authority</td><td>Highlighting is advisory. The renderer sends the raw text; the main process resolves commands (<code>skills:resolve-command</code>), strips them, loads bodies and records activations. The renderer's view of "which skills exist" is a cached signal refreshed on <code>skills:changed</code>.</td></tr>
 </table>
 
-<h3>Suggestion popup</h3>
+<h3>Slash autocomplete: specified in the skills spec</h3>
+<p>The suggestion popup that opens when <code>/</code> is typed (list of matching skills, arrow keys and mouse selection, accept, dismiss) is specified in <code>SKILLS_FRAMEWORK_SPEC.html</code> §05, because its content, ranking, tiers and locking are skills data. This spec owns only the editor side. It does not need to change when the popup is built.</p>
 <table>
-<tr><th>Aspect</th><th>Behaviour</th></tr>
-<tr><td>Opens</td><td>When the caret is inside a command token (including right after a typed <code>/</code>). Does not open during IME composition, inside code regions, or after Esc until the token changes.</td></tr>
-<tr><td>Anchor</td><td>Above the input box, aligned to the token's column (measured from the mirror), clamped to the input width. Never covers the text being typed.</td></tr>
-<tr><td>Rows</td><td><code>/name</code> with the matched part marked · one-line description · tier chip (built-in / low / unscanned / elevated / needs review) · lock icon if it will not load · token cost of the body. Locked rows are dimmed but selectable so the status line can explain why they will not load.</td></tr>
-<tr><td>Ranking</td><td>Prefix match, then word-boundary match, then substring, then in-order subsequence; ties by recent use, then alphabetical. Plain string matching on skill <em>names</em> is fine here; choosing which skill to run from the <em>meaning</em> of the message is the embedding auto-select job in the skills spec, not this popup.</td></tr>
-<tr><td>Keys</td><td><kbd>↑</kbd><kbd>↓</kbd> move (wraps) · <kbd>⏎</kbd> or <kbd>Tab</kbd> accept · <kbd>Esc</kbd> dismiss · typing narrows · <kbd>Shift+⏎</kbd> still inserts a newline. Enter sends normally when the popup has no match, so typing a path never traps the user.</td></tr>
-<tr><td>Accept</td><td>Replaces the token with <code>/name </code> (trailing space), caret after it, popup closed.</td></tr>
-<tr><td>Empty</td><td>"No skill named /xyz" with a hint to keep typing to send as text. No create-skill action inside the popup in v1.</td></tr>
-<tr><td>Skills off / lite mode</td><td>Master switch off: nothing highlights, no popup. Lite mode: popup lists only skills allowed in lite mode, with a note.</td></tr>
-<tr><td>Accessibility</td><td><code>role="combobox"</code> on the textarea with <code>aria-expanded</code>, <code>aria-controls</code> and <code>aria-activedescendant</code>; popup is <code>role="listbox"</code> with <code>role="option"</code> rows; the live status line is <code>aria-live="polite"</code>.</td></tr>
+<tr><th>Editor provides</th><th>Detail</th></tr>
+<tr><td>Token range</td><td>Current <code>{start, end, query}</code> for the command under the caret, including the empty query right after a bare <code>/</code>; <code>null</code> inside code regions, fences and during IME composition.</td></tr>
+<tr><td>Anchor</td><td>The caret column and the box's top edge, measured once when the token starts or moves (one persistent hidden measurer, P5), never per keystroke.</td></tr>
+<tr><td>Key interception</td><td>An optional popup handler that sees <kbd>↑</kbd> <kbd>↓</kbd> <kbd>⏎</kbd> <kbd>Tab</kbd> <kbd>Esc</kbd> before <code>InputBar.handleKeyDown</code>, and returns whether it consumed the key. When no handler is registered nothing changes (standalone state).</td></tr>
+<tr><td>Accept</td><td><code>replaceRange(start, end, '/name ')</code> that updates the signal, places the caret after the inserted text and keeps focus in the textarea.</td></tr>
+<tr><td>Focus rule</td><td>Mouse interaction with the popup must not blur the textarea (mouse-down is default-prevented on popup rows), so clicking a suggestion never closes the popup early or loses the caret.</td></tr>
 </table>
 
 <h3>Status line</h3>
@@ -169,7 +167,7 @@ interface SkillCommandInfo {
 <table>
 <tr><th>Feature</th><th>Provider <code>unavailable</code> (this spec alone)</th><th>Provider <code>ready</code> (after skills Phase 1)</th></tr>
 <tr><td>Token detection (<code>/skill_name</code> grammar)</td><td>Works; pure function, no data needed</td><td>Same</td></tr>
-<tr><td>Highlight</td><td>Neutral single style (dotted underline, soft red text) for any well-formed token. It cannot know whether the skill exists, so it never claims "valid". Not shown inside code regions.</td><td>Known → red pill; unscanned → amber; locked → struck-through; unknown → plain dotted underline</td></tr>
+<tr><td>Highlight</td><td>Neutral single style (dotted underline, soft red text) for any well-formed token, and for a bare <code>/</code> while the caret is right after it. It cannot know whether the skill exists, so it never claims "valid". Not shown inside code regions.</td><td>Known → red pill; unscanned → amber; locked → struck-through; unknown → plain dotted underline</td></tr>
 <tr><td>Suggestion popup</td><td>Never opens</td><td>Opens as specified above</td></tr>
 <tr><td>Status line, tier chips, token cost</td><td>Hidden</td><td>Shown</td></tr>
 <tr><td>Placeholder text</td><td><code>Message…</code></td><td><code>Message… (type / for skills)</code></td></tr>
@@ -190,7 +188,7 @@ interface SkillCommandInfo {
 <tr><td>Inline code</td><td>dim backticks</td><td>tinted background + soft red text</td></tr>
 <tr><td>Link <code>[t](u)</code></td><td>dim brackets</td><td>blue, underlined</td></tr>
 <tr><td>List item, quote</td><td>—</td><td>list marker accent; quote text dimmed</td></tr>
-<tr><td>Fenced code</td><td>dim fence lines</td><td>per-line tinted band, green-tinted text. No per-language colouring in v1</td></tr>
+<tr><td>Fenced code</td><td>dim fence lines</td><td>one continuous block surface with language-aware token colours; see "Fenced code blocks" below</td></tr>
 </table>
 <ul class="b">
 <li>This is syntax colouring of what the user is typing, so a small pure tokenizer is appropriate. It is not used to make any decision about what the message means.</li>
@@ -198,6 +196,20 @@ interface SkillCommandInfo {
 <li>The skill-command layer and the markdown layer share the same pass so they never fight: command detection runs after code regions are set aside.</li>
 <li>Highlight output is escaped HTML built from the user's own text; it never evaluates content.</li>
 </ul>
+
+<h3>Fenced code blocks: one surface, with syntax colours</h3>
+<p>Two defects were found in the first build: the tint only covered the text of each line, so blank lines inside a fence left holes and the block looked broken into strips; and all code was one flat colour.</p>
+<table>
+<tr><th>Rule</th><th>Behaviour</th></tr>
+<tr><td>Contiguous block</td><td>Every line from the opening fence to the closing fence (or to the end of the text while the fence is still open) renders as its own <em>block-level</em> element carrying the tint, so the background spans the full content width and runs unbroken through blank lines. Rounded corners on the first and last line only. The side bleed uses <code>box-shadow</code>, never padding or margin.</td></tr>
+<tr><td>Why it does not break alignment</td><td>A block element changes where a line is painted, not how wide its glyphs are or where it wraps. Each fenced line keeps the textarea's font, size, line height, and <code>pre-wrap</code> wrapping, so a long code line wraps to the same rows in both layers. Rules: no padding, border, margin or font change on the block; the line break after a block comes from the block itself, so the <code>\n</code> separator is emitted only between two consecutive <em>text</em> lines; an empty line (inside or outside a block) carries a zero-width space so it keeps its height.</td></tr>
+<tr><td>Syntax colours</td><td>Per-token colour only: keyword, string, comment, number, literal (<code>true false null</code>), and function-call name. The language comes from the info string (<code>```ts</code>, <code>tsx</code>, <code>js</code>, <code>jsx</code>, <code>json</code>, <code>py</code>, <code>bash</code>/<code>sh</code>, <code>sql</code>); no info string or an unknown language leaves the block tinted with plain text colour.</td></tr>
+<tr><td>Implementation</td><td>A small hand-written, line-local tokenizer of about 100 lines. No new dependency, and not highlight.js: it is not line-incremental and would put a heavy library on the typing path. The only carried state is "inside a <code>/* */</code> comment". Multi-line template literals and triple-quoted strings are not tracked: an unterminated string colours to the end of its line, which is acceptable for a draft in a message box.</td></tr>
+<tr><td>Caching and tiers</td><td>Cached per line by (language, carried state, line text), so typing recomputes one line. Syntax colours apply in the <em>full</em> tier (≤ 4,000 chars) only. In the lite tier fenced lines keep the block surface but plain text colour; above 12,000 the mirror is off as before. No change to P1–P11.</td></tr>
+<tr><td>Palette</td><td>Matches the message renderer's code colours as closely as the CSS-only constraint allows, so the draft and the sent message look related. Colours only; never bold or italic.</td></tr>
+<tr><td>Tests</td><td>Exact-value tests: a table of snippets per language with expected token classes; a fence with blank lines produces no text-node gap between blocks; the alignment-guard test still passes; a fence whose last line is empty keeps its height.</td></tr>
+</table>
+<p>The interactive mockup shows the contiguous block and the colours, including a blank line inside the fence and a block comment spanning two lines.</p>
 </section>
 
 <hr>
@@ -312,6 +324,7 @@ interface SkillCommandInfo {
 <tr><td>P9</td><td><strong>Snippets stay out of the text signal.</strong> Pasted text is stored once in the snippet list and never copied into the field or re-rendered per keystroke. Card previews are fixed-size, rendered once, and not re-measured. The preview modal renders only when opened and caps preview text at 20,000 chars.</td><td>A 5,000-line paste must not make typing slower</td></tr>
 <tr><td>P10</td><td><strong>Token counting off the typing path.</strong> Renderer shows a chars/4 estimate; exact counting happens in main on send.</td><td>Keeps tokenisation out of the renderer</td></tr>
 <tr><td>P11</td><td><strong>Lazy and lean bundle.</strong> The editor adds no dependency in option A (mirror). If CodeMirror is ever chosen, it loads on first focus and its cost is measured against the existing 6.3 MB entry chunk before merging.</td><td>The entry chunk is already large; parse time is a startup cost</td></tr>
+<tr><td>P12</td><td><strong>Code colours stay line-local.</strong> The tokenizer runs one line at a time with at most one carried flag, is cached per line, runs only in the full tier, and uses regular expressions without nested quantifiers (no catastrophic backtracking on a pasted minified line; cap a single line at 2,000 characters, beyond which it stays plain).</td><td>A pasted minified file must not stall typing</td></tr>
 </table>
 <h3>Regression checks (run on the dev machine, no M1 needed)</h3>
 <p>These are relative checks against the pre-change build, run with the existing harness and the existing 2× CPU throttle option. They catch a design that is heavier than it should be; they do not claim anything about M1 numbers.</p>
@@ -334,7 +347,8 @@ interface SkillCommandInfo {
 <div class="ph"><div class="nm">2</div><div><div class="tt">Markdown highlighting</div><div class="dd"><code>inputHighlight.ts</code>, tier caps (P1), line cache (P4), tests. Checks C1 and C6; decide per-line elements from the numbers.</div></div></div>
 <div class="ph"><div class="nm">3</div><div><div class="tt">Large paste snippets</div><div class="dd">Threshold, tray, card, preview modal, wire format, message rendering, limits. Needs the attachment wrapper read first. Check C5.</div></div></div>
 <div class="ph"><div class="nm">4a</div><div><div class="tt">Skill command tokens, standalone</div><div class="dd">Token parser, neutral highlight, null <code>SkillIndexProvider</code>, <code>registerSkillIndexProvider</code>. No popup, no status line, no IPC. Ships and is complete without the skills framework.</div></div></div>
-<div class="ph"><div class="nm">4b</div><div><div class="tt">Skill suggestions (after skills Phase 1)</div><div class="dd">Popup, status line, tier colours, accessibility, locked-skill chip; backed by <code>skills:resolve-command</code> and <code>skills:changed</code>. Requires the skills framework; touches only the provider registration and the popup layer.</div></div></div>
+<div class="ph"><div class="nm">4b</div><div><div class="tt">Skill suggestions (after skills Phase 1)</div><div class="dd">Status line, tier colours, locked-skill chip, and the autocomplete popup specified in the skills spec §05; backed by <code>skills:resolve-command</code> and <code>skills:changed</code>. Requires the skills framework; touches only the provider registration and the popup layer.</div></div></div>
+<div class="ph"><div class="nm a">2b</div><div><div class="tt">Follow-up to phases 2 and 4a (visual fixes found in the first build)</div><div class="dd">Contiguous fenced-code block with language token colours (§05); highlight a bare <code>/</code> under the caret (§04); spellcheck off in the editor. Stand-alone, no skills dependency. Checks C1 and C6 re-run, since the highlight path changed.</div></div></div>
 </section>
 
 <section id="dod">
@@ -342,7 +356,9 @@ interface SkillCommandInfo {
 <ul class="cl">
 <li>Caret and selection stay aligned with highlighted text at every window width, including wrapped long lines and a final empty line</li>
 <li>Idle performance trace shows no new always-running animation or rAF loop</li>
-<li>Typing, IME input, undo, spellcheck, and drag-drop behave as before</li>
+<li>Typing, IME input, undo and drag-drop behave as before. Spellcheck is off in the editor (decision: native squiggles landed on code and commands and could not be limited to prose); revert is a one-attribute change if wanted</li>
+<li>A fenced block is one unbroken surface, including blank lines inside it, with language token colours; a long code line wraps identically in both layers</li>
+<li>Typing <code>/</code> highlights it immediately; a lone <code>/</code> in prose or paths does not stay highlighted</li>
 <li>Pasting 1,200+ characters or 12+ lines creates a card; <kbd>⌘⇧V</kbd> and "Insert inline" bring text into the field</li>
 <li>Standalone: with no skills framework, well-formed <code>/skill_name</code> tokens get the neutral highlight, no popup or status line appears, and the message is sent exactly as typed</li>
 <li>With a provider registered, typing <code>/</code> shows the popup; accept, dismiss, and no-match-Enter-sends all work; paths are never hijacked</li>

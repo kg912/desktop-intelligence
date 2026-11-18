@@ -138,7 +138,7 @@ tr:last-child td{border-bottom:none}
   <div>Status <span>pre-implementation</span></div>
   <div>Updated <span>2026-11-17</span></div>
   <div>Screener backend <span>OpenRouter Decisions API · Jev</span></div>
-  <div>Companion <span>INPUT_BOX_SPEC.html (separate)</span></div>
+  <div>Companion <span>INPUT_BOX_SPEC.html (separate, built first)</span></div>
 </div>
 
 <!-- 01 -->
@@ -272,10 +272,51 @@ metadata:
 <tr><td>Model-invoked</td><td>Model calls <code>load_skill(name)</code></td><td>No</td><td>Returns the body as a tool result. Unknown or disabled names return a corrective tool error listing valid names, mirroring the <code>validToolNames</code> pattern.</td></tr>
 </table>
 <ul class="b">
-<li>Every activation, by any path, is recorded (<code>chat_skills</code>) and rendered as a chip above the assistant reply so it is never invisible.</li>
+<li>Every activation, by any path, is recorded (<code>chat_skills</code>) and rendered as a rail row in the assistant message (see "Skill activity in the chat renderer" below) so it is never invisible.</li>
 <li>A disabled, quarantined, or override-required skill is never injected by any path.</li>
 <li>Multi-agent: the orchestrator receives the index; each <code>AgentStep</code> may name skills for its worker, and the main process resolves bodies into the sidecar payload. Detailed contract is deferred until the multi-agent phases settle (§15).</li>
 </ul>
+
+<h3>Slash autocomplete in the input box</h3>
+<p>As soon as the user types <code>/</code> (at the start of the text or after whitespace) the input box opens an autocomplete list of skills. The user can narrow it by typing, then choose with the keyboard or the mouse. The editor side (token detection, caret anchor, key interception, accept, the neutral highlight of the bare <code>/</code>) lives in <code>INPUT_BOX_SPEC.html</code> §04 and is already built; this section owns what the list contains and how it behaves. Until the skills framework registers its <code>SkillIndexProvider</code> the list never opens.</p>
+<table>
+<tr><th>Aspect</th><th>Behaviour</th></tr>
+<tr><td>Opens</td><td>Immediately on a typed <code>/</code>, with an empty query showing the full list. Closes when the token ends (space or punctuation), when the caret leaves the token, on <kbd>Esc</kbd> (stays closed until the token changes), inside code regions and fences, and during IME composition. A <code>/</code> inside a path or prose ("and / or", <code>/usr/local</code>) shows nothing: with no skill match it dismisses itself after the first character that cannot start a name.</td></tr>
+<tr><td>What it lists</td><td>Enabled skills, plus installed skills that are locked (quarantined or override-required), shown dimmed with the reason so users understand why a command will not load. Skills the user switched off in the browser are omitted. Source is the cached provider list, refreshed on <code>skills:changed</code>; <strong>no IPC call per keystroke</strong>.</td></tr>
+<tr><td>Empty-query order</td><td>Recently used first (this chat, then overall), then built-in, then alphabetical.</td></tr>
+<tr><td>Ranking when typing</td><td>Prefix match, then word-boundary match (<code>/matplotlib</code> finds <code>charts-matplotlib</code>), then substring, then in-order subsequence; ties by recent use, then alphabetical. Plain name matching only: choosing a skill from the <em>meaning</em> of a message is the embedding auto-select path above, not this list.</td></tr>
+<tr><td>Rows</td><td><code>/name</code> with the matched characters marked, one-line description, tier chip (built-in / low / moderate / elevated / high / needs review / unscanned), body token cost, lock icon with reason for locked skills. Up to about 50 rows are rendered; beyond that the list scrolls and shows a "N more, keep typing" footer.</td></tr>
+<tr><td>Keyboard</td><td><kbd>↓</kbd> <kbd>↑</kbd> move (wraps) · <kbd>Home</kbd> <kbd>End</kbd> first/last · <kbd>PgDn</kbd> <kbd>PgUp</kbd> by a page of rows · <kbd>⏎</kbd> or <kbd>Tab</kbd> accept · <kbd>Esc</kbd> dismiss · typing narrows. The first row is pre-selected. The selected row scrolls into view. <kbd>⇧⏎</kbd> still inserts a newline. If nothing matches, <kbd>⏎</kbd> sends normally, so typing a path never traps the user.</td></tr>
+<tr><td>Mouse / trackpad</td><td>Moving the pointer over a row selects it (driven by pointer <em>movement</em>, not hover, so scrolling with the wheel under a stationary pointer does not change the selection). Click accepts. Mouse-down is default-prevented so the textarea keeps focus and the caret; the wheel scrolls the list with <code>overscroll-behavior: contain</code> so the chat behind does not move. Rows are at least 32 px tall.</td></tr>
+<tr><td>Accept</td><td>Replaces the token with <code>/name </code> (trailing space), caret after it, list closed. A skill already named earlier in the message can be accepted again; duplicates collapse in the main process.</td></tr>
+<tr><td>Locked rows</td><td>Selectable, so the status line can explain why the skill will not load; accepting one inserts the command but it is highlighted struck-through and the message goes through as text with a visible "not loaded" chip (no silent failure).</td></tr>
+<tr><td>Empty</td><td>"No skill named /xyz. Keep typing to send it as text, or create a skill in the Skills browser." No create action inside the list in v1.</td></tr>
+<tr><td>Position and size</td><td>Opens upward from the box, aligned to the token's column and clamped inside the input width; width <code>min(430px, 100% − 24px)</code>; list height limited to the space above the box minus 64 px (max 300 px) and scrolls inside; descriptions and key hints hide under 420 px. Full rules and the width test matrix are in <code>INPUT_BOX_SPEC.html</code> Viewports.</td></tr>
+<tr><td>Performance</td><td>Built from the in-memory list, narrowing reuses the previous result when the query only grew, no layout reads per keystroke (the anchor is measured once per token), no animation beyond a one-shot 100 ms fade. Opening cost is one small render.</td></tr>
+<tr><td>Accessibility</td><td><code>role="combobox"</code> on the textarea with <code>aria-expanded</code>, <code>aria-controls</code>, <code>aria-activedescendant</code>; list is <code>role="listbox"</code> with <code>role="option"</code> rows; the result count is announced politely.</td></tr>
+<tr><td>Provider contract</td><td>The list comes from the <code>SkillIndexProvider</code> defined in the input box spec, backed by <code>skills:resolve-command</code> (list of <code>SkillCommandInfo</code>) and refreshed by <code>skills:changed</code>. No other coupling.</td></tr>
+</table>
+<p>The interactive input box mockup demonstrates the behaviour: type <kbd>/</kbd> and the full list opens; arrows, mouse and <kbd>⏎</kbd> all select.</p>
+
+<h3>Skill activity in the chat renderer</h3>
+<p>When a skill is used, by any of the three paths, the chat shows it as one more step on the existing assistant rail, next to "Thought for 4s" and "Searched the web via Exa". Mockup: <code>specs/designs/skill-chat-mockups.html</code> (five tabs: the model-invoked case in loading, done and expanded states; the three triggers; blocked and error states; merged groups; reopened history and multi-agent steps; with a width switch down to a narrow column).</p>
+<table>
+<tr><th>Aspect</th><th>Behaviour</th></tr>
+<tr><td>Placement</td><td>A rail row (16 px node, same gutter and connector as thinking and search). Never a banner, toast or modal, and it never moves the answer text. The node is neutral grey like a search node; amber for unscanned or moderate, red for blocked or failed, so a normal skill is never confused with a failure.</td></tr>
+<tr><td>Collapsed line</td><td><code>Read charts-matplotlib skill · [origin · tier dot] › 1.4k tok · [trigger]</code>, in the same 13 px monospace as the other rail headers, worded like the rest of the rail (the skill name in full-brightness text, the rest dimmed). Trigger tag: <code>via /name</code> (you typed it), <code>auto · 0.74</code> (embedding match, with the score), or <code>model</code> (the model called <code>load_skill</code>). The tier dot is grey for built-in and Low, amber for unscanned and Moderate, red-orange for Elevated and above. There is no green: Low never reads as "safe".</td></tr>
+<tr><td>While loading</td><td>The existing "Working" shimmer style, as one phrase: <code>Reading charts-matplotlib skill</code>. Skill bodies load from local storage, so this state is usually brief; it exists so a slow disk or a script-bearing skill never looks stuck.</td></tr>
+<tr><td>Expanded body</td><td>Why it loaded (one sentence per trigger), what the skill is for (its description), the files loaded with token sizes, a collapsed "Preview SKILL.md", and links: Open in Skills browser, Don't use in this chat, and for auto-loaded skills, Never auto-load this skill. Expanded by default only for failures.</td></tr>
+<tr><td>Slash commands</td><td>Typing <code>/name</code> also pills the command above the user's message (the same pill style as attachments: red for a normal skill, amber for unscanned, struck-through with a lock for one that will not load), and the rail row below carries <code>via /name</code>. The command text is shown in the user's bubble exactly as typed; it was removed only from what the model received.</td></tr>
+<tr><td>Not loaded</td><td>Override-required, quarantined or disabled: <code>Couldn’t read deploy-helper skill</code> with a red node and a callout giving the reason and the fix (Review findings and decide). The message is still sent as text. Unscanned skills load and show an amber callout with Scan now (disabled with the OpenRouter tooltip on other providers).</td></tr>
+<tr><td>Unknown name from the model</td><td>The corrective tool error the model received is shown as a failed row (<code>No skill named chrts-matplotlib</code>) listing the valid names, like other tool failures. If the model retries correctly, the success row follows it.</td></tr>
+<tr><td>Several skills</td><td>Two or more consecutive done skill steps merge into <code>Read 3 skills · 4.1k tok · 2 model · 1 auto</code>, expanding to one row each, using the same grouping pass as merged web searches. A failure never merges into a success group.</td></tr>
+<tr><td>Reopened chats</td><td>Built from the stored activation record, not from the skills installed now: slug, origin, tier at load time, trigger, score, token sizes, file list and the <b>content hash that actually loaded</b>. If the skill has since been edited, the row says "This message used an earlier version"; if deleted, it shows "removed". The loaded text itself is not kept, only its hash.</td></tr>
+<tr><td>Multi-agent</td><td>Each worker step shows the skills it was given as chips on the step header (origin, tier dot, token cost) in the agent focus view and the graph view; the orchestrator's index use is not shown per step.</td></tr>
+<tr><td>Block type</td><td>A new append-only <code>MessageBlock</code> of type <code>skill</code>: <code>{ id, slug, origin, tier, trigger: 'slash' | 'auto' | 'model', score?, phase: 'loading' | 'done' | 'blocked' | 'error', reason?, contentHash, files: {path, tokens}[], tokens, error? }</code>. Emitted over the existing streaming tool channels (start, done, error) so it follows the same path as search and MCP blocks and is persisted with the message. Old messages without it render as before.</td></tr>
+<tr><td>Data</td><td><code>chat_skills</code> gains <code>content_hash</code>, <code>trigger_score</code>, <code>status</code> and <code>files_json</code>. "Don't use in this chat" stores a per-chat disabled list consulted by all three activation paths.</td></tr>
+<tr><td>Performance</td><td>Static markup from stored records. No timers beyond the existing shimmer, no layout reads on mount (the collapsed row reads no geometry; see the ThinkingAccordion finding in the M1 perf rounds), expand and collapse use the existing accordion class. Rows are part of the virtualised message, so they cost nothing off-screen.</td></tr>
+<tr><td>Accessibility</td><td>The header is a button with <code>aria-expanded</code>; a blocked or failed row is announced politely with its reason; the node icon is decorative and the text carries the meaning. The node is an open-book glyph, never a spinner or asterisk, so a finished row cannot look like it is still loading; only the shimmering text marks the live state.</td></tr>
+</table>
 </section>
 
 <hr>
@@ -579,7 +620,9 @@ skill_files(skill_id, path, sha256, bytes, kind /* instructions|resource|script|
 skill_scans(id PK, skill_id, content_hash, model, questions_version, status, tier, overall_score,
             cost_usd, started_at, finished_at, result_json)
 skill_overrides(skill_id, content_hash, tier, acknowledged_at)
-chat_skills(chat_id, skill_id, activation /* slash|auto|model */, activated_at)
+chat_skills(chat_id, skill_id, activation /* slash|auto|model */, activated_at,
+           content_hash, trigger_score, status /* loaded|blocked|error */, files_json)
+chat_skill_disabled(chat_id, skill_id)                     -- "Don't use in this chat"
 skill_embeddings(skill_id, text_hash, vector)            -- sqlite-vec, reuses EmbeddingService</code></pre>
 <pre><code>// shared/types.ts additions
 type SkillOrigin = 'builtin' | 'created' | 'imported'
@@ -596,7 +639,7 @@ interface SkillScanResult { skillId; contentHash; model; tier; overallScore; cos
 <tr><td><code>skills:save-draft</code> / <code>skills:publish-draft</code></td><td>Builder</td></tr>
 <tr><td><code>skills:scan</code> / <code>skills:scan-progress</code> / <code>skills:scan-result</code></td><td>Screener; returns a synthetic "unavailable" state outside OpenRouter mode</td></tr>
 <tr><td><code>skills:override</code></td><td>Records an override against content hash</td></tr>
-<tr><td><code>skills:resolve-command</code></td><td>Slash resolution and suggestion list for the input box</td></tr>
+<tr><td><code>skills:resolve-command</code></td><td>Slash resolution and the autocomplete list for the input box (cached in the renderer, refreshed on <code>skills:changed</code>)</td></tr>
 <tr><td><code>skills:prompt-breakdown</code></td><td>Token breakdown for the debug view</td></tr>
 </table>
 <p>The renderer never reads skill files directly. The scan runs in the main process; the OpenRouter key is read there, never sent to the renderer. Following the multi-provider pattern, IPC handlers return synthetic ready/unavailable states when the backend does not support screening.</p>
@@ -621,8 +664,8 @@ interface SkillScanResult { skillId; contentHash; model; tier; overallScore; cos
 <section id="phases">
 <h2><span class="n">13</span>Build phases</h2>
 <div class="ph"><div class="nm a">0</div><div><div class="tt">Empirical verification (before any code)</div><div class="dd">curl tests against the Decisions API: real response shape, probability values, latency, behaviour at ~32 KB, error bodies. Build a small labelled corpus (benign skills + synthetic malicious, including split-across-files cases) and calibrate question wording and thresholds; check whether the open-source SkillSpector fixtures (Apache-2.0) can seed it. Measure rules-only, model-only and combined detection separately so the value of each layer is known, not assumed. <code>tiktoken</code> breakdown of the current prompt by section. TTFT on MTPLX: monolithic prompt vs index-only, and body-in-system vs body-after-prefix. Outputs a short findings note; unresolved items stay marked unresolved.</div></div></div>
-<div class="ph"><div class="nm">1</div><div><div class="tt">Core framework</div><div class="dd">Format parser + validator, tables, <code>SkillService</code>, index builder, <code>load_skill</code> tool (registered in <code>validToolNames</code>), slash resolution, injection after the stable prefix, built-in skill extraction behind a flag, A/B chart eval, token breakdown in observability.</div></div></div>
-<div class="ph"><div class="nm">2</div><div><div class="tt">Browser + settings</div><div class="dd">Skill browser UI, enable/disable, token meters, chat chips for activations. Mockup approval before this phase.</div></div></div>
+<div class="ph"><div class="nm">1</div><div><div class="tt">Core framework</div><div class="dd">Format parser + validator, tables, <code>SkillService</code>, index builder, <code>load_skill</code> tool (registered in <code>validToolNames</code>), slash resolution, the <code>skill</code> message block and its stream events, the slash autocomplete list (registers the input box's <code>SkillIndexProvider</code>), injection after the stable prefix, built-in skill extraction behind a flag, A/B chart eval, token breakdown in observability.</div></div></div>
+<div class="ph"><div class="nm">2</div><div><div class="tt">Browser + settings + chat rows</div><div class="dd">Skill browser UI, enable/disable, token meters, and the skill rail rows in the chat renderer (<code>specs/designs/skill-chat-mockups.html</code>): collapsed/expanded/loading, three trigger tags, blocked and error rows, merged groups, history truthfulness, multi-agent step chips, slash pills on the user bubble. The <code>skill</code> block type and stream events land in Phase 1 so the model-invoked path is visible from the first working build. Mockup approval before this phase.</div></div></div>
 <div class="ph"><div class="nm">3</div><div><div class="tt">Import</div><div class="dd">Folder/zip/GitHub/paste, quarantine, structural validation, update check with pinned commit.</div></div></div>
 <div class="ph"><div class="nm">4</div><div><div class="tt">Screener</div><div class="dd">Rule engine and rule set, <code>DecisionsClient</code>, chunking, bundle pass, question set, aggregation, localization pass, tiers, override flow, caching, auto-scan, OpenRouter gating with tooltip (rules still run without it). App-side hardening items ship in this phase or earlier.</div></div></div>
 <div class="ph"><div class="nm">5</div><div><div class="tt">Auto-select</div><div class="dd">Skill embeddings, threshold, dismissible chips, eval for false positives.</div></div></div>
@@ -638,6 +681,8 @@ interface SkillScanResult { skillId; contentHash; model; tier; overallScore; cos
 <li>Index-only prompt for N enabled skills measures under the configured index cap; per-part token breakdown logged for every request</li>
 <li>Chart/diagram eval shows no quality regression versus the monolithic prompt (or the split stays behind the flag)</li>
 <li>Measured TTFT on MTPLX improves against the Phase 0 baseline; the result is recorded either way</li>
+<li>Every skill use (slash, auto, model) appears as a rail row with its trigger tag; blocked and unknown-name cases say why in words; a reopened chat shows what actually loaded, including "earlier version" and "removed"</li>
+<li>Typing <code>/</code> opens the autocomplete list immediately; keyboard and mouse both select; locked skills show their reason; a path like <code>/usr/local</code> is never hijacked</li>
 <li><code>/skill</code>, auto-select and <code>load_skill</code> each load a body; disabled or override-required skills load by none of them</li>
 <li>Skill body injection does not invalidate the cached prefix (verified by TTFT on a second turn)</li>
 <li>Zip-slip, symlink escape, oversize and zip-bomb fixtures are all rejected with tests</li>
