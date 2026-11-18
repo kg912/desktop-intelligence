@@ -32,7 +32,7 @@ export function InputEditor({
   useLayoutEffect(() => {
     const m = mirrorRef.current
     if (!m) return
-    const html = tier === 'off' ? '' : highlight(value)
+    const html = highlight(value, tier)
     if (html === lastHtml.current) return
     m.innerHTML = html
     lastHtml.current = html

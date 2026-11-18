@@ -43,6 +43,8 @@ const TEXT = [
   '',
 ].join('\n')
 
+const FIELD_TEXT = process.env.ALIGN_TEXT ?? TEXT
+const ONLY = process.env.ALIGN_ONLY // run one scenario by name
 const SET = `(text) => { const ta = document.querySelector('textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(ta, text); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; return true }`
 
 const COMPARE = `async (a, b) => {
@@ -56,7 +58,22 @@ const COMPARE = `async (a, b) => {
     if (la || lb) union++
     if (la !== lb) xor++
   }
-  return { w: ia.width, h: ia.height, glyphPx: union, mismatchPct: union ? Math.round(xor / union * 10000) / 100 : 0 }
+  // Per-glyph horizontal shift: column ink per line band (24 CSS px), split into ink runs, centroid difference.
+  const W = ia.width, H = ia.height, band = Math.round(24 * devicePixelRatio)
+  const ink = (d, x, y) => Math.max(0, (d[(y * W + x) * 4] + d[(y * W + x) * 4 + 1] + d[(y * W + x) * 4 + 2]) / 3 - 40)
+  let maxShift = 0
+  for (let y0 = 0; y0 < H; y0 += band) {
+    const ca = new Float64Array(W), cb = new Float64Array(W)
+    for (let x = 0; x < W; x++) for (let y = y0; y < Math.min(H, y0 + band); y++) { ca[x] += ink(da, x, y); cb[x] += ink(db, x, y) }
+    for (let x = 0; x < W; x++) {
+      if (!(ca[x] + cb[x])) continue
+      let s = x, sa = 0, sb = 0, ma = 0, mb = 0
+      while (x < W && ca[x] + cb[x]) { sa += ca[x]; sb += cb[x]; ma += x * ca[x]; mb += x * cb[x]; x++ }
+      if (sa && sb) maxShift = Math.max(maxShift, Math.abs(ma / sa - mb / sb))
+      else maxShift = Math.max(maxShift, x - s) // ink in one layer only: a whole glyph is missing or moved
+    }
+  }
+  return { w: W, h: H, glyphPx: union, mismatchPct: union ? Math.round(xor / union * 10000) / 100 : 0, maxGlyphShiftCssPx: Math.round(maxShift / devicePixelRatio * 100) / 100 }
 }`
 
 async function shot(clip) {
@@ -78,11 +95,11 @@ if (OUT) mkdirSync(OUT, { recursive: true })
 await send('Runtime.enable'); await send('Page.enable')
 const { result: dpr } = await send('Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })
 const results = []
-for (const s of scenarios) {
+for (const s of scenarios.filter((x) => !ONLY || x.name === ONLY)) {
   await send('Emulation.setDeviceMetricsOverride', { width: Math.round(s.win[0] / s.zoom), height: Math.round(s.win[1] / s.zoom), deviceScaleFactor: dpr.value * s.zoom, mobile: false })
   await ev(`(() => { const d = document.querySelector('.ib-cq'); d.style.width = ${s.dock ? `'${s.dock}px'` : `''`}; d.style.alignSelf = ${s.dock ? `'flex-start'` : `''`}; return true })()`)
   if (s.closeSidebar) await ev(`(() => { const b = document.querySelector('[title="Close sidebar"]'); if (b) b.click(); return !!b })()`)
-  await ev(`(${SET})(${JSON.stringify(TEXT)})`)
+  await ev(`(${SET})(${JSON.stringify(FIELD_TEXT)})`)
   await sleep(400)
   const geo = await ev(`(() => {
     const ta = document.querySelector('textarea'), m = document.querySelector('[data-ie-mirror]'), dock = document.querySelector('.ib-cq')
