@@ -5,10 +5,12 @@
  *
  *   CDP_PORT=9222 node scripts/perf-input-capture.mjs <mode> [options]
  *
- *   typing  --prefill N [--keys 30] [--throttle 2]   C1 (N=4000), C6 (N=12000)
+ *   typing  --prefill N [--keys 30] [--throttle 2] [--code 1]   C1 (N=4000), C6 (N=12000)
+ *           --code 1 ends the prefill in an unclosed ~40-line ts fence (blank lines, a block comment and a
+ *           1,500-char minified line), so the keys are typed inside syntax-coloured code (phase 2b).
  *   paste   --lines 5000 [--keys 10] [--throttle 2]  C5: paste, then type
  *   idle    [--secs 10]                              C2: trace the idle, focused, empty field
- *   commits [--keys 30]                              C4: React commits per component (dev build only)
+ *   commits [--keys 30] [--prefill N] [--code 1]     C4: React commits per component (dev build only)
  *
  * Keystroke cost = main-thread work the key causes, without the idle wait for vsync:
  *   (keydown start → end of the input event task) + (start of the next frame → end of that frame's
@@ -71,6 +73,25 @@ function sampleText(n) {
   return s.slice(0, n)
 }
 
+// ~40 lines of TypeScript with blank lines, a block comment and a 1,500-char minified line; left unclosed.
+function codeBlock() {
+  const body = [
+    '/* Release helper', ' * spans lines', ' */', 'import { readFileSync } from "node:fs"', '',
+    'export async function load(path: string): Promise<number> {', '  const raw = readFileSync(path, "utf8") // read', '  if (!raw) return 0', '',
+    '  return JSON.parse(raw).count ?? null', '}', '',
+  ]
+  let min = 'const m={'
+  for (let i = 0; min.length < 1_480; i++) min += `k${i}:"v${i}",n${i}:${i},f${i}:()=>g(${i}),`
+  body.push(min.slice(0, 1_499) + '}')
+  while (body.length < 40) body.push(`const v${body.length} = fn${body.length}('s', ${body.length}) /* c */`, '')
+  return '```ts\n' + body.join('\n') + '\n'
+}
+const prefillText = (n) => {
+  if (!opt('code', 0)) return sampleText(n)
+  const code = codeBlock()
+  return sampleText(Math.max(0, n - code.length - 1)) + '\n' + code
+}
+
 // Puts text into the composer the way a user edit would (native setter + input event), focuses it, caret at end.
 const SET_TEXT = `(text) => {
   const ta = document.querySelector('textarea')
@@ -130,12 +151,12 @@ const modes = {
   async typing(cdp) {
     const throttle = await prep(cdp)
     const prefill = opt('prefill', 0)
-    await evaluate(cdp, `(${SET_TEXT})(${JSON.stringify(sampleText(prefill))})`)
+    await evaluate(cdp, `(${SET_TEXT})(${JSON.stringify(prefillText(prefill))})`)
     await sleep(400)
     const res = await typeKeys(cdp, opt('keys', 30))
     const state = await evaluate(cdp, `(() => { const m = document.querySelector('[data-ie-mirror]'); const w = m && m.parentElement; return { mirror: !!m, tier: w ? w.getAttribute('data-ie-tier') : null } })()`)
     await evaluate(cdp, `(${SET_TEXT})('')`)
-    return { mode: 'typing', prefill, throttle, ...state, ...res }
+    return { mode: 'typing', prefill, code: !!opt('code', 0), throttle, ...state, ...res }
   },
 
   async paste(cdp) {
@@ -206,7 +227,7 @@ const modes = {
     await cdp.send('Page.reload')
     await sleep(6000)
     await evaluate(cdp, PROBE)
-    await evaluate(cdp, `(${SET_TEXT})('')`)
+    await evaluate(cdp, `(${SET_TEXT})(${JSON.stringify(prefillText(opt('prefill', 0)))})`)
     await sleep(500)
     await evaluate(cdp, `window.__commits.on = true`)
     await typeKeys(cdp, opt('keys', 30))

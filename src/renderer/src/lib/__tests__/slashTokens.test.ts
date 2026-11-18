@@ -90,7 +90,7 @@ describe('highlight — neutral skill tokens (spec §4 matrix, no skills framewo
   })
 
   it('no tokens inside a fence', () => {
-    expect(highlight('```\n/inside\n```', 'full')).toBe('<span class="ie-fence ie-fm">```</span>\n<span class="ie-fence">/inside</span>\n<span class="ie-fence ie-fm">```</span>')
+    expect(highlight('```\n/inside\n```', 'full')).toBe('<div class="ie-fence ie-fm ie-ft">```</div><div class="ie-fence">/inside</div><div class="ie-fence ie-fm ie-fb">```</div>')
   })
 
   it('lite tier keeps tokens (and skips inline code) but no markdown', () => {

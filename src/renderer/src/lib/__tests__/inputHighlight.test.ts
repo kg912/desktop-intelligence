@@ -3,6 +3,8 @@ import { highlight, tierFor, escapeHtml } from '../inputHighlight'
 
 const mk = (s: string) => `<span class="ie-mk">${s}</span>`
 const sp = (c: string, s: string) => `<span class="${c}">${s}</span>`
+// Phase 2b: fenced lines are block-level divs (one contiguous surface); no '\n' after a block.
+const dv = (c: string, s: string) => `<div class="${c}">${s}</div>`
 
 describe('tierFor (P1 length tiers)', () => {
   it.each([
@@ -37,18 +39,18 @@ describe('highlight — full tier, exact output', () => {
   ])('%j', (input, expected) => expect(highlight(input, 'full')).toBe(expected))
 
   it('fenced code: marker lines dimmed, body tinted, no markdown inside', () => {
-    expect(highlight('```ts\nconst a = **b** < 1\n```\nafter **x**', 'full')).toBe([
-      sp('ie-fence ie-fm', '```ts'),
-      sp('ie-fence', 'const a = **b** &lt; 1'),
-      sp('ie-fence ie-fm', '```'),
+    expect(highlight('```\nconst a = **b** < 1\n```\nafter **x**', 'full')).toBe([
+      dv('ie-fence ie-fm ie-ft', '```'),
+      dv('ie-fence', 'const a = **b** &lt; 1'),
+      dv('ie-fence ie-fm ie-fb', '```'),
       'after ' + mk('**') + sp('ie-b', 'x') + mk('**'),
-    ].join('\n'))
+    ].join(''))
   })
 
   it('an unclosed fence colours to the end of the text and does not throw', () => {
     expect(highlight('```\n# not a heading\n**x**', 'full')).toBe([
-      sp('ie-fence ie-fm', '```'), sp('ie-fence', '# not a heading'), sp('ie-fence', '**x**'),
-    ].join('\n'))
+      dv('ie-fence ie-fm ie-ft', '```'), dv('ie-fence', '# not a heading'), dv('ie-fence ie-fb', '**x**'),
+    ].join(''))
   })
 
   it('a trailing newline gets a zero-width space; a final empty line keeps height', () => {
@@ -66,7 +68,7 @@ describe('highlight — full tier, exact output', () => {
 
 describe('highlight — lite and off tiers', () => {
   it('lite keeps fences, drops markdown', () => {
-    expect(highlight('# h **b**\n```\nc\n```', 'lite')).toBe(['# h **b**', sp('ie-fence ie-fm', '```'), sp('ie-fence', 'c'), sp('ie-fence ie-fm', '```')].join('\n'))
+    expect(highlight('# h **b**\n```\nc\n```', 'lite')).toBe(['# h **b**', dv('ie-fence ie-fm ie-ft', '```'), dv('ie-fence', 'c'), dv('ie-fence ie-fm ie-fb', '```')].join(''))
   })
   it('lite still escapes', () => expect(highlight('<b>&', 'lite')).toBe('&lt;b&gt;&amp;'))
   it('off is empty', () => expect(highlight('anything', 'off')).toBe(''))

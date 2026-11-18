@@ -38,6 +38,18 @@ export function lineTokenRanges(line: string): Array<[number, number]> {
   return out
 }
 
+/**
+ * Bare "/" (phase 2b): with the caret at `col` of a line outside a fence, whether the character just before
+ * the caret is a lone "/" — at the start of the line or after whitespace, followed by whitespace or the end
+ * of the line, not inside inline code. That "/" is a command being started; it is shown in the neutral style.
+ */
+export function bareSlashAt(line: string, col: number): boolean {
+  if (col < 1 || line[col - 1] !== '/') return false
+  if (col > 1 && !/\s/.test(line[col - 2])) return false
+  if (col < line.length && !/\s/.test(line[col])) return false
+  return line.replace(CODE_SPAN, (m) => '\u0001'.repeat(m.length))[col - 1] === '/'
+}
+
 /** Whether a line opens or closes a fenced code block. */
 export const isFenceLine = (line: string) => FENCE.test(line)
 

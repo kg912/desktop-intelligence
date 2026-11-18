@@ -69,7 +69,19 @@
 .ie-mirror .ie-lk { color: #7aa2f7; text-decoration: underline rgba(122, 162, 247, 0.4); }
 .ie-mirror .ie-bq { color: rgba(255, 255, 255, 0.5); }
 .ie-mirror .ie-li { color: #ffab91; }
+/* Fenced code (phase 2b): every fenced line is a block-level <div>, so the tint spans the full content width
+   and runs unbroken across blank lines; side bleed is box-shadow only, corners round on the first/last line.
+   No padding, border, margin or font change: the block's text sits exactly where the textarea's does. */
 .ie-mirror .ie-fence { color: #c5e1a5; background: rgba(255, 255, 255, 0.045); box-shadow: -6px 0 0 rgba(255, 255, 255, 0.045), 6px 0 0 rgba(255, 255, 255, 0.045); }
+.ie-mirror .ie-ft { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.ie-mirror .ie-fb { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
 .ie-mirror .ie-fm { color: rgba(255, 255, 255, 0.28); }
+/* Syntax colours inside known-language fences, full tier only (P12). Colour only. */
+.ie-mirror .ie-kw { color: #ff8a80; }
+.ie-mirror .ie-str { color: #f4b6a8; }
+.ie-mirror .ie-cm { color: rgba(255, 255, 255, 0.38); }
+.ie-mirror .ie-num { color: #b39ddb; }
+.ie-mirror .ie-lit { color: #80cbc4; }
+.ie-mirror .ie-fn { color: #7aa2f7; }
 /* /skill-name tokens, standalone (no skills framework): one neutral style that never claims "valid". */
 .ie-mirror .ie-sk { color: #ef9a9a; text-decoration: underline dotted rgba(229, 57, 53, 0.55); }
