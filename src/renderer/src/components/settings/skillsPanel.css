@@ -113,3 +113,5 @@
 .skp-frow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: rgba(255, 255, 255, 0.75); }
 .skp-excerpt { margin: 4px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: #0c0c0c; border: 0.5px solid rgba(255, 255, 255, 0.08);
   border-radius: 6px; padding: 6px 9px; font: 11px/1.5 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.65); }
+.skp-link { background: none; border: 0; padding: 0; margin-left: 6px; font-size: 11px; color: rgba(255, 255, 255, 0.45); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.skp-link:hover { color: rgba(255, 255, 255, 0.75); }

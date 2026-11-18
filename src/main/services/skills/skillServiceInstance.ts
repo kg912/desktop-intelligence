@@ -11,6 +11,9 @@ import { SkillService } from './SkillService'
 import { applySkillsMigration } from './skillsSchema'
 import { SkillImporter } from './SkillImporter'
 import { SkillScreener } from './SkillScreener'
+import { embed, isEmbedderReady } from '../EmbeddingService'
+import type { SkillBlock } from '../../../shared/skills'
+import type { TurnContext } from './SkillService'
 
 let svc: SkillService | null = null
 
@@ -68,5 +71,26 @@ export function withSkills<T>(fallback: T, fn: (s: SkillService) => T): T {
   try { return fn(skillService()) } catch (err) {
     console.warn('[Skills] degraded to no skills:', (err as Error).message)
     return fallback
+  }
+}
+
+let warming = false
+/**
+ * Auto-select for one turn (§05). Never blocks a turn on the embedding model: until it is loaded, the first call only
+ * starts loading it in the background and returns nothing. Any failure degrades to "no auto skills".
+ */
+export async function autoSkillsForTurn(text: string, chatId: string | undefined, ctx: TurnContext, exclude: Set<string>, budget: number): Promise<{ context: string; blocks: SkillBlock[] } | null> {
+  try {
+    const svc = skillService()
+    if (!text.trim() || budget <= 0) return null
+    if (!isEmbedderReady()) {
+      if (!warming) { warming = true; void embed('warm up').catch(() => {}).finally(() => { warming = false }) }
+      return null
+    }
+    await svc.refreshEmbeddings(embed)
+    return svc.autoSelect(await embed(text), chatId, ctx, { exclude, budget })
+  } catch (err) {
+    console.warn('[Skills] auto-select skipped:', (err as Error).message)
+    return null
   }
 }

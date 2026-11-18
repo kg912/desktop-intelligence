@@ -44,13 +44,13 @@ function ago(ms: number): string {
   return `${Math.round(s / 86400)} days ago`
 }
 
-function NumberField({ label, value, min, max, onCommit }: { label: string; value: number; min: number; max: number; onCommit: (n: number) => void }) {
+function NumberField({ label, value, min, max, step = 1, onCommit }: { label: string; value: number; min: number; max: number; step?: number; onCommit: (n: number) => void }) {
   const [v, setV] = useState(String(value))
   useEffect(() => setV(String(value)), [value])
   return (
     <label className="skp-num">
       <span>{label}</span>
-      <input type="number" min={min} max={max} value={v} onChange={(e) => setV(e.target.value)}
+      <input type="number" min={min} max={max} step={step} value={v} onChange={(e) => setV(e.target.value)}
         onBlur={() => { const n = Number(v); if (Number.isFinite(n)) onCommit(n); else setV(String(value)) }} />
     </label>
   )
@@ -64,6 +64,10 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
         <div><div className="skp-title">Use skills</div><div className="skp-hint">Off: no skill index in the prompt, no load_skill tool, and /commands are sent as plain text.</div></div>
         <Switch label="Use skills" checked={s.enabled} onChange={(enabled) => save({ enabled })} />
       </div>
+      <div className="skp-row">
+        <div><div className="skp-title">Auto-select skills</div><div className="skp-hint">Load up to two skills whose description matches your message (shown as "auto" on the reply). Turn one off per skill with "Never auto-load".</div></div>
+        <Switch label="Auto-select skills" checked={s.autoSelect} disabled={!s.enabled} onChange={(autoSelect) => save({ autoSelect })} />
+      </div>
       <button className="skp-more" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Prompt budget and experimental options
       </button>
@@ -73,6 +77,7 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
             <NumberField label="Index entries (max)" value={s.indexMaxEntries} min={0} max={200} onCommit={(indexMaxEntries) => save({ indexMaxEntries })} />
             <NumberField label="Index tokens (max)" value={s.indexMaxTokens} min={100} max={10000} onCommit={(indexMaxTokens) => save({ indexMaxTokens })} />
             <NumberField label="Skill bodies per turn (tokens)" value={s.bodyBudgetTokens} min={500} max={32000} onCommit={(bodyBudgetTokens) => save({ bodyBudgetTokens })} />
+            <NumberField label="Auto-select similarity (0.30–0.95)" value={s.autoThreshold} min={0.3} max={0.95} step={0.01} onCommit={(autoThreshold) => save({ autoThreshold })} />
           </div>
           <div className="skp-row">
             <div><div className="skp-title">Scan skills automatically</div>
@@ -108,7 +113,8 @@ function Overview({ sk, budget }: { sk: SkillSummary; budget: { indexTokens: num
       <p className="skp-desc">{sk.description}</p>
       {sk.lockReason && <div className="skp-callout"><Lock size={11} /> {sk.lockReason}</div>}
       <dl className="skp-kv">
-        <dt>Activation</dt><dd>Slash · model-invoked</dd>
+        <dt>Activation</dt><dd>{sk.noAuto ? 'Slash · model-invoked (auto-select off for this skill)' : 'Slash · auto-select · model-invoked'}
+          {' '}<button className="skp-link" onClick={() => void window.api.skillsNoAuto(sk.slug, !sk.noAuto)}>{sk.noAuto ? 'Allow auto-select' : 'Never auto-load'}</button></dd>
         <dt>Index cost</dt><dd className="skp-mono">{sk.indexTokens.toLocaleString()} tokens (in the prompt while enabled)</dd>
         <dt>Body cost</dt><dd className="skp-mono">{sk.bodyTokens.toLocaleString()} tokens (only when active)</dd>
         <dt>Last used</dt><dd>{sk.lastUsedAt ? `${ago(sk.lastUsedAt)} · ${sk.useCount} load${sk.useCount === 1 ? '' : 's'}` : 'never'}</dd>

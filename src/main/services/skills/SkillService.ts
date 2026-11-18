@@ -521,6 +521,68 @@ export class SkillService {
     } catch { return null }
   }
 
+  // ── Activation: auto-select (§05; Phase 5) ────────────────────────────────────────────────────────────────
+
+  /** The text embedded for a skill: name, description and the author's trigger phrases. */
+  private embeddingText(r: Row): string {
+    const triggers = r.triggers_json ? (JSON.parse(r.triggers_json) as string[]) : []
+    return [`${r.slug}: ${r.description}`, ...triggers].join('\n')
+  }
+
+  /**
+   * Stores an embedding for every skill whose text changed since it was embedded (description or triggers), and only
+   * those — an unchanged skill is never re-embedded. Returns how many were (re)computed.
+   */
+  async refreshEmbeddings(embed: (t: string) => Promise<number[]>): Promise<number> {
+    let n = 0
+    for (const r of this.rows()) {
+      if (this.inBase(r)) continue
+      const text = this.embeddingText(r)
+      const h = sha256(text)
+      const cur = this.d.db.prepare('SELECT text_hash FROM skill_embeddings WHERE skill_id = ?').get(r.id) as { text_hash: string } | undefined
+      if (cur?.text_hash === h) continue
+      const v = Float32Array.from(await embed(text))
+      this.d.db.prepare('INSERT OR REPLACE INTO skill_embeddings (skill_id, text_hash, vector) VALUES (?, ?, ?)').run(r.id, h, Buffer.from(v.buffer))
+      n++
+    }
+    return n
+  }
+
+  /**
+   * Auto-select for one turn: cosine similarity between the message and each loadable skill (not switched to "never
+   * auto-load", not already loaded this turn), top k ≤ 2 at or above the threshold, bodies within the remaining budget.
+   * ponytail: a linear scan over a few dozen 384-d vectors; sqlite-vec if skills ever number in the thousands.
+   */
+  autoSelect(query: number[], chatId: string | undefined, ctx: TurnContext, opts: { exclude: Set<string>; budget: number }): { context: string; blocks: SkillBlock[] } {
+    const s = this.d.settings()
+    if (!s.enabled || !s.autoSelect) return { context: '', blocks: [] }
+    const q = Float32Array.from(query)
+    const scored: Array<{ r: Row; score: number }> = []
+    for (const r of this.rows()) {
+      if (r.no_auto || opts.exclude.has(r.slug) || this.lockReason(r, chatId, ctx)) continue
+      const e = this.d.db.prepare('SELECT text_hash, vector FROM skill_embeddings WHERE skill_id = ?').get(r.id) as { text_hash: string; vector: Buffer } | undefined
+      if (!e || e.text_hash !== sha256(this.embeddingText(r))) continue // stale vector: skip until refreshed
+      const v = new Float32Array(e.vector.buffer, e.vector.byteOffset, e.vector.byteLength / 4)
+      if (v.length !== q.length) continue
+      let dot = 0
+      for (let i = 0; i < v.length; i++) dot += v[i] * q[i] // both normalised → cosine
+      if (dot >= s.autoThreshold) scored.push({ r, score: Math.round(dot * 100) / 100 })
+    }
+    scored.sort((a, b) => b.score - a.score || a.r.slug.localeCompare(b.r.slug))
+    const bodies: string[] = []
+    const blocks: SkillBlock[] = []
+    let budget = opts.budget
+    for (const { r, score } of scored.slice(0, 2)) {
+      if (r.body_tokens > budget) continue
+      const hit = this.loadForAuto(r.id, score, chatId, ctx)
+      if (!hit) continue
+      budget -= hit.block.tokens
+      bodies.push(hit.text)
+      blocks.push(hit.block)
+    }
+    return { context: bodies.join('\n\n'), blocks }
+  }
+
   /** History truthfulness (§05): whether the hash that loaded is still current, or the skill is gone. */
   versionState(slug: string, contentHash: string): 'current' | 'earlier' | 'removed' {
     const r = this.row(slug)

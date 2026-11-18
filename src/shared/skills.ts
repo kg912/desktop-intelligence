@@ -143,7 +143,7 @@ export const defaultSkillsSettings = (): SkillsSettings => ({
   enabled: true,
   promptSplit: false,
   autoSelect: true,
-  autoThreshold: 0.55,
+  autoThreshold: 0.4, // from scripts/eval-skill-autoselect.ts (row 505): 0 false positives, best recall without a second wrong pick
   indexMaxEntries: 40,
   indexMaxTokens: 1500,
   bodyBudgetTokens: 4000,
