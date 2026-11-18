@@ -174,6 +174,17 @@ describe('per-turn rules (SKILLS_SPEC_V2 §04)', () => {
   })
 })
 
+describe('load_skill with file (SKILLS_SPEC_V2 §05 level 3)', () => {
+  it('body then file in one turn: both are tool results and each writes a row', async () => {
+    const m = makeService(); m.add('pdf-tools', 'Read ref.md.', { files: { 'ref.md': 'Table B.' } }); box.svc = m.svc
+    queue.push(sse(toolCall('t1', 'load_skill', { name: 'pdf-tools' })), sse(toolCall('t2', 'load_skill', { name: 'pdf-tools', file: 'ref.md' })))
+    await send()
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL).filter((r) => r.phase === 'done').map((r) => r.files.map((f: any) => f.path))).toEqual([['SKILL.md'], ['ref.md']])
+    const tools = bodies()[2].messages.filter((x: any) => x.role === 'tool').map((x: any) => x.content)
+    expect(tools[1]).toBe('[Skill file: pdf-tools/ref.md]\nTable B.\n[End of skill file: pdf-tools/ref.md]')
+  })
+})
+
 describe('slash bodies (skillContext)', () => {
   it('are a system message right before the last user turn, never in the first system message', async () => {
     box.svc = makeService().svc

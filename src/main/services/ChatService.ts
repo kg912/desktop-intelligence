@@ -2600,16 +2600,18 @@ export class ChatService {
 
               // ── load_skill (SKILLS spec §05 model-invoked): its own rail row, never a search pill ──
               if (toolName === LOAD_SKILL_TOOL_NAME) {
-                const skillName = ((): string => { try { return String((JSON.parse(argsRaw || "{}") as { name?: unknown }).name ?? query ?? ""); } catch { return query ?? ""; } })();
-                this._obsCapture({ type: "tool_call", payload: { toolName, args: { name: skillName } }, ts: Date.now() });
-                const loaded = withSkills(null, (s) => s.loadForModel(skillName, payload.chatId, skillCtx, skillsThisTurn));
+                const skillArgs = ((): { name?: unknown; file?: unknown } => { try { return JSON.parse(argsRaw || "{}"); } catch { return {}; } })();
+                const skillName = String(skillArgs.name ?? query ?? "");
+                const skillFile = typeof skillArgs.file === "string" && skillArgs.file.trim() ? skillArgs.file : undefined;
+                this._obsCapture({ type: "tool_call", payload: { toolName, args: { name: skillName, ...(skillFile ? { file: skillFile } : {}) } }, ts: Date.now() });
+                const loaded = withSkills(null, (s) => s.loadForModel(skillName, payload.chatId, skillCtx, skillsThisTurn, skillFile));
                 // No block = already loaded this turn or pinned: no row (the rail already shows that load).
                 if (loaded?.block) {
                   const loading = withSkills(null, (s) => s.loadingBlock(skillName));
                   if (loading) send(IPC_CHANNELS.CHAT_STREAM_SKILL, loading);
                   send(IPC_CHANNELS.CHAT_STREAM_SKILL, { ...loaded.block, id: loading?.id ?? loaded.block.id });
                 }
-                if (loaded?.block?.phase === "done") skillsThisTurn.add(loaded.block.slug);
+                if (loaded?.block?.phase === "done" && !skillFile) skillsThisTurn.add(loaded.block.slug);
                 if (loaded?.block?.slug === "skill-builder" && loaded.block.phase === "done") builderActive = true;
                 const skillToModel = toModelToolContent(loaded ? loaded.content : "Skills are unavailable. Answer without a skill.", getToolResultLimit());
                 this._obsCapture({ type: "tool_result", payload: { toolName, result: skillToModel.content, ...(skillToModel.truncated ? { truncated: skillToModel.truncated } : {}) }, ts: Date.now() });

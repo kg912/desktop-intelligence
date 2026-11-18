@@ -29,7 +29,10 @@ export const LOAD_SKILL_TOOL = {
     description: 'Load the instructions of a skill listed under SKILLS in the system prompt. Call it before a task the skill covers.',
     parameters: {
       type: 'object',
-      properties: { name: { type: 'string', description: 'The skill name exactly as listed, e.g. charts-matplotlib.' } },
+      properties: {
+        name: { type: 'string', description: 'The skill name exactly as listed, e.g. charts-matplotlib.' },
+        file: { type: 'string', description: 'Optional. One bundled file named in the loaded skill, path relative to the skill folder. Load the skill without file first.' },
+      },
       required: ['name'],
     },
   },
@@ -37,6 +40,8 @@ export const LOAD_SKILL_TOOL = {
 
 const EOS_RE = /<\|(?:endoftext|im_end|eot_id|end)\|>/gi
 export const MAX_SKILL_FILES = 500
+/** Level 3 (SKILLS_SPEC_V2 §05): a bundled file returned by load_skill(name, file) is cut at this many bytes. */
+export const MAX_SKILL_FILE_BYTES = 32 * 1024
 /** Cap on /name bodies loaded in one turn (was the bodyBudgetTokens setting, retired by SKILLS_SPEC_V2 §06). */
 export const SLASH_BODY_BUDGET = 4000
 const SCRIPT_EXT = /\.(sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|ps1|bat|cmd|php|lua)$/i
@@ -72,6 +77,10 @@ export interface LoadedBody { text: string; tokens: number; contentHash: string;
 
 export const sha256 = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex')
 export const wrapBody = (slug: string, body: string): string => `[Skill: ${slug}]\n${body.replace(EOS_RE, '').trim()}\n[End of skill: ${slug}]`
+
+/** A relative POSIX path with no '.', '..', empty or absolute parts and no backslashes; anything else is refused. */
+export const safeSkillPath = (p: string): boolean =>
+  !!p && !p.startsWith('/') && !p.includes('\\') && !/^[a-zA-Z]:/.test(p) && p.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
 
 /** Classifies one file of a skill folder (§03): by name, extension, exec bit and a NUL-byte sniff. */
 export function classifyFile(path: string, buf: Buffer, mode = 0): SkillFileKind {
@@ -389,7 +398,10 @@ export class SkillService {
     }
     const parsed = parseSkillMd(files.find((f) => f.path === 'SKILL.md')!.buf.toString('utf8'))
     if (!parsed.ok) throw new Error('SKILL.md is invalid')
-    return { text: wrapBody(r.slug, parsed.skill.body), tokens: r.body_tokens, contentHash: r.content_hash, files: [{ path: 'SKILL.md', tokens: r.body_tokens }] }
+    // Level 3 pointer: the bundled text files the model may read next with load_skill(name, file).
+    const more = files.filter((f) => f.path !== 'SKILL.md' && classifyFile(f.path, f.buf, f.mode) !== 'binary')
+    const list = more.length ? `\n\nBundled files (read one with load_skill name="${r.slug}" file="<path>"): ${more.map((f) => `${f.path} (${f.buf.length.toLocaleString('en-US')} bytes)`).join(', ')}` : ''
+    return { text: wrapBody(r.slug, parsed.skill.body.trimEnd() + list), tokens: r.body_tokens, contentHash: r.content_hash, files: [{ path: 'SKILL.md', tokens: r.body_tokens }] }
   }
 
   private block(r: Row, trigger: SkillTrigger, phase: SkillBlock['phase'], extra: Partial<SkillBlock> = {}): SkillBlock {
@@ -508,10 +520,11 @@ export class SkillService {
    * A body the model already has this turn (a /name load in `loadedThisTurn`, or a pinned skill inlined in the
    * system prompt) returns a one-line note and no row, never a second copy (§04 per-turn rules).
    */
-  loadForModel(name: unknown, chatId: string | undefined, ctx: TurnContext, loadedThisTurn: ReadonlySet<string> = new Set()): { content: string; block?: SkillBlock } {
+  loadForModel(name: unknown, chatId: string | undefined, ctx: TurnContext, loadedThisTurn: ReadonlySet<string> = new Set(), file?: unknown): { content: string; block?: SkillBlock } {
     const slug = typeof name === 'string' ? name.trim().replace(/^\//, '') : ''
     const r = slug ? this.row(slug) : undefined
-    if (r && !this.lockReason(r, chatId, ctx)) {
+    const wantFile = typeof file === 'string' && file.trim() !== '' ? file.trim() : null
+    if (r && !this.lockReason(r, chatId, ctx) && !wantFile) {
       if (loadedThisTurn.has(r.slug)) return { content: `The skill "${r.slug}" is already loaded this turn. Follow it as given above.` }
       if (r.pinned && this.indexSelection(chatId, ctx).rows.some((x) => x.id === r.id)) return { content: `The skill "${r.slug}" is already in the system prompt (always included). Follow it there.` }
     }
@@ -523,6 +536,7 @@ export class SkillService {
     }
     const lock = this.lockReason(r, chatId, ctx)
     if (lock) return fail(this.block(r, 'model', 'blocked', { reason: lock }), `The skill "${r.slug}" cannot be loaded: ${lock}. Answer without it.`)
+    if (wantFile) return this.loadFile(r, wantFile, chatId, loadedThisTurn)
     try {
       const b = this.body(r.id)
       const block = this.block(r, 'model', 'done', { contentHash: b.contentHash, files: b.files, tokens: b.tokens })
@@ -531,6 +545,45 @@ export class SkillService {
     } catch (err) {
       return fail(this.block(r, 'model', 'error', { reason: (err as Error).message }), `The skill "${r.slug}" could not be loaded: ${(err as Error).message}. Answer without it.`)
     }
+  }
+
+  /**
+   * load_skill(name, file), level 3 (§05): one bundled text file of an unlocked skill whose body the model already
+   * has in this chat (this turn, an earlier turn at the same content hash, or pinned). The path must name a regular
+   * file in the folder listing (readFolder skips symlinks), the folder must still match its recorded hash, binaries
+   * are refused, and text over MAX_SKILL_FILE_BYTES is cut with a note. Every call writes a row.
+   */
+  private loadFile(r: Row, path: string, chatId: string | undefined, loadedThisTurn: ReadonlySet<string>): { content: string; block: SkillBlock } {
+    const fail = (reason: string, content: string) => {
+      const b = this.block(r, 'model', 'error', { reason, files: [{ path, tokens: 0 }], tokens: 0 })
+      this.record(chatId, b)
+      return { content, block: b }
+    }
+    const bodySeen = loadedThisTurn.has(r.slug) || !!r.pinned || (!!chatId && !!this.d.db.prepare(`SELECT 1 FROM chat_skills
+      WHERE chat_id = ? AND skill_id = ? AND content_hash = ? AND status = 'loaded'`).get(chatId, r.id, r.content_hash))
+    if (!bodySeen) return fail('File requested before the skill was loaded', `Load the skill "${r.slug}" first (load_skill with only the name), then request its files.`)
+    if (r.origin === 'builtin') return fail('Built-in skills have no bundled files', `The skill "${r.slug}" has no bundled files.`)
+    if (!safeSkillPath(path)) return fail('Path outside the skill folder', `"${path}" is not a valid file path. Use a path relative to the skill folder, exactly as listed.`)
+    let files: FolderFile[]
+    try { files = readFolder(this.folderOf(r.id)) } catch (err) { return fail((err as Error).message, `The skill "${r.slug}" could not be read: ${(err as Error).message}.`) }
+    if (folderHash(files) !== r.content_hash) {
+      this.syncFolders()
+      return fail('Its files changed since it was installed', `The skill "${r.slug}" changed since it was installed and must be reviewed in the Skills browser. Answer without it.`)
+    }
+    const f = files.find((x) => x.path === path)
+    if (!f) {
+      const names = files.filter((x) => x.path !== 'SKILL.md' && classifyFile(x.path, x.buf, x.mode) !== 'binary').map((x) => x.path)
+      return fail('No such file', `No file "${path}" in the skill "${r.slug}". Files: ${names.join(', ') || '(none)'}.`)
+    }
+    if (classifyFile(f.path, f.buf, f.mode) === 'binary') return fail('Binary file', `"${path}" is a binary file and cannot be loaded as text.`)
+    const cut = f.buf.length > MAX_SKILL_FILE_BYTES
+    const text = f.buf.subarray(0, MAX_SKILL_FILE_BYTES).toString('utf8').replace(EOS_RE, '')
+    const note = cut ? `\n[Truncated: the first ${MAX_SKILL_FILE_BYTES.toLocaleString('en-US')} of ${f.buf.length.toLocaleString('en-US')} bytes.]` : ''
+    const content = `[Skill file: ${r.slug}/${path}]\n${text}${note}\n[End of skill file: ${r.slug}/${path}]`
+    const tokens = this.d.countTokens(content)
+    const block = this.block(r, 'model', 'done', { files: [{ path, tokens }], tokens })
+    this.record(chatId, block)
+    return { content, block }
   }
 
   /** A loading-phase row for the model path, emitted before the body is read. */
