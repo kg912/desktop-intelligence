@@ -11,6 +11,7 @@ import { SkillService } from './SkillService'
 import { applySkillsMigration } from './skillsSchema'
 import { SkillImporter } from './SkillImporter'
 import { SkillScreener } from './SkillScreener'
+import { SkillDrafts } from './SkillDrafts'
 import { embed, isEmbedderReady } from '../EmbeddingService'
 import type { SkillBlock } from '../../../shared/skills'
 import type { TurnContext } from './SkillService'
@@ -34,6 +35,12 @@ export function skillService(): SkillService {
     })
   }
   return svc
+}
+
+let drafts: SkillDrafts | null = null
+export function skillDrafts(): SkillDrafts {
+  if (!drafts) drafts = new SkillDrafts({ dir: join(app.getPath('userData'), 'skills-drafts'), svc: skillService(), countTokens })
+  return drafts
 }
 
 let screener: SkillScreener | null = null

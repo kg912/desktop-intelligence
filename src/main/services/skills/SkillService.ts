@@ -54,7 +54,7 @@ interface Row {
   index_tokens: number; body_tokens: number; triggers_json: string | null; no_auto: number; installed_at: number; updated_at: number
 }
 
-interface Builtin { slug: string; description: string; body: string; requiresTools?: string[]; inBase: boolean }
+interface Builtin { slug: string; description: string; body: string; requiresTools?: string[]; inBase: boolean; indexed?: boolean }
 
 export interface SkillServiceDeps {
   db: Database.Database
@@ -412,7 +412,8 @@ export class SkillService {
     const s = this.d.settings()
     if (!s.enabled) return []
     const use = this.lastUse()
-    const ok = this.rows().filter((r) => !this.lockReason(r, chatId, ctx) && this.meta(r)?.promptFragment !== false)
+    const ok = this.rows().filter((r) => !this.lockReason(r, chatId, ctx) && this.meta(r)?.promptFragment !== false
+      && this.builtins.get(r.slug)?.indexed !== false) // e.g. skill-builder: /name and auto-select only
     ok.sort((a, b) => (use.get(b.id)?.at ?? 0) - (use.get(a.id)?.at ?? 0)
       || Number(b.origin === 'builtin') - Number(a.origin === 'builtin') || a.slug.localeCompare(b.slug))
     const out: SkillSummary[] = []

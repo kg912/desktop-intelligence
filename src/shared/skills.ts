@@ -94,6 +94,19 @@ export interface SkillScan {
   perFile?: Record<string, Record<string, number>>; overall?: number; costUsd?: number; requests?: number; model?: string; partial?: boolean; error?: string
 }
 
+/** A builder draft (§08): never loadable until a person publishes it. */
+export interface SkillDraft {
+  id: string
+  name: string
+  description: string
+  body: string
+  /** Set when editing an installed created/imported skill (publish updates it in place). */
+  fromSlug?: string
+  /** Who wrote the last version: the editor, or the model through save_skill_draft. */
+  author: 'user' | 'model'
+  updatedAt: number
+}
+
 export interface SkillFileInfo { path: string; tokens: number; bytes: number; kind: SkillFileKind }
 export type SkillFileKind = 'instructions' | 'resource' | 'script' | 'binary'
 
@@ -118,6 +131,8 @@ export interface SkillBlock {
   error?:      string
   /** Unknown name: the valid names listed to the model. */
   validNames?: string[]
+  /** Builder test: an unpublished draft forced active for the turn. */
+  draft?: boolean
 }
 
 export interface SkillsSettings {

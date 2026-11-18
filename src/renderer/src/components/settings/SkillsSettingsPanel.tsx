@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import {
-  fmtTokens, type SkillFileInfo, type SkillsSettings, type SkillSummary,
+  fmtTokens, type SkillDraft, type SkillFileInfo, type SkillsSettings, type SkillSummary,
 } from '../../../../shared/skills'
 import type { SkillsBrowserTab } from '../../lib/skillHistory'
 import { SkillImportDialog } from './SkillImportDialog'
+import { SkillBuilder } from './SkillBuilder'
 import { SecurityTab, OverrideDialog, tierText, needsOverride } from './SkillSecurity'
 import './skillsPanel.css'
 
@@ -206,11 +207,14 @@ export function SkillsSettingsPanel() {
   const [error, setError] = useState<string | null>(null)
   const [importing, setImporting] = useState<{ url?: string } | null>(null)
   const [overriding, setOverriding] = useState<SkillSummary | null>(null)
+  const [drafts, setDrafts] = useState<SkillDraft[]>([])
+  const [editing, setEditing] = useState<SkillDraft | 'new' | null>(null)
   const [opened, setOpened] = useState<Set<string>>(new Set())
 
   const refresh = useCallback(() => {
     window.api.skillsList().then(setList).catch(() => setList([]))
     window.api.skillsBudget().then(setBudget).catch(() => setBudget(null))
+    window.api.skillsDrafts?.().then(setDrafts).catch(() => setDrafts([]))
   }, [])
   useEffect(() => {
     pendingSkillSelection.value = null
@@ -249,12 +253,19 @@ export function SkillsSettingsPanel() {
           <h2 className="skp-h">Skills</h2>
           <p className="skp-hint">Instructions the model loads only when a task needs them: type /name, or let the model call load_skill.</p>
         </div>
-        <div className="skp-btns"><button className="skp-btn" onClick={() => setImporting({})}>Import</button></div>
+        <div className="skp-btns">
+          <button className="skp-btn" onClick={() => setImporting({})}>Import</button>
+          <button className="skp-btn skp-btn-red" onClick={() => setEditing('new')}>+ New</button>
+        </div>
       </div>
       {settings && <SettingsBlock s={settings} save={save} />}
       {overriding && <OverrideDialog sk={overriding} findingsOpened={opened.has(overriding.slug)} onClose={() => setOverriding(null)} onDone={() => { setOverriding(null); refresh() }} />}
       {importing && <SkillImportDialog initialUrl={importing.url} onClose={() => { setImporting(null); refresh() }} />}
       {error && <div className="skp-error" role="alert">{error}</div>}
+      {editing ? (
+        <SkillBuilder key={editing === 'new' ? 'new' : editing.id} draft={editing === 'new' ? null : editing}
+          onDone={(pub) => { setEditing(null); if (pub) { setSel(pub.slug); setTab('overview') } refresh() }} />
+      ) : (
       <div className="skp-browser">
         <div className="skp-side">
           <div className="skp-seg" role="tablist" aria-label="Filter skills">
@@ -264,6 +275,17 @@ export function SkillsSettingsPanel() {
               </button>
             ))}
           </div>
+          {drafts.length > 0 && (
+            <div className="skp-drafts" aria-label="Drafts">
+              <div className="skp-cap skp-pad-x">Drafts</div>
+              {drafts.map((d) => (
+                <button key={d.id} className="skp-item skp-draft" onClick={() => setEditing(d)}>
+                  <div className="skp-n1"><span>{d.name || 'untitled'}</span><span className="skp-tier skp-t-grey">draft</span></div>
+                  <div className="skp-n2"><span>{d.author === 'model' ? 'by the model' : d.fromSlug ? `editing ${d.fromSlug}` : 'new'}</span></div>
+                </button>
+              ))}
+            </div>
+          )}
           <div role="listbox" aria-label="Skills">
             {shown.map((s) => (
               <div key={s.id} role="option" aria-selected={sk?.id === s.id} tabIndex={0}
@@ -288,6 +310,9 @@ export function SkillsSettingsPanel() {
                 <div className="skp-mono skp-sub">{sk.origin === 'builtin' ? 'built-in' : sk.origin} · /{sk.slug}</div>
               </div>
               <div className="skp-btns">
+                {sk.origin !== 'builtin' && <button className="skp-btn" onClick={() => window.api.skillsDraftFrom(sk.slug, 'edit').then(setEditing).catch((e) => setError(String(e?.message ?? e)))}>Edit</button>}
+                <button className="skp-btn" onClick={() => window.api.skillsDraftFrom(sk.slug, 'duplicate').then(setEditing).catch((e) => setError(String(e?.message ?? e)))}>Duplicate</button>
+                <button className="skp-btn" onClick={() => window.api.skillsExport(sk.slug).catch((e) => setError(String(e?.message ?? e)))}>Export</button>
                 {sk.origin !== 'builtin' && <button className="skp-btn" onClick={() => remove(sk)}>Remove</button>}
               </div>
             </div>
@@ -304,6 +329,7 @@ export function SkillsSettingsPanel() {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

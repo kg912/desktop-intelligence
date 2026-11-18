@@ -13,7 +13,8 @@ import { registerFsAccessHandlers } from './ipc/fsAccessHandlers'
 import { registerAgentToolsHandlers } from './ipc/agentToolsHandlers'
 import { registerSkillsHandlers } from './ipc/skillsHandlers'
 import { readSettings as readAppSettings, writeSettings as writeAppSettings } from './services/SettingsStore'
-import { skillService, skillImporter, skillScreener, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
+import { skillService, skillImporter, skillScreener, skillDrafts, withSkills, broadcastSkillsChanged } from './services/skills/skillServiceInstance'
+import { writeFileSync } from 'fs'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
@@ -206,6 +207,12 @@ app.whenReady().then(async () => {
     svc: skillService,
     importer: skillImporter,
     screener: skillScreener,
+    drafts: skillDrafts,
+    saveAs: async (defaultName) => {
+      const r = await dialog.showSaveDialog({ title: 'Export skill', defaultPath: defaultName, filters: [{ name: 'Zip archive', extensions: ['zip'] }] })
+      return r.canceled || !r.filePath ? null : r.filePath
+    },
+    writeFile: (p, data) => writeFileSync(p, data),
     pick: async (kind) => {
       const r = await dialog.showOpenDialog({
         title: kind === 'folder' ? 'Import a skill folder' : 'Import a skill .zip',

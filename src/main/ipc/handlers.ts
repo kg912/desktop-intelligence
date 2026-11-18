@@ -65,7 +65,9 @@ import type { AgentStep } from '../../shared/types'
 import { exaUsageSummary, resetExaUsage, setExaStartingCredit } from '../services/search/ExaUsageLedger'
 import { parseStartingCredit } from '../../shared/webSearch'
 import { foldSnippets } from '../../shared/snippets'
-import { withSkills, autoSkillsForTurn } from '../services/skills/skillServiceInstance'
+import { withSkills, autoSkillsForTurn, skillDrafts } from '../services/skills/skillServiceInstance'
+import type { SkillBlock } from '../../shared/skills'
+import { randomUUID } from 'crypto'
 import { sanitizeSkillsSettings } from '../../shared/skills'
 import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
@@ -502,6 +504,22 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
           }
           if (r.text !== text) { text = r.text; enrichedPayload = { ...enrichedPayload, messages: msgs.map((m, i) => (i === li ? { ...m, content: r.text } : m)) } }
           if (r.context) contexts.push(r.context)
+        }
+      }
+      // Builder "Test in chat" (§08): the draft is forced active for this turn, exactly as it would be injected.
+      if (payload.testSkillDraftId) {
+        const t = withSkills(null, () => {
+          const dr = skillDrafts().get(payload.testSkillDraftId!)
+          if (!dr) return null
+          const c = skillDrafts().check(dr)
+          return { dr, c }
+        })
+        if (t) {
+          const block: SkillBlock = { id: randomUUID(), type: 'skill', slug: t.dr.name || 'untitled', origin: 'created', tier: 'unscanned', trigger: 'slash', phase: 'done', contentHash: '', files: [{ path: 'SKILL.md', tokens: t.c.bodyTokens }], tokens: t.c.bodyTokens, description: t.dr.description, draft: true }
+          send(IPC_CHANNELS.CHAT_STREAM_SKILL, block)
+          loaded.add(block.slug)
+          used += block.tokens
+          contexts.push(t.c.injected)
         }
       }
       // Auto-select (Phase 5): embedding match on the message the model will see; per turn, top 2, shared budget.

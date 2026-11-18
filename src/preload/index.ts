@@ -8,7 +8,7 @@ import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type { AgentToolsSettings } from '../shared/agentTools'
-import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillImportPreview, SkillScan, SkillSummary, SkillsSettings } from '../shared/skills'
+import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillDraft, SkillImportPreview, SkillScan, SkillSummary, SkillsSettings } from '../shared/skills'
 import type {
   ConnectionState,
   DaemonState,
@@ -305,6 +305,15 @@ const api = {
     ipcRenderer.on(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, h)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, h)
   },
+  skillsDrafts: (): Promise<SkillDraft[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DRAFTS),
+  skillsSaveDraft: (d: { id?: string; name: string; description: string; body: string; fromSlug?: string }): Promise<SkillDraft> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SAVE_DRAFT, d),
+  skillsCheckDraft: (d: { name: string; description: string; body: string; fromSlug?: string }): Promise<{ errors: string[]; lint: Array<{ ok: boolean; text: string }>; indexTokens: number; bodyTokens: number; injected: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHECK_DRAFT, d),
+  skillsDeleteDraft: (id: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DELETE_DRAFT, id),
+  skillsPublishDraft: (id: string): Promise<SkillSummary> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_PUBLISH_DRAFT, id),
+  skillsDraftFrom: (slug: string, mode: 'edit' | 'duplicate'): Promise<SkillDraft> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DRAFT_FROM, slug, mode),
+  skillsDraftRules: (d: { name: string; description: string; body: string }): Promise<{ tier: SkillSummary['tier']; findings: SkillScan['findings']; hosts: string[] }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DRAFT_RULES, d),
+  /** Opens a save dialog in main; resolves to the file name, or null when cancelled. */
+  skillsExport: (slug: string): Promise<string | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_EXPORT, slug),
   onSkillsChanged: (cb: () => void): (() => void) => {
     const h = (): void => cb()
     ipcRenderer.on(IPC_CHANNELS.SKILLS_CHANGED, h)

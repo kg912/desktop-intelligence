@@ -21,7 +21,7 @@ describe('embeddings', () => {
     const s = add('weekly-report')
     add('deploy-helper')
     embed.mockClear()
-    expect(await svc.refreshEmbeddings(embed)).toBe(2)
+    expect(await svc.refreshEmbeddings(embed)).toBe(3) // the two skills + the skill-builder built-in (Phase 6)
     expect(await svc.refreshEmbeddings(embed)).toBe(0)
     writeFileSync(join(dir, s.id, 'SKILL.md'), '---\nname: weekly-report\ndescription: Use when weekly-report is needed.\nmetadata:\n  desktop-intelligence:\n    triggers: ["friday notes"]\n---\n\nSteps.\n')
     svc.syncFolders()

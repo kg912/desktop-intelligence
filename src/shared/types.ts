@@ -261,6 +261,8 @@ export interface ChatSendPayload {
   ragContext?:    string
   /** Skill bodies loaded for this turn (slash, auto-select), set by handlers.ts; injected before the last user turn. */
   skillContext?:  string
+  /** Builder "Test in chat": force this unpublished draft active for the turn (SKILLS §08). */
+  testSkillDraftId?: string
 }
 
 export interface GenerationStats {
@@ -515,6 +517,14 @@ export const IPC_CHANNELS = {
   SKILLS_SCAN_RESULT:      'skills:scan-result',
   SKILLS_SCAN_PROGRESS:    'skills:scan-progress',     // main→renderer
   SKILLS_SCREENER_CONSENT: 'skills:screener-consent',
+  SKILLS_DRAFTS:           'skills:drafts',
+  SKILLS_SAVE_DRAFT:       'skills:save-draft',
+  SKILLS_CHECK_DRAFT:      'skills:check-draft',
+  SKILLS_DELETE_DRAFT:     'skills:delete-draft',
+  SKILLS_PUBLISH_DRAFT:    'skills:publish-draft',
+  SKILLS_DRAFT_FROM:       'skills:draft-from',
+  SKILLS_DRAFT_RULES:      'skills:draft-rules',
+  SKILLS_EXPORT:           'skills:export',
   FS_PICK_FOLDER:       'fs:pickFolder',
   FS_LIST_CHAT_GRANTS:  'fs:listChatGrants',
   FS_REVOKE_CHAT_GRANT: 'fs:revokeChatGrant',

@@ -94,9 +94,11 @@ export function Layout() {
       if (d.kind === 'no-auto') void window.api.skillsNoAuto(d.slug, true)
       else if (activeChatId) void window.api.skillsChatDisable(activeChatId, d.slug, true)
     }
+    const close = (): void => setSettingsOpen(false)
     window.addEventListener(OPEN_SKILLS_EVENT, open)
     window.addEventListener(SKILL_CHAT_EVENT, act)
-    return () => { window.removeEventListener(OPEN_SKILLS_EVENT, open); window.removeEventListener(SKILL_CHAT_EVENT, act) }
+    window.addEventListener('di:close-settings', close)
+    return () => { window.removeEventListener(OPEN_SKILLS_EVENT, open); window.removeEventListener(SKILL_CHAT_EVENT, act); window.removeEventListener('di:close-settings', close) }
   }, [activeChatId])
 
   // Load chat list on mount

@@ -15,6 +15,8 @@ import { useModelStore } from '../../store/ModelStore'
 import { isStreamingSignal } from '../../signals/chatSignals'
 import { InputEditor } from './InputEditor'
 import { SkillStatusLine } from './SkillStatusLine'
+import { TestDraftChip } from './TestDraftChip'
+import { COMPOSE_EVENT } from '../../lib/skillTestDraft'
 import { SearchSelector } from './SearchSelector'
 import { DraftSnippetCards, SnippetPreviewModal } from './SnippetTray'
 import { makeSnippet, snippetRefusal, MAX_SNIPPETS, type SnippetAttachment } from '../../../../shared/snippets'
@@ -188,6 +190,16 @@ export const InputBar = memo(function InputBar({
   const [sizeError, setSizeError] = useState<string | null>(null)
   const [bypassPermissions, setBypassPermissions] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  // "Draft with the model" (skills builder) fills the composer; the user still presses send.
+  useEffect(() => {
+    const h = (e: Event): void => {
+      const text = (e as CustomEvent<{ text: string }>).detail?.text ?? ''
+      textAreaSignal.value = text
+      requestAnimationFrame(() => { const el = textareaRef.current; if (el) { el.focus(); el.setSelectionRange(text.length, text.length) } })
+    }
+    window.addEventListener(COMPOSE_EVENT, h)
+    return () => window.removeEventListener(COMPOSE_EVENT, h)
+  }, [textAreaSignal])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const resizeRafRef = useRef<number | null>(null)
   const prevTextLengthRef = useRef(0)
@@ -593,6 +605,7 @@ export const InputBar = memo(function InputBar({
       </div>
 
       <SkillStatusLine textAreaSignal={textAreaSignal} />
+      <TestDraftChip />
 
       {/* Helper row */}
       <div className="pl-3.5 pr-3 pb-2.5 flex items-center justify-between gap-2">

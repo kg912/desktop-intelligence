@@ -39,7 +39,8 @@ import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedT
 import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine } from "./SystemPromptService";
 import { sanitizeSkillsSettings } from "../../shared/skills";
 import { LOAD_SKILL_TOOL, LOAD_SKILL_TOOL_NAME, type TurnContext } from "./skills/SkillService";
-import { withSkills } from "./skills/skillServiceInstance";
+import { withSkills, skillDrafts } from "./skills/skillServiceInstance";
+import { SAVE_SKILL_DRAFT_TOOL, SAVE_SKILL_DRAFT_TOOL_NAME } from "./skills/SkillDrafts";
 import { countTokens } from "./tokenUtils";
 import { getCompactedSummary, clearCompactedSummary } from "./DatabaseService";
 import { homedir } from "os";
@@ -1517,6 +1518,8 @@ export class ChatService {
       ]),
     };
     const skillIndex = withSkills("", (s) => s.buildIndex(payload.chatId, skillCtx));
+    // The builder's one tool (SKILLS §08): offered only on turns where the skill-builder skill is loaded.
+    let builderActive = !!payload.skillContext?.includes("[Skill: skill-builder]");
     const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext, skillIndex);
     const builtMessages = applyThinkingPrefix(
       _rawBuilt,
@@ -1691,6 +1694,7 @@ export class ChatService {
             ...fsToolService.getToolSchemas(payload.chatId ?? ""),
             ...mcpTools,
             ...(skillIndex ? [LOAD_SKILL_TOOL] : []),
+            ...(builderActive ? [SAVE_SKILL_DRAFT_TOOL] : []),
           ];
           allTools.forEach((t) => validToolNames.add(t.function.name))
           if (searchLoopCount === 0) {
@@ -2569,6 +2573,28 @@ export class ChatService {
               }
               // ── End registry screen ─────────────────────────────────────────────────────
 
+              // ── save_skill_draft (SKILLS §08): writes a DRAFT only; publishing and enabling stay with the user ──
+              if (toolName === SAVE_SKILL_DRAFT_TOOL_NAME) {
+                const a = ((): Record<string, unknown> => { try { return JSON.parse(argsRaw || "{}"); } catch { return {}; } })();
+                send(IPC_CHANNELS.CHAT_STREAM_TOOL_START, { query: String(a.name ?? "draft"), toolName });
+                this._obsCapture({ type: "tool_call", payload: { toolName, args: { name: a.name } }, ts: Date.now() });
+                let result: string;
+                try {
+                  const d = skillDrafts().save({ name: String(a.name ?? ""), description: String(a.description ?? ""), body: String(a.body ?? ""), author: "model" });
+                  const c = skillDrafts().check(d);
+                  result = `Draft "${d.name}" saved for review in Settings → Skills → Drafts (body ${c.bodyTokens} tokens).` +
+                    (c.errors.length ? ` Fix before it can be published: ${c.errors.join(" ")}` : " The user can test and publish it there; it is not active yet.");
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: d.name, toolName, results: [], formattedContent: result });
+                } catch (err) {
+                  result = `The draft was not saved: ${(err as Error).message}`;
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR, { query: String(a.name ?? "draft"), toolName, error: (err as Error).message });
+                }
+                const draftToModel = toModelToolContent(result, getToolResultLimit());
+                this._obsCapture({ type: "tool_result", payload: { toolName, result: draftToModel.content }, ts: Date.now() });
+                currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: draftToModel.content } as { role: string; content: string }];
+                continue;
+              }
+
               // ── load_skill (SKILLS spec §05 model-invoked): its own rail row, never a search pill ──
               if (toolName === LOAD_SKILL_TOOL_NAME) {
                 const skillName = ((): string => { try { return String((JSON.parse(argsRaw || "{}") as { name?: unknown }).name ?? query ?? ""); } catch { return query ?? ""; } })();
@@ -2577,6 +2603,7 @@ export class ChatService {
                 this._obsCapture({ type: "tool_call", payload: { toolName, args: { name: skillName } }, ts: Date.now() });
                 const loaded = withSkills(null, (s) => s.loadForModel(skillName, payload.chatId, skillCtx));
                 if (loaded) send(IPC_CHANNELS.CHAT_STREAM_SKILL, { ...loaded.block, id: loading?.id ?? loaded.block.id });
+                if (loaded?.block.slug === "skill-builder" && loaded.block.phase === "done") builderActive = true;
                 const skillToModel = toModelToolContent(loaded ? loaded.content : "Skills are unavailable. Answer without a skill.", getToolResultLimit());
                 this._obsCapture({ type: "tool_result", payload: { toolName, result: skillToModel.content, ...(skillToModel.truncated ? { truncated: skillToModel.truncated } : {}) }, ts: Date.now() });
                 currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: skillToModel.content } as { role: string; content: string }];

@@ -11,7 +11,9 @@ const ctx = { provider: 'lmstudio' }
 describe('built-in skills', () => {
   it('are synced on start, enabled, tier builtin, and locked while the prompt split is off', () => {
     const { svc } = makeService()
-    const list = svc.list()
+    // Phase 6 added skill-builder, a built-in that is not part of the base prompt (asserted in SkillDrafts.test.ts).
+    const list = svc.list().filter((s) => s.slug !== 'skill-builder')
+    expect(svc.list().map((s) => s.slug)).toContain('skill-builder')
     expect(list.map((s) => s.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'stock-tools'])
     expect(list.every((s) => s.origin === 'builtin' && s.enabled && s.tier === 'builtin' && s.inBasePrompt)).toBe(true)
     expect(list[0].lockReason).toBe('Already part of the base prompt')

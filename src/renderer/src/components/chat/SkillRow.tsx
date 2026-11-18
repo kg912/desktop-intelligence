@@ -14,6 +14,7 @@ const ORIGIN: Record<SkillOrigin, string> = { builtin: 'built-in', created: 'cre
 const DOT: Record<'grey' | 'amber' | 'red', string> = { grey: '#9e9e9e', amber: '#ffb74d', red: '#ff8a65' }
 
 export function triggerTag(b: SkillBlock): string {
+  if (b.draft) return 'test draft'
   return b.trigger === 'slash' ? `via /${b.slug}` : b.trigger === 'auto' ? `auto · ${(b.score ?? 0).toFixed(2)}` : 'model'
 }
 
@@ -32,6 +33,7 @@ function OriginChip({ origin, tier, extra }: { origin: SkillOrigin; tier: RiskTi
 const Chev = ({ open }: { open: boolean }) => <ChevronRight className={`skr-chev${open ? ' skr-open' : ''}`} aria-hidden="true" />
 
 function why(b: SkillBlock): string {
+  if (b.draft) return 'You are testing this unpublished draft from the skill builder (forced active on every message)'
   if (b.trigger === 'slash') return `You typed /${b.slug} (the command was removed from the text the model saw)`
   if (b.trigger === 'auto') return `Your message matched this skill's description (similarity ${(b.score ?? 0).toFixed(2)}). Auto-select loads at most two skills.`
   return 'The model requested it (load_skill)'
@@ -119,7 +121,7 @@ export function SkillRow({ block: b, expanded, onToggle }: { block: SkillBlock; 
         <span className={`skr-k${removed ? ' skr-dim' : ''}`}>Read</span>
         <span className={`skr-nm${removed ? ' skr-gone' : ''}`}>{b.slug}</span>
         <span className={`skr-k${removed ? ' skr-dim' : ''}`}>skill</span>
-        {removed ? <span className="skr-chip skr-tag">removed</span> : <OriginChip origin={b.origin} tier={b.tier} />}
+        {removed ? <span className="skr-chip skr-tag">removed</span> : <OriginChip origin={b.origin} tier={b.tier} extra={b.draft ? 'draft' : undefined} />}
         <Chev open={open} />
         <span className={`skr-meta${amber ? ' skr-amb' : ''}`}>{fmtTokens(b.tokens)} tok</span>
         <span className="skr-chip skr-tag">{triggerTag(b)}</span>

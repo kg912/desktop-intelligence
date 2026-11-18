@@ -137,3 +137,12 @@ describe('user bubble', () => {
     expect(document.querySelector('.skill-cmd')).toBeNull()
   })
 })
+
+describe('builder test draft row', () => {
+  it('says "test draft" and why, not "via /name"', () => {
+    render(<MessageBubble message={msg([sk('changelog-generator', { origin: 'created', tier: 'unscanned', trigger: 'slash', draft: true, contentHash: '' }), ans])} />)
+    expect(rows()[0]).toBe('done|Readchangelog-generatorskillcreated · unscanned · draft1.4k toktest draft')
+    act(() => { fireEvent.click(document.querySelector('[data-skill-row] button')!) })
+    expect(document.querySelector('.skr-kv')!.textContent).toContain('whyYou are testing this unpublished draft from the skill builder (forced active on every message)')
+  })
+})

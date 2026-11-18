@@ -54,6 +54,7 @@ import {
 } from "../lib/chunkBuffer";
 import type { SnippetAttachment } from "../../../shared/snippets";
 import type { SkillBlock } from "../../../shared/skills";
+import { getTestDraft } from "../lib/skillTestDraft";
 import { buildWireMessages } from "../lib/wireMessages";
 import type { WebSearchMeta } from "../../../shared/webSearch";
 
@@ -776,6 +777,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
           chatId:        activeChatId ?? undefined,
           model:         selectedModel,
           thinkingMode,
+          ...(getTestDraft() ? { testSkillDraftId: getTestDraft()!.id } : {}),
         });
       } catch (err) {
         patchAssistant({

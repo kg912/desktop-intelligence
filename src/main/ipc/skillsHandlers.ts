@@ -8,6 +8,8 @@ export type { SkillCommandRow }
 import type { SkillService } from '../services/skills/SkillService'
 import type { ImportChoice, ImportSource, SkillImporter } from '../services/skills/SkillImporter'
 import type { SkillScreener } from '../services/skills/SkillScreener'
+import type { SkillDrafts } from '../services/skills/SkillDrafts'
+import { runRules, rulesTier } from '../services/skills/screener'
 
 /**
  * The composer list (§05 "What it lists"): enabled skills, plus enabled-but-locked ones (dimmed, with the reason).
@@ -28,6 +30,10 @@ export function registerSkillsHandlers(d: {
   svc: () => SkillService
   importer: () => SkillImporter
   screener: () => SkillScreener
+  drafts: () => SkillDrafts
+  /** Native save dialog for an export; null when cancelled. */
+  saveAs: (defaultName: string) => Promise<string | null>
+  writeFile: (path: string, data: Buffer) => void
   /** Native picker for folder / .zip imports; null when cancelled. */
   pick: (kind: 'folder' | 'zip') => Promise<string | null>
   readSettings: () => unknown
@@ -73,6 +79,34 @@ export function registerSkillsHandlers(d: {
     d.writeSettings(s)
     void d.screener().processQueue()
     return d.screener().status()
+  })
+  // Builder (§08). Drafts are the only thing the model can write; publishing is this explicit call from the editor.
+  h(IPC_CHANNELS.SKILLS_DRAFTS, () => d.drafts().list())
+  h(IPC_CHANNELS.SKILLS_SAVE_DRAFT, (x: { id?: string; name: string; description: string; body: string; fromSlug?: string }) => {
+    const r = d.drafts().save({ ...x, author: 'user' })
+    d.changed()
+    return r
+  })
+  h(IPC_CHANNELS.SKILLS_CHECK_DRAFT, (x: { name: string; description: string; body: string; fromSlug?: string }) => d.drafts().check(x))
+  h(IPC_CHANNELS.SKILLS_DELETE_DRAFT, (id: string) => { d.drafts().remove(String(id)); d.changed() })
+  h(IPC_CHANNELS.SKILLS_PUBLISH_DRAFT, async (id: string) => {
+    const r = d.drafts().publish(String(id))
+    const slug = d.svc().get(r.skillId)!.slug
+    await d.screener().auto(slug, 'change') // rules always; the model per the auto-scan setting
+    d.changed()
+    return d.svc().get(r.skillId)
+  })
+  h(IPC_CHANNELS.SKILLS_DRAFT_FROM, (slug: string, mode: 'edit' | 'duplicate') => { const r = d.drafts().fromSkill(String(slug), mode === 'edit' ? 'edit' : 'duplicate'); d.changed(); return r })
+  h(IPC_CHANNELS.SKILLS_DRAFT_RULES, (x: { name: string; description: string; body: string }) => {
+    const r = runRules([{ path: 'SKILL.md', kind: 'instructions', text: d.drafts().skillMd(x) }])
+    return { tier: rulesTier(r.findings), findings: r.findings, hosts: r.hosts }
+  })
+  h(IPC_CHANNELS.SKILLS_EXPORT, async (slug: string) => {
+    const { name, zip } = d.drafts().exportZip(String(slug))
+    const path = await d.saveAs(name)
+    if (!path) return null
+    d.writeFile(path, zip)
+    return path.split(/[\\/]/).pop()
   })
   h(IPC_CHANNELS.SKILLS_GET_SETTINGS, () => settings())
   h(IPC_CHANNELS.SKILLS_SAVE_SETTINGS, (raw: unknown) => {
