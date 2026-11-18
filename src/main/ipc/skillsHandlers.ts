@@ -13,12 +13,12 @@ import { runRules, rulesTier } from '../services/skills/screener'
 
 /**
  * The composer list (§05 "What it lists"): enabled skills, plus enabled-but-locked ones (dimmed, with the reason).
- * Skills switched off in the browser and built-ins still inside the base prompt are omitted; master switch off → [].
+ * Skills switched off in the browser are omitted; master switch off → [].
  */
 export function commandRows(list: SkillSummary[], settings: SkillsSettings): SkillCommandRow[] {
   if (!settings.enabled) return []
   return list
-    .filter((s) => s.enabled && !s.inBasePrompt)
+    .filter((s) => s.enabled)
     .map((s) => ({
       slug: s.slug, description: s.description, tier: s.tier, bodyTokens: s.bodyTokens, origin: s.origin,
       locked: !!s.lockReason, ...(s.lockReason ? { lockReason: s.lockReason } : {}),
@@ -38,7 +38,7 @@ export function registerSkillsHandlers(d: {
   pick: (kind: 'folder' | 'zip') => Promise<string | null>
   readSettings: () => unknown
   writeSettings: (s: SkillsSettings) => void
-  /** Broadcast skills:changed (settings change the list: master switch, prompt split). */
+  /** Broadcast skills:changed (settings change the list: master switch, index limits). */
   changed: () => void
 }): void {
   const settings = (): SkillsSettings => sanitizeSkillsSettings(d.readSettings())
@@ -48,6 +48,7 @@ export function registerSkillsHandlers(d: {
   h(IPC_CHANNELS.SKILLS_FILES, (slug: string) => d.svc().files(slug))
   h(IPC_CHANNELS.SKILLS_FILE_TEXT, (slug: string, path: string) => d.svc().fileText(slug, path))
   h(IPC_CHANNELS.SKILLS_SET_ENABLED, (slug: string, on: boolean) => d.svc().setEnabled(slug, on === true))
+  h(IPC_CHANNELS.SKILLS_SET_PINNED, (slug: string, on: boolean) => d.svc().setPinned(slug, on === true))
   h(IPC_CHANNELS.SKILLS_OVERRIDE, (slug: string) => d.svc().override(slug))
   h(IPC_CHANNELS.SKILLS_REMOVE, (slug: string) => d.svc().remove(slug))
   h(IPC_CHANNELS.SKILLS_RESOLVE_COMMAND, () => commandRows(d.svc().list(), settings()))

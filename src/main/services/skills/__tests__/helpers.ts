@@ -37,3 +37,8 @@ export function makeService(over: Partial<SkillsSettings> = {}): TestSkills {
   }
   return { db, dir, settings, svc, add, changed }
 }
+
+/** Switches every built-in off, so a test sees only its own skills (built-ins are indexed by default since SKILLS_SPEC_V2). */
+export function builtinsOff(svc: SkillService): void {
+  for (const s of svc.list()) if (s.origin === 'builtin') svc.setEnabled(s.slug, false)
+}

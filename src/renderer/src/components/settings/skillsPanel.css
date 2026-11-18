@@ -33,7 +33,6 @@
 .skp-n1 > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skp-n2 { font: 10px ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.28); display: flex; gap: 8px; align-items: center; }
 .skp-n2 .skp-sw { margin-left: auto; }
-.skp-inbase { margin-left: auto; color: rgba(255, 255, 255, 0.22); }
 .skp-empty { padding: 12px; font-size: 11px; color: rgba(255, 255, 255, 0.3); }
 .skp-tier { display: inline-flex; align-items: center; gap: 5px; font: 500 9px ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 4px; border: 0.5px solid; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; flex: none; }
 .skp-tier::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
@@ -75,7 +74,7 @@
 .skp-kind-binary { color: #7aa2f7; border-color: rgba(122, 162, 247, 0.3); }
 .skp-viewer { margin-top: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: #0c0c0c; border: 0.5px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px; padding: 10px 12px; font: 11px/1.55 'SF Mono', ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.65); }
-@container (max-width: 720px) { .skp-side { width: 210px; overflow-x: hidden; } .skp-seg { flex-wrap: wrap; } .skp-inbase { display: none; } .skp-tabs { padding: 0 8px; } .skp-tabs button { padding: 9px 7px; } }
+@container (max-width: 720px) { .skp-side { width: 210px; overflow-x: hidden; } .skp-seg { flex-wrap: wrap; } .skp-tabs { padding: 0 8px; } .skp-tabs button { padding: 9px 7px; } }
 .skp-start { justify-content: flex-start; }
 .skp-mt { margin-top: 12px; }
 .skp-modal { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }

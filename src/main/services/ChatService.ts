@@ -36,7 +36,7 @@ import {
 } from "../../shared/webSearch";
 import type { WebSearchMeta } from "../../shared/webSearch";
 import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedToolMessage } from "./McpServerManager";
-import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine } from "./SystemPromptService";
+import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine, monolithPrompt } from "./SystemPromptService";
 import { sanitizeSkillsSettings } from "../../shared/skills";
 import { LOAD_SKILL_TOOL, LOAD_SKILL_TOOL_NAME, type TurnContext } from "./skills/SkillService";
 import { withSkills, skillDrafts } from "./skills/skillServiceInstance";
@@ -1517,7 +1517,10 @@ export class ChatService {
         ...mcpServerManager.getToolSchemas().map((t) => t.function.name),
       ]),
     };
-    const skillIndex = withSkills("", (s) => s.buildIndex(payload.chatId, skillCtx));
+    // null = the skills service is unavailable (buildMessages then falls back to the monolith, so rules are not lost).
+    const skillIndex = withSkills<string | null>(null, (s) => s.buildIndex(payload.chatId, skillCtx));
+    // Bodies the model already has this turn: /name loads (SKILLS_SPEC_V2 §04), plus load_skill results below.
+    const skillsThisTurn = new Set([...(payload.skillContext ?? "").matchAll(/\[Skill: ([a-z0-9-]+)\]/g)].map((m) => m[1]));
     // The builder's one tool (SKILLS §08): offered only on turns where the skill-builder skill is loaded.
     let builderActive = !!payload.skillContext?.includes("[Skill: skill-builder]");
     const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext, skillIndex);
@@ -2598,12 +2601,16 @@ export class ChatService {
               // ── load_skill (SKILLS spec §05 model-invoked): its own rail row, never a search pill ──
               if (toolName === LOAD_SKILL_TOOL_NAME) {
                 const skillName = ((): string => { try { return String((JSON.parse(argsRaw || "{}") as { name?: unknown }).name ?? query ?? ""); } catch { return query ?? ""; } })();
-                const loading = withSkills(null, (s) => s.loadingBlock(skillName));
-                if (loading) send(IPC_CHANNELS.CHAT_STREAM_SKILL, loading);
                 this._obsCapture({ type: "tool_call", payload: { toolName, args: { name: skillName } }, ts: Date.now() });
-                const loaded = withSkills(null, (s) => s.loadForModel(skillName, payload.chatId, skillCtx));
-                if (loaded) send(IPC_CHANNELS.CHAT_STREAM_SKILL, { ...loaded.block, id: loading?.id ?? loaded.block.id });
-                if (loaded?.block.slug === "skill-builder" && loaded.block.phase === "done") builderActive = true;
+                const loaded = withSkills(null, (s) => s.loadForModel(skillName, payload.chatId, skillCtx, skillsThisTurn));
+                // No block = already loaded this turn or pinned: no row (the rail already shows that load).
+                if (loaded?.block) {
+                  const loading = withSkills(null, (s) => s.loadingBlock(skillName));
+                  if (loading) send(IPC_CHANNELS.CHAT_STREAM_SKILL, loading);
+                  send(IPC_CHANNELS.CHAT_STREAM_SKILL, { ...loaded.block, id: loading?.id ?? loaded.block.id });
+                }
+                if (loaded?.block?.phase === "done") skillsThisTurn.add(loaded.block.slug);
+                if (loaded?.block?.slug === "skill-builder" && loaded.block.phase === "done") builderActive = true;
                 const skillToModel = toModelToolContent(loaded ? loaded.content : "Skills are unavailable. Answer without a skill.", getToolResultLimit());
                 this._obsCapture({ type: "tool_result", payload: { toolName, result: skillToModel.content, ...(skillToModel.truncated ? { truncated: skillToModel.truncated } : {}) }, ts: Date.now() });
                 currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: skillToModel.content } as { role: string; content: string }];
@@ -3060,7 +3067,7 @@ export class ChatService {
     payload: ChatSendPayload,
     isCloud = false,
     projectContext: string | null = null,
-    skillIndex = "",
+    skillIndex: string | null = null,
   ): Array<{ role: string; content: string | ContentPart[] }> {
     const msgs: Array<{ role: string; content: string | ContentPart[] }> = [];
 
@@ -3073,11 +3080,11 @@ export class ChatService {
     // time-sensitive reasoning — training cutoff is no longer the reference.
     const DATE_INJECTION = currentDateTimeLine();
 
-    // Skills: the prompt split (CORE + built-in skills) only with the framework on AND the split flag on (OFF by
-    // default until the A/B chart eval passes). The index sits right after the core, before the date line, so it stays
-    // in the cached prefix (the date line changes every minute; SKILLS spec §16).
+    // Skills (SKILLS_SPEC_V2 §04): CORE plus the SKILLS block by default. BASE (the monolith) only with skills off, the
+    // skills service unavailable (skillIndex null), or the dev switch for the §10 evaluation. The block sits right
+    // after the core, before the date line, so it stays in the cached prefix (the date line changes every minute).
     const skillsCfg = sanitizeSkillsSettings(appSettings.skills);
-    const corePrompt = skillsCfg.enabled && skillsCfg.promptSplit ? CORE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT;
+    const corePrompt = skillsCfg.enabled && skillIndex !== null && !monolithPrompt() ? CORE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT;
     const systemParts: string[] = skillIndex ? [corePrompt, skillIndex, DATE_INJECTION] : [corePrompt, DATE_INJECTION];
     // FILE ACCESS rules only when file tools are offered (chats without pay nothing).
     const fsChatId = payload.chatId ?? "";

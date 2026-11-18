@@ -12,10 +12,12 @@ const sk = (slug: string, o: Partial<SkillSummary> = {}): SkillSummary => ({
 
 describe('commandRows', () => {
   it('filters and maps', () => {
-    const list = [sk('a', { lastUsedAt: 7 }), sk('b', { enabled: false }), sk('c', { lockReason: 'Needs override (rated high)', tier: 'high' }), sk('d', { origin: 'builtin', tier: 'builtin', inBasePrompt: true, lockReason: 'Already part of the base prompt' })]
+    const list = [sk('a', { lastUsedAt: 7 }), sk('b', { enabled: false }), sk('c', { lockReason: 'Needs override (rated high)', tier: 'high' }), sk('d', { origin: 'builtin', tier: 'builtin', lockReason: 'Already part of the base prompt' })]
     expect(commandRows(list, defaultSkillsSettings())).toEqual([
       { slug: 'a', description: 'd-a', tier: 'low', bodyTokens: 10, origin: 'created', locked: false, lastUsedAt: 7 },
       { slug: 'c', description: 'd-c', tier: 'high', bodyTokens: 10, origin: 'created', locked: true, lockReason: 'Needs override (rated high)' },
+      // SKILLS_SPEC_V2: no "in base prompt" class any more; a built-in locked by the dev monolith switch lists as locked.
+      { slug: 'd', description: 'd-d', tier: 'builtin', bodyTokens: 10, origin: 'builtin', locked: true, lockReason: 'Already part of the base prompt' },
     ])
     expect(commandRows(list, { ...defaultSkillsSettings(), enabled: false })).toEqual([])
   })

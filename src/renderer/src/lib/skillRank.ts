@@ -1,6 +1,6 @@
 /**
  * Slash autocomplete ranking (SKILLS spec §05). Plain name matching only — picking a skill from a message's meaning
- * is auto-select's job. Pure, so the popup can reuse the previous result when the query only grew (P8).
+ * is the model's job (load_skill). Pure, so the popup can reuse the previous result when the query only grew (P8).
  */
 import type { SkillCommandInfo } from './skillIndex'
 

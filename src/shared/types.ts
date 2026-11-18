@@ -259,7 +259,7 @@ export interface ChatSendPayload {
    * NEVER subject to the token-budget trim that applies to conversation history.
    */
   ragContext?:    string
-  /** Skill bodies loaded for this turn (slash, auto-select), set by handlers.ts; injected before the last user turn. */
+  /** Skill bodies loaded for this turn (slash, builder test), set by handlers.ts; injected before the last user turn. */
   skillContext?:  string
   /** Builder "Test in chat": force this unpublished draft active for the turn (SKILLS §08). */
   testSkillDraftId?: string
@@ -503,6 +503,7 @@ export const IPC_CHANNELS = {
   SKILLS_PROMPT_BREAKDOWN: 'skills:prompt-breakdown',
   SKILLS_GET_SETTINGS:     'skills:get-settings',
   SKILLS_SAVE_SETTINGS:    'skills:save-settings',
+  SKILLS_SET_PINNED:       'skills:set-pinned',
   SKILLS_CHAT_DISABLE:     'skills:chat-disable',
   SKILLS_VERSION_STATE:    'skills:version-state',
   SKILLS_BUDGET:           'skills:budget',

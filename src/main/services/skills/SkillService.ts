@@ -17,7 +17,7 @@ import {
   type RiskTier, type SkillBlock, type SkillFileInfo, type SkillFileKind, type SkillOrigin, type SkillSummary,
   type SkillsSettings, type SkillTrigger, type TrustState,
 } from '../../../shared/skills'
-import { BUILTIN_PROMPT_SKILLS, SKILLS_INDEX_HEADER } from '../SystemPromptService'
+import { BUILTIN_PROMPT_SKILLS, SKILLS_INDEX_HEADER, monolithPrompt } from '../SystemPromptService'
 import { parseSkillMd, type SkillMeta } from './skillFormat'
 import { EXTRA_BUILTINS } from './extraBuiltins'
 
@@ -53,7 +53,7 @@ export interface TurnContext {
 interface Row {
   id: string; slug: string; description: string; origin: SkillOrigin; source_url: string | null; source_ref: string | null
   enabled: number; trust_state: TrustState; tier: RiskTier; scan_label: string | null; content_hash: string
-  index_tokens: number; body_tokens: number; installed_at: number; updated_at: number
+  index_tokens: number; body_tokens: number; pinned: number; installed_at: number; updated_at: number
 }
 
 interface Builtin { slug: string; description: string; body: string; requiresTools?: string[]; inBase: boolean }
@@ -162,8 +162,9 @@ export class SkillService {
     return !!chatId && !!this.d.db.prepare('SELECT 1 FROM chat_skill_disabled WHERE chat_id = ? AND skill_id = ?').get(chatId, skillId)
   }
 
+  /** Only under the dev monolith switch (§10 Arm A) are built-in rules inside the base prompt instead of skills. */
   private inBase(r: Row): boolean {
-    return r.origin === 'builtin' && !!this.builtins.get(r.slug)?.inBase && !this.d.settings().promptSplit
+    return r.origin === 'builtin' && !!this.builtins.get(r.slug)?.inBase && monolithPrompt()
   }
 
   private meta(r: Row): SkillMeta | null {
@@ -213,7 +214,7 @@ export class SkillService {
       trustState: needsOverride(r.tier) && this.hasOverride(r) ? 'override' : r.trust_state,
       indexTokens: r.index_tokens, bodyTokens: r.body_tokens, contentHash: r.content_hash,
       ...(lock ? { lockReason: lock } : {}),
-      ...(this.inBase(r) ? { inBasePrompt: true } : {}),
+      ...(r.pinned ? { pinned: true } : {}),
       ...(r.source_url ? { sourceUrl: r.source_url } : {}),
       ...(r.source_ref ? { sourceRef: r.source_ref } : {}),
       ...(r.scan_label ? { scanLabel: r.scan_label as 'rules' | 'model' | 'both' } : {}),
@@ -355,6 +356,15 @@ export class SkillService {
     this.changed()
   }
 
+  /** "Always include in prompt" (§04 pinned): the body is inlined after the index on every turn. Global, per skill. */
+  setPinned(slugOrId: string, pinned: boolean): SkillSummary {
+    const r = this.row(slugOrId)
+    if (!r) throw new Error('No such skill')
+    this.d.db.prepare('UPDATE skills SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, r.id)
+    this.changed()
+    return this.get(r.id)!
+  }
+
   setChatDisabled(chatId: string, slugOrId: string, disabled: boolean): void {
     const r = this.row(slugOrId)
     if (!r) return
@@ -400,29 +410,48 @@ export class SkillService {
 
   // ── Index ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Skills eligible for the index this turn, ranked: recently used, then built-in, then alphabetical; capped. */
-  indexEntries(chatId: string | undefined, ctx: TurnContext): SkillSummary[] {
+  /**
+   * Skills eligible for the index this turn, capped by indexMaxEntries / indexMaxTokens. On overflow built-ins and
+   * pinned skills are kept first, then the most recently used, then alphabetical (§04). `omitted` counts the rest.
+   */
+  private indexSelection(chatId: string | undefined, ctx: TurnContext): { rows: Row[]; omitted: number } {
     const s = this.d.settings()
-    if (!s.enabled) return []
+    if (!s.enabled) return { rows: [], omitted: 0 }
     const use = this.lastUse()
     const ok = this.rows().filter((r) => !this.lockReason(r, chatId, ctx) && this.meta(r)?.promptFragment !== false)
-    ok.sort((a, b) => (use.get(b.id)?.at ?? 0) - (use.get(a.id)?.at ?? 0)
-      || Number(b.origin === 'builtin') - Number(a.origin === 'builtin') || a.slug.localeCompare(b.slug))
-    const out: SkillSummary[] = []
+    const kept = (r: Row): number => Number(r.origin === 'builtin' || !!r.pinned)
+    ok.sort((a, b) => kept(b) - kept(a) || (use.get(b.id)?.at ?? 0) - (use.get(a.id)?.at ?? 0) || a.slug.localeCompare(b.slug))
+    const rows: Row[] = []
     let tokens = 0
     for (const r of ok) {
-      if (out.length >= s.indexMaxEntries || tokens + r.index_tokens > s.indexMaxTokens) break
+      if (rows.length >= s.indexMaxEntries || tokens + r.index_tokens > s.indexMaxTokens) break
       tokens += r.index_tokens
-      out.push(this.summary(r, use.get(r.id)))
+      rows.push(r)
     }
-    return out
+    return { rows, omitted: ok.length - rows.length }
   }
 
-  /** The SKILLS block for the system prompt, or '' when nothing is indexed (then the prompt is byte-identical). */
+  indexEntries(chatId: string | undefined, ctx: TurnContext): SkillSummary[] {
+    const use = this.lastUse()
+    return this.indexSelection(chatId, ctx).rows.map((r) => this.summary(r, use.get(r.id)))
+  }
+
+  /**
+   * The SKILLS block for the system prompt: header, index, an omitted count on overflow, then the bodies of pinned
+   * skills. '' when nothing is indexed (then there is no block and no load_skill tool).
+   */
   buildIndex(chatId: string | undefined, ctx: TurnContext): string {
-    const entries = this.indexEntries(chatId, ctx)
-    const text = entries.length ? `${SKILLS_INDEX_HEADER}\n${entries.map((e) => `- ${e.slug}: ${e.description}`).join('\n')}` : ''
-    this.lastBreakdown = { ...this.lastBreakdown, index: text ? this.d.countTokens(text) : 0, indexEntries: entries.length }
+    const { rows, omitted } = this.indexSelection(chatId, ctx)
+    if (!rows.length) { this.lastBreakdown = { ...this.lastBreakdown, index: 0, indexEntries: 0, pinned: 0 }; return '' }
+    const lines = rows.map((r) => `- ${r.slug}: ${r.description}`)
+    if (omitted) lines.push(`(${omitted} more skill${omitted === 1 ? '' : 's'} not listed; the user can load one with /name.)`)
+    const index = `${SKILLS_INDEX_HEADER}\n${lines.join('\n')}`
+    const pinned: string[] = []
+    for (const r of rows.filter((x) => x.pinned)) {
+      try { pinned.push(this.body(r.id).text) } catch (err) { console.warn(`[Skills] pinned ${r.slug} not inlined:`, (err as Error).message) }
+    }
+    const text = [index, ...pinned].join('\n\n')
+    this.lastBreakdown = { ...this.lastBreakdown, index: this.d.countTokens(index), indexEntries: rows.length, pinned: pinned.length ? this.d.countTokens(pinned.join('\n\n')) : 0 }
     return text
   }
 
@@ -474,10 +503,18 @@ export class SkillService {
 
   // ── Activation: model ─────────────────────────────────────────────────────────────────────────────────────────
 
-  /** load_skill(name): the body as a tool result, or a corrective error listing valid names (validToolNames pattern). */
-  loadForModel(name: unknown, chatId: string | undefined, ctx: TurnContext): { content: string; block: SkillBlock } {
+  /**
+   * load_skill(name): the body as a tool result, or a corrective error listing valid names (validToolNames pattern).
+   * A body the model already has this turn (a /name load in `loadedThisTurn`, or a pinned skill inlined in the
+   * system prompt) returns a one-line note and no row, never a second copy (§04 per-turn rules).
+   */
+  loadForModel(name: unknown, chatId: string | undefined, ctx: TurnContext, loadedThisTurn: ReadonlySet<string> = new Set()): { content: string; block?: SkillBlock } {
     const slug = typeof name === 'string' ? name.trim().replace(/^\//, '') : ''
     const r = slug ? this.row(slug) : undefined
+    if (r && !this.lockReason(r, chatId, ctx)) {
+      if (loadedThisTurn.has(r.slug)) return { content: `The skill "${r.slug}" is already loaded this turn. Follow it as given above.` }
+      if (r.pinned && this.indexSelection(chatId, ctx).rows.some((x) => x.id === r.id)) return { content: `The skill "${r.slug}" is already in the system prompt (always included). Follow it there.` }
+    }
     const valid = this.indexEntries(chatId, ctx).map((e) => e.slug)
     const fail = (b: SkillBlock, content: string) => { this.record(chatId, b); return { content, block: b } }
     if (!r || this.inBase(r)) {

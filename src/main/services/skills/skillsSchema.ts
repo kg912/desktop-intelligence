@@ -77,4 +77,6 @@ export function applySkillsMigration(db: Database.Database): void {
     -- Auto-select is gone (SKILLS_SPEC_V2 §06): its vectors go; triggers_json and no_auto above are no longer read or written.
     DROP TABLE IF EXISTS skill_embeddings;
   `)
+  // "Always include in prompt" (SKILLS_SPEC_V2 §06): additive, off for every skill including built-ins.
+  try { db.exec('ALTER TABLE skills ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0') } catch { /* column already exists */ }
 }

@@ -3,7 +3,7 @@
 // path emits loading then done rows on chat:streamSkill, and the split flag swaps BASE for CORE.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { IPC_CHANNELS } from '../../../shared/types'
-import { makeService } from '../skills/__tests__/helpers'
+import { builtinsOff, makeService } from '../skills/__tests__/helpers'
 import type { SkillService } from '../skills/SkillService'
 
 const { mockFetch, mockReadSettings, box } = vi.hoisted(() => ({
@@ -69,16 +69,17 @@ beforeEach(() => {
 afterEach(() => chatService.abort())
 
 describe('index and load_skill offering', () => {
-  it('no skills service (or no eligible skills): no load_skill, system prompt starts with BASE then the date line', async () => {
+  it('no skills service: BASE then the date line; no eligible skills: CORE then the date line; never load_skill', async () => {
     await send()
     expect(toolNames(bodies()[0])).toEqual(['get_ticker_price', 'get_stock_chart'])
+    expect(bodies()[0].messages[0].content.startsWith(BASE_SYSTEM_PROMPT + '\n\nCurrent date and time:')).toBe(true)
     box.svc = makeService().svc
-    box.svc.setEnabled('skill-builder', false) // no enabled skill (skill-builder is indexed since SKILLS_SPEC_V2)
+    builtinsOff(box.svc) // built-ins are indexed by default since SKILLS_SPEC_V2
     mockFetch.mockClear()
     await send()
     const b = bodies()[0]
     expect(toolNames(b)).toEqual(['get_ticker_price', 'get_stock_chart'])
-    expect(b.messages[0].content.startsWith(BASE_SYSTEM_PROMPT + '\n\nCurrent date and time:')).toBe(true)
+    expect(b.messages[0].content.startsWith(CORE_SYSTEM_PROMPT + '\n\nCurrent date and time:')).toBe(true)
   })
 
   it('with a skill: load_skill is last in tools and the SKILLS block sits between the core and the date line', async () => {
@@ -88,20 +89,36 @@ describe('index and load_skill offering', () => {
     expect(toolNames(b)).toEqual(['get_ticker_price', 'get_stock_chart', 'load_skill'])
     expect(b.tool_choice).toBe('auto')
     const sys: string = b.messages[0].content
-    expect(sys.startsWith(`${BASE_SYSTEM_PROMPT}\n\nSKILLS\n`)).toBe(true)
+    expect(sys.startsWith(`${CORE_SYSTEM_PROMPT}\n\nSKILLS\n`)).toBe(true)
     expect(sys.indexOf('- weekly-report: Use when weekly-report is needed.')).toBeLessThan(sys.indexOf('Current date and time:'))
   })
 
-  it('the split flag swaps BASE for CORE and indexes the built-ins (only with the master switch on)', async () => {
-    box.svc = makeService({ promptSplit: true }).svc
-    await send({ skills: { promptSplit: true } })
+  it('default: CORE plus the built-ins in the index; master switch off or the dev monolith switch: BASE', async () => {
+    box.svc = makeService().svc
+    await send()
     const sys: string = bodies()[0].messages[0].content
     expect(sys.startsWith(`${CORE_SYSTEM_PROMPT}\n\nSKILLS\n`)).toBe(true)
     expect(sys).toContain('- charts-matplotlib: ')
+    expect(sys).toContain('- skill-builder: ')
     mockFetch.mockClear()
-    box.svc = makeService({ promptSplit: true, enabled: false }).svc
-    await send({ skills: { promptSplit: true, enabled: false } })
+    box.svc = makeService({ enabled: false }).svc
+    await send({ skills: { enabled: false } })
     expect(bodies()[0].messages[0].content.startsWith(BASE_SYSTEM_PROMPT + '\n\nCurrent date')).toBe(true)
+    mockFetch.mockClear()
+    box.svc = makeService().svc
+    process.env.DI_SKILLS_MONOLITH = '1'
+    try { await send() } finally { delete process.env.DI_SKILLS_MONOLITH }
+    const mono: string = bodies()[0].messages[0].content
+    expect(mono.startsWith(`${BASE_SYSTEM_PROMPT}\n\nSKILLS\n`)).toBe(true) // skill-builder is still indexed
+    expect(mono).not.toContain('- charts-matplotlib: ')
+  })
+
+  it('a pinned skill: its body is in the first system message, after the index and before the date line', async () => {
+    const m = makeService(); m.add('weekly-report', 'Group by project.'); m.svc.setPinned('weekly-report', true); box.svc = m.svc
+    await send()
+    const sys: string = bodies()[0].messages[0].content
+    expect(sys.indexOf('[Skill: weekly-report]\nGroup by project.')).toBeGreaterThan(sys.indexOf('- weekly-report: '))
+    expect(sys.indexOf('[Skill: weekly-report]')).toBeLessThan(sys.indexOf('Current date and time:'))
   })
 })
 
@@ -120,7 +137,7 @@ describe('model-invoked load_skill', () => {
 
   it('an unknown name: error row and the corrective tool message', async () => {
     const m = makeService(); m.add('weekly-report'); box.svc = m.svc
-    m.svc.setEnabled('skill-builder', false)
+    builtinsOff(m.svc)
     queue.push(sse(toolCall('t1', 'load_skill', { name: 'weekly-reprot' })))
     await send()
     expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL).at(-1).phase).toBe('error')
@@ -129,11 +146,31 @@ describe('model-invoked load_skill', () => {
 
   it('load_skill with no skills indexed is screened out by validToolNames (no row, corrective message)', async () => {
     box.svc = makeService().svc
-    box.svc.setEnabled('skill-builder', false)
+    builtinsOff(box.svc)
     queue.push(sse(toolCall('t1', 'load_skill', { name: 'x' })))
     await send()
     expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL)).toEqual([])
     expect(bodies()[1].messages.find((x: any) => x.role === 'tool').content).toContain('load_skill')
+  })
+})
+
+describe('per-turn rules (SKILLS_SPEC_V2 §04)', () => {
+  it('/name loaded the skill: a load_skill for it the same turn gets a short note, no second copy, no row', async () => {
+    const m = makeService(); m.add('weekly-report', 'Group by project.'); box.svc = m.svc
+    queue.push(sse(toolCall('t1', 'load_skill', { name: 'weekly-report' })))
+    await send({}, { skillContext: '[Skill: weekly-report]\nGroup by project.\n[End of skill: weekly-report]' })
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL)).toEqual([])
+    expect(bodies()[1].messages.find((x: any) => x.role === 'tool').content).toBe('The skill "weekly-report" is already loaded this turn. Follow it as given above.')
+  })
+
+  it('the model loads the same skill twice in one turn: the second call gets the short note', async () => {
+    const m = makeService(); m.add('weekly-report', 'Group by project.'); box.svc = m.svc
+    queue.push(sse(toolCall('t1', 'load_skill', { name: 'weekly-report' })), sse(toolCall('t2', 'load_skill', { name: 'weekly-report' })))
+    await send()
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL).map((r) => r.phase)).toEqual(['loading', 'done'])
+    expect(bodies()[2].messages.filter((x: any) => x.role === 'tool').map((x: any) => x.content)).toEqual([
+      '[Skill: weekly-report]\nGroup by project.\n[End of skill: weekly-report]', 'The skill "weekly-report" is already loaded this turn. Follow it as given above.',
+    ])
   })
 })
 

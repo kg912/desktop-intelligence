@@ -1,4 +1,4 @@
-// Agent Skills framework — shared types and settings (specs/SKILLS_FRAMEWORK_SPEC.html §05, §11, §12, §16).
+// Agent Skills — shared types and settings (specs/SKILLS_SPEC_V2.html §06; screener types from SKILLS_FRAMEWORK_SPEC §10, §16).
 // Pure: no Electron, no fs. Imported by main, preload and renderer.
 
 export type SkillOrigin = 'builtin' | 'created' | 'imported'
@@ -26,8 +26,8 @@ export interface SkillSummary {
   contentHash: string
   /** Why the skill will not load (disabled, needs override, quarantined), or undefined when it loads. */
   lockReason?: string
-  /** Built-in skill whose rules are still inside the base prompt (the prompt split flag is off). */
-  inBasePrompt?: boolean
+  /** "Always include in prompt": the body is inlined after the index on every turn (SKILLS_SPEC_V2 §04). */
+  pinned?:     boolean
   /** Imported or created skills only: true when the files changed since the last recorded hash. */
   modified?:   boolean
   sourceUrl?:  string
@@ -133,8 +133,6 @@ export interface SkillBlock {
 export interface SkillsSettings {
   /** Master switch: off = no index, no load_skill, slash ignored. */
   enabled:          boolean
-  /** Built-in skill extraction (§04): use CORE_SYSTEM_PROMPT + built-in skills. OFF until the A/B eval passes. */
-  promptSplit:      boolean
   indexMaxEntries:  number
   indexMaxTokens:   number
   autoScan:         'off' | 'import' | 'change'
@@ -147,7 +145,6 @@ export interface SkillsSettings {
 
 export const defaultSkillsSettings = (): SkillsSettings => ({
   enabled: true,
-  promptSplit: false,
   indexMaxEntries: 40,
   indexMaxTokens: 1500,
   autoScan: 'off',
@@ -159,14 +156,13 @@ export const defaultSkillsSettings = (): SkillsSettings => ({
 const num = (v: unknown, lo: number, hi: number, d: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d
 
-/** Fill defaults and clamp; anything malformed falls back to the default. Retired keys (autoSelect, autoThreshold,
- *  bodyBudgetTokens) in an old settings file are dropped here, so they are never written back. */
+/** Fill defaults and clamp; anything malformed falls back to the default. Retired keys (promptSplit, autoSelect,
+ *  autoThreshold, bodyBudgetTokens) in an old settings file are dropped here, so they are never written back. */
 export function sanitizeSkillsSettings(raw: unknown): SkillsSettings {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const d = defaultSkillsSettings()
   return {
     enabled: r.enabled !== false,
-    promptSplit: r.promptSplit === true,
     indexMaxEntries: Math.round(num(r.indexMaxEntries, 0, 200, d.indexMaxEntries)),
     indexMaxTokens: Math.round(num(r.indexMaxTokens, 100, 10000, d.indexMaxTokens)),
     autoScan: r.autoScan === 'import' || r.autoScan === 'change' ? r.autoScan : 'off',

@@ -66,7 +66,7 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
         <Switch label="Use skills" checked={s.enabled} onChange={(enabled) => save({ enabled })} />
       </div>
       <button className="skp-more" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Prompt budget and experimental options
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Index limits, scanning and scripts
       </button>
       {open && (
         <div className="skp-adv">
@@ -91,22 +91,22 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
               <div className="skp-hint">Scripts in skills cannot run yet: the sandboxed runner for skills is not built. They are listed, screened and flagged.</div></div>
             <Switch label="Skill scripts" checked={false} disabled onChange={() => {}} />
           </div>
-          <div className="skp-row">
-            <div><div className="skp-title">Split the base prompt into built-in skills <span className="skp-exp">experimental</span></div>
-              <div className="skp-hint">Chart, diagram, SVG and stock-tool rules leave the system prompt and load as skills when needed. Off until a chart-quality comparison shows no regression.</div></div>
-            <Switch label="Split the base prompt" checked={s.promptSplit} onChange={(promptSplit) => save({ promptSplit })} />
-          </div>
         </div>
       )}
     </div>
   )
 }
 
-function Overview({ sk, budget }: { sk: SkillSummary; budget: { indexTokens: number; indexCap: number } | null }) {
+function Overview({ sk, budget, onPin }: { sk: SkillSummary; budget: { indexTokens: number; indexCap: number } | null; onPin: (on: boolean) => void }) {
   return (
     <div className="skp-pad">
       <p className="skp-desc">{sk.description}</p>
       {sk.lockReason && <div className="skp-callout"><Lock size={11} /> {sk.lockReason}</div>}
+      <div className="skp-row" data-skill-pin="">
+        <div><div className="skp-title">Always include in prompt</div>
+          <div className="skp-hint skp-mono">index {sk.indexTokens.toLocaleString()} tok · body {sk.bodyTokens.toLocaleString()} tok · {sk.pinned ? `pinned adds ${sk.bodyTokens.toLocaleString()} tokens to every turn` : 'pinning adds the body to every turn, for models that do not call load_skill'}</div></div>
+        <Switch label={`Always include ${sk.slug} in prompt`} checked={!!sk.pinned} onChange={onPin} />
+      </div>
       <dl className="skp-kv">
         <dt>Activation</dt><dd>/{sk.slug} · model-invoked (load_skill)</dd>
         <dt>Index cost</dt><dd className="skp-mono">{sk.indexTokens.toLocaleString()} tokens (in the prompt while enabled)</dd>
@@ -153,7 +153,7 @@ function Impact({ sk }: { sk: SkillSummary }) {
         <dt>Index line</dt><dd className="skp-mono">{sk.indexTokens} tok on every request while enabled</dd>
         <dt>Body</dt><dd className="skp-mono">{sk.bodyTokens.toLocaleString()} tok on the turns that load it</dd>
         <dt>Loads</dt><dd>{sk.useCount ?? 0}{sk.lastUsedAt ? ` · last ${ago(sk.lastUsedAt)}` : ''}</dd>
-        {sk.inBasePrompt && <><dt>Note</dt><dd>Its rules are still part of the base prompt (the split option is off), so it costs nothing extra and is not listed.</dd></>}
+        {sk.pinned && <><dt>Pinned</dt><dd className="skp-mono">body inlined on every request ({sk.bodyTokens.toLocaleString()} tok)</dd></>}
       </dl>
     </div>
   )
@@ -287,8 +287,7 @@ export function SkillsSettingsPanel() {
                 <div className="skp-n1"><span>{s.slug}</span>{s.origin === 'builtin' ? null : <TierBadge tier={s.tier} scanLabel={s.scanLabel} />}</div>
                 <div className="skp-n2">
                   <span>{s.origin === 'builtin' ? 'built-in' : s.origin}</span><span>{fmtTokens(s.bodyTokens)} tok</span>
-                  {s.inBasePrompt ? <span className="skp-inbase">in base prompt</span>
-                    : <Switch label={`Enable ${s.slug}`} checked={s.enabled} onChange={(on) => toggle(s, on)} />}
+                  <Switch label={`Enable ${s.slug}`} checked={s.enabled} onChange={(on) => toggle(s, on)} />
                 </div>
               </div>
             ))}
@@ -314,7 +313,7 @@ export function SkillsSettingsPanel() {
                 <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'skp-on' : ''} onClick={() => { setTab(k); if (k === 'security') setOpened((o) => new Set(o).add(sk.slug)) }}>{label}</button>
               ))}
             </div>
-            {tab === 'overview' && <Overview sk={sk} budget={budget} />}
+            {tab === 'overview' && <Overview sk={sk} budget={budget} onPin={(on) => window.api.skillsSetPinned(sk.slug, on).then(refresh).catch((e) => setError(String(e?.message ?? e)))} />}
             {tab === 'files' && <Files sk={sk} />}
             {tab === 'impact' && <Impact sk={sk} />}
             {tab === 'security' && <SecurityTab sk={sk} onOverride={() => setOverriding(sk)} />}

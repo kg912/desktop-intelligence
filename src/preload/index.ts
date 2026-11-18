@@ -288,6 +288,7 @@ const api = {
   skillsBudget: (): Promise<{ indexTokens: number; indexCap: number; indexEntries: number }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_BUDGET),
   skillsGetSettings: (): Promise<SkillsSettings> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET_SETTINGS),
   skillsSaveSettings: (s: SkillsSettings): Promise<SkillsSettings> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SAVE_SETTINGS, s),
+  skillsSetPinned: (slug: string, pinned: boolean): Promise<SkillSummary> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SET_PINNED, slug, pinned),
   skillsChatDisable: (chatId: string, slug: string, disabled: boolean): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHAT_DISABLE, chatId, slug, disabled),
   skillsVersionState: (items: Array<{ slug: string; contentHash: string }>): Promise<Array<'current' | 'earlier' | 'removed'>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_VERSION_STATE, items),
   /** Folder and zip open the native picker in main (null when cancelled). */
