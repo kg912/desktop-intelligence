@@ -127,7 +127,7 @@ tr:last-child td{border-bottom:none}
 <body>
 <nav class="top">
   <div class="brand"><div class="dot"></div>Desktop Intelligence</div>
-  <a href="#overview">Overview</a><a href="#decisions">Confirmed</a><a href="#anatomy">Anatomy</a><a href="#prompt">Prompt linking</a><a href="#loading">Loading</a><a href="#browser">Browser</a><a href="#import">Import</a><a href="#builder">Builder</a><a href="#scripts">Scripts</a><a href="#screener">Screener</a><a href="#data">Data &amp; IPC</a><a href="#phases">Phases</a><a href="#dod">Done</a>
+  <a href="#overview">Overview</a><a href="#decisions">Confirmed</a><a href="#anatomy">Anatomy</a><a href="#prompt">Prompt linking</a><a href="#loading">Loading</a><a href="#browser">Browser</a><a href="#import">Import</a><a href="#builder">Builder</a><a href="#scripts">Scripts</a><a href="#screener">Screener</a><a href="#data">Data &amp; IPC</a><a href="#phases">Phases</a><a href="#dod">Done</a><a href="#phase0">Phase 0</a>
 </nav>
 
 <div class="wrap">
@@ -135,7 +135,7 @@ tr:last-child td{border-bottom:none}
 <h1>Agent Skills Framework<br>+ Skill Screener</h1>
 <p class="sub">Skills become a first-class unit of the app: importable, buildable, browsable, screened for malicious instructions, and wired into the system prompt so the base prompt can shrink. Written against the current source (<code>SystemPromptService.ts</code>, <code>InputBar.tsx</code>) and the OpenRouter Decisions API as documented on 2026-11-17.</p>
 <div class="meta">
-  <div>Status <span>pre-implementation</span></div>
+  <div>Status <span>Phase 0 grounded (§16)</span></div>
   <div>Updated <span>2026-11-17</span></div>
   <div>Screener backend <span>OpenRouter Decisions API · Jev</span></div>
   <div>Companion <span>INPUT_BOX_SPEC.html (separate, built first)</span></div>
@@ -708,6 +708,37 @@ interface SkillScanResult { skillId; contentHash; model; tier; overallScore; cos
 <tr><td>Custom skill fragment editing of built-in skills</td><td>Duplicate-to-edit only</td></tr>
 <tr><td>Mobile PWA</td><td>Separate project</td></tr>
 </table>
+</section>
+
+<!-- 16 -->
+<section id="phase0">
+<h2><span class="n">16</span>Phase 0 findings (grounded against the code, 2026-11-18, v3.4.28)</h2>
+<p>Each assumption above checked against the source. Where they disagree, the code wins and the correction applies to every section above.</p>
+<table>
+<tr><th>Assumption</th><th>What the code does</th><th>Correction</th></tr>
+<tr><td>Prompt assembly (§04)</td><td><code>ChatService.buildMessages</code> joins one system message: <code>BASE_SYSTEM_PROMPT</code>, the date line (minute precision), FILE ACCESS part (only when fs tools are offered), project context, web-search addendum (on/off variant), the user's system prompt. RAG context is a separate system message before the last user turn.</td><td>The date line changes every minute, so everything after it already misses the prefix cache once a minute. The skill index goes directly after <code>BASE_SYSTEM_PROMPT</code>, before the date line. The TTFT hypothesis (§04, §14) can only be measured with that ordering.</td></tr>
+<tr><td>Lite mode, curated tool allowlist (§04)</td><td>Neither exists. MTPLX gets only a smaller web_search schema, no web_fetch and no project context. The agent loop is never dropped.</td><td>All "lite mode" and "allowlist" rules are out of scope until such a mode exists. Index cap and <code>load_skill</code> behave the same on every provider.</td></tr>
+<tr><td>Persistent-memory injection position (§04)</td><td>No chat-level persistent memory exists (only multi-agent run memory, specced).</td><td>Active bodies are injected as one system message directly before the last user turn, the position RAG context already uses. A model-invoked body is the <code>load_skill</code> tool result.</td></tr>
+<tr><td>Tool registration, validToolNames</td><td>A literal <code>allTools</code> array per loop iteration (web_search, web_fetch, ticker, stock chart, fs, MCP). <code>validToolNames</code> is built from it, and <code>tool_choice:"auto"</code> is sent only when it is non-empty. On the forced final pass, tools are stripped.</td><td><code>load_skill</code> joins <code>allTools</code> (so it joins <code>validToolNames</code> automatically) when skills are on and at least one skill is eligible. Its result goes through the existing <code>toModelToolContent</code> (provider truncation, then the EOS strip).</td></tr>
+<tr><td>Stock-tool <code>requires-tools</code></td><td>TICKER_TOOL and STOCK_CHART_TOOL are always registered.</td><td>The stock-tools skill is always eligible; <code>requires-tools</code> is still implemented for imported skills (e.g. MCP tool names).</td></tr>
+<tr><td>Stream events (§05 block type)</td><td><code>chat:streamToolStart/Done/Error</code> always create or update a <code>search</code> block in <code>useChat</code> (<code>updateLastBlock("search")</code>).</td><td>Skill rows use one new channel, <code>chat:streamSkill</code>, carrying the whole <code>skill</code> block (upsert by id). That keeps the search path untouched.</td></tr>
+<tr><td>Tier names</td><td>The shipped seam (<code>skillIndex.ts</code>) uses <code>'review'</code>; §11 uses <code>'needs-review'</code>.</td><td><code>'review'</code> everywhere (the shipped type wins).</td></tr>
+<tr><td>Tier colours</td><td>—</td><td>§10 says Low is green; §05 says there is no green. No green anywhere: Low is grey, the same as built-in.</td></tr>
+<tr><td>DB migrations</td><td><code>PRAGMA user_version</code> gates, currently 3, plus try/catch <code>ALTER TABLE</code> adds.</td><td>Skills tables are <code>CREATE TABLE IF NOT EXISTS</code> under a <code>user_version 3 → 4</code> gate.</td></tr>
+<tr><td>Settings</td><td>Synchronous JSON <code>SettingsStore</code> (<code>AppSettings</code>), with sanitize-with-defaults helpers in <code>src/shared</code> (pattern of <code>agentTools.ts</code>). UI panels live under <code>components/settings</code>.</td><td><code>AppSettings.skills</code> plus <code>sanitizeSkillsSettings</code>, following the same pattern.</td></tr>
+<tr><td>Embeddings (§05 auto-select)</td><td><code>embed(text)</code> returns a 384-dim normalised vector. It loads lazily: the first call downloads about 23 MB and loads the model, after which calls are cheap.</td><td>No sqlite-vec table for skills: with at most a few dozen skills, a BLOB column and a dot product in JS are enough. Auto-select runs only after the embedder is ready, so it never blocks a turn.</td></tr>
+<tr><td>Remote images (hardening)</td><td>The renderer CSP is <code>img-src 'self' data: blob:</code>, and <code>script-src 'self'</code> has no unsafe-inline.</td><td>Remote images, and SVG external refs and inline handlers, are already blocked by CSP. The hardening is a test that pins the CSP, a placeholder naming the host (never fetched) instead of a broken image, and a DOMParser SVG strip (script, foreignObject, <code>on*</code>, external <code>href</code>). The strip uses no new dependency (DOMPurify is only transitive, via mermaid). Mermaid must stay <code>securityLevel:'loose'</code> (documented Electron requirement).</td></tr>
+<tr><td>Frontmatter and zip (§03, §07)</td><td>No YAML or zip library is a direct dependency (js-yaml and jszip arrive only via dev tooling).</td><td>Open: a dependency decision for the user (see progress row).</td></tr>
+<tr><td>Prompt tests</td><td><code>SystemPromptService.test.ts</code> asserts that <code>BASE_SYSTEM_PROMPT</code> itself contains the mermaid, matplotlib, KaTeX and SVG rules.</td><td>The split ships behind the flag the spec already requires: <code>BASE_SYSTEM_PROMPT</code> stays the monolithic prompt (existing tests unchanged), and a new <code>CORE_SYSTEM_PROMPT</code> plus built-in skill bodies are tested additively. A test asserts that the core plus every built-in body contains every rule line of the old prompt.</td></tr>
+<tr><td>Scripts gate (§09)</td><td><code>SandboxExecutionBackend.run()</code> (srt) gives one-shot runs with timeout, RSS cap, empty network allowlist, allowWrite, denyRead/allowRead and <code>callerLabel</code> violation attribution. The permission dialog and session bypass exist in <code>McpServerManager</code>. The persistent shell is parked, but scripts do not need it.</td><td>Phase 7 is buildable on <code>run()</code>, with one gap: <code>run()</code> ignores <code>envReplace</code> (it always merges <code>process.env</code>), and a one-line fix to honour it is needed so scripts get no app environment. "Agent tools registry" is a settings object, not a registry.</td></tr>
+<tr><td>Spec Phase 0 empirical items</td><td>—</td><td>Not doable from code: Decisions API curl and calibration (needs the user's OpenRouter key, and sends sample text to OpenRouter), TTFT on MTPLX, and the A/B chart eval (need the model running). Marked unresolved until run with the user.</td></tr>
+</table>
+<h3>Open questions settled (the user's defaults)</h3>
+<ul>
+<li><b>Override dialog:</b> Low and Unscanned need no extra step; Moderate needs one confirm; Elevated and High need the skill name typed; Needs review is blocked until the user has opened the findings.</li>
+<li><b>Screener gating:</b> the model screener is enabled whenever an OpenRouter key is configured (not only in OpenRouter mode); otherwise the button is disabled with the §10 tooltip. Rule-based screening always runs.</li>
+<li><b>Activation:</b> <code>/skill-name</code> applies to that turn only; auto-select is per turn; "Don't use in this chat" is the only sticky state.</li>
+</ul>
 </section>
 
 <p style="margin-top:50px;font:11px var(--mono);color:var(--t3)">Sources checked 2026-11-17: OpenRouter Decisions API reference and Jev documentation (openrouter.ai/docs). Alpha endpoint — re-verify shapes in Phase 0.</p>
