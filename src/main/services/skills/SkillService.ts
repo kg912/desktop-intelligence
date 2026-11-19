@@ -14,7 +14,7 @@ import { join, relative, sep } from 'path'
 import type Database from 'better-sqlite3'
 import { findSlashTokens } from '../../../shared/slashTokens'
 import {
-  type RiskTier, type SkillBlock, type SkillFileInfo, type SkillFileKind, type SkillOrigin, type SkillSummary,
+  type RiskTier, type ScanLabel, type SkillBlock, type SkillFileInfo, type SkillFileKind, type SkillOrigin, type SkillSummary,
   type SkillsSettings, type SkillTrigger, type TrustState,
 } from '../../../shared/skills'
 import { BUILTIN_PROMPT_SKILLS, SKILLS_INDEX_HEADER, monolithPrompt } from '../SystemPromptService'
@@ -226,7 +226,7 @@ export class SkillService {
       ...(r.pinned ? { pinned: true } : {}),
       ...(r.source_url ? { sourceUrl: r.source_url } : {}),
       ...(r.source_ref ? { sourceRef: r.source_ref } : {}),
-      ...(r.scan_label ? { scanLabel: r.scan_label as 'rules' | 'model' | 'both' } : {}),
+      ...(r.scan_label ? { scanLabel: r.scan_label as ScanLabel } : {}),
       ...(use ? { lastUsedAt: use.at, useCount: use.n } : {}),
       installedAt: r.installed_at, updatedAt: r.updated_at,
     }
@@ -357,8 +357,8 @@ export class SkillService {
     return this.get(r.id)!
   }
 
-  /** Screener result for the current hash: sets tier and label (overrides bound to the hash stay as recorded). */
-  setTier(id: string, contentHash: string, tier: RiskTier, label: 'rules' | 'model' | 'both'): void {
+  /** The screener's composite for the current hash: sets tier and label (overrides bound to the hash stay as recorded). */
+  setTier(id: string, contentHash: string, tier: RiskTier, label: ScanLabel): void {
     const r = this.row(id)
     if (!r || r.content_hash !== contentHash || r.origin === 'builtin') return
     this.d.db.prepare('UPDATE skills SET tier = ?, scan_label = ? WHERE id = ?').run(tier, label, r.id)

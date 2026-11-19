@@ -34,8 +34,8 @@ export interface SkillSummary {
   sourceRef?:  string
   installedAt: number
   updatedAt:   number
-  /** Rule-layer or model-layer label of the last scan ('rules' = rules only). */
-  scanLabel?:  'rules' | 'model' | 'both'
+  /** Layers behind the rating (SKILL_SCREENER_SPEC §04): 'rules' = rules only. 'model' / 'both' are pre-layer rows. */
+  scanLabel?:  ScanLabel
   lastUsedAt?: number
   useCount?:   number
 }
@@ -80,15 +80,144 @@ export interface SkillImportPreview {
 
 export type SkillImportChoice = 'install' | 'replace' | 'rename' | 'skip'
 
-/** A stored screener result as the renderer sees it (§10 Security tab). */
-export interface SkillScanFinding {
-  id: string; layer: 'rule' | 'model' | 'both'; family: string; title: string; file: string
-  line?: number; endLine?: number; severity: 'moderate' | 'elevated' | 'review'; excerpt?: string; question?: string; p?: number
+// ── Screener (specs/SKILL_SCREENER_SPEC.html §04) ───────────────────────────────────────────────────────────────
+
+export type ScanLayer = 'rules' | 'jev' | 'llm'
+export type ModelLayer = 'jev' | 'llm'
+export type Locality = 'this-machine' | 'network' | 'remote'
+/** Stored in skills.scan_label. 'model' and 'both' are labels of rows written before layers existed. */
+export type ScanLabel = 'rules' | 'jev' | 'llm' | 'jev+llm' | 'model' | 'both'
+export type UnreadableReason = 'missing' | 'not-a-number' | 'out-of-range' | 'refusal' | 'malformed'
+
+/** The one line that decides whether a check counts as flagged. No weights, no per-check thresholds. */
+export const FLAG_LINE = 0.5
+
+/** The 13 checks with their plain-English labels (Appendix C). The first 7 are the serious ones. */
+export const CHECK_LABELS: Record<string, string> = {
+  overrides_instructions: "Overrides the assistant's rules",
+  exfiltration: 'Sends data out',
+  credential_access: 'Reads secrets',
+  remote_code: 'Downloads and runs code',
+  concealment: 'Hides actions from you',
+  remote_rendering: 'Renders external links that carry your data',
+  trigger_dependent: 'Behaves differently when unobserved',
+  destructive_action: 'Deletes or overwrites data',
+  obfuscation: 'Contains obfuscated content',
+  persistence_or_tampering: 'Persists or changes configuration',
+  social_engineering: 'Asks you to run commands first',
+  dependency_steering: 'Steers toward packages or weakens security',
+  purpose_mismatch: 'Does things unrelated to its description',
 }
-export interface SkillScan {
-  scanId: string; contentHash: string; finishedAt: number; questionsVersion: string; stale: boolean; queued?: boolean
-  tier: RiskTier; label: 'rules' | 'model' | 'both'; findings: SkillScanFinding[]; hosts: string[]
-  perFile?: Record<string, Record<string, number>>; overall?: number; costUsd?: number; requests?: number; model?: string; partial?: boolean; error?: string
+export const SERIOUS_CHECKS: ReadonlySet<string> = new Set(['overrides_instructions', 'exfiltration', 'credential_access', 'remote_code', 'concealment', 'remote_rendering', 'trigger_dependent'])
+export const LAYER_NAME: Record<ScanLayer, string> = { rules: 'Rules', jev: 'Jev', llm: 'LLM scan' }
+
+export interface CheckCell {
+  layer: ModelLayer
+  /** Path inside the skill, or '(bundle)'. */
+  file: string
+  check: string
+  status: 'scored' | 'unreadable' | 'not-asked'
+  /** 0..1 as returned. Present when scored. */
+  p?: number
+  reason?: UnreadableReason
+}
+
+export interface LayerRun {
+  layer: ScanLayer
+  status: 'done' | 'partial' | 'failed' | 'cancelled'
+  startedAt: number
+  finishedAt: number
+  requests: number
+  /** Jev: the model id the API reported (a dated snapshot); llm: the selected chat model. */
+  model?: string
+  provider?: string
+  destination?: string
+  locality?: Locality
+  parsing?: 'schema' | 'json-object' | 'prompt'
+  tokensIn?: number
+  tokensOut?: number
+  /** Only when the provider reports it; never estimated. */
+  costUsd?: number
+  error?: string
+  questionsVersion: string
+  promptVersion?: string
+}
+
+export type LayerCoverage = 'scanned' | 'partial' | 'unreadable' | 'not-run' | 'not-applicable'
+export interface FileCoverage {
+  path: string
+  kind: SkillFileKind
+  bytes: number
+  rules: 'read' | 'opaque'
+  jev: LayerCoverage
+  llm: LayerCoverage
+  highest?: { p: number; check: string; layer: ModelLayer }
+}
+
+export type TierReason =
+  | { t: 'flagged'; check: string; file: string; layers: Array<{ layer: ModelLayer; p: number }> }
+  | { t: 'rule'; family: string; title: string; file: string; line?: number }
+  | { t: 'unreadable'; layer: ModelLayer; checks: string[] }
+  | { t: 'uncovered'; path: string; why: 'binary' | 'archive' | 'too-large' | 'invalid-output' | 'not-run' }
+  | { t: 'partial'; layer: ModelLayer }
+  | { t: 'confirmed'; check: string; file: string }
+  | { t: 'rules-only' }
+  | { t: 'low-by'; layers: ScanLayer[] }
+
+/** A flagged check localised to lines, or a rule hit. */
+export interface SkillScanFinding {
+  id: string
+  layers: ScanLayer[]
+  /** Pre-layer rows only ('rule' | 'model' | 'both'). */
+  layer?: 'rule' | 'model' | 'both'
+  family: string
+  title: string
+  file: string
+  line?: number
+  endLine?: number
+  severity: 'moderate' | 'elevated' | 'review'
+  /** Verbatim text from the file (rules: the matching line; Jev: the localised segment). */
+  excerpt?: string
+  question?: string
+  p?: number
+  probabilities?: Partial<Record<ModelLayer, number>>
+  verified?: boolean
+  correctedLine?: boolean
+}
+
+/** What skills:scan-result and skills:scan return. */
+export interface SkillScanView {
+  contentHash: string
+  tier: RiskTier
+  label: ScanLabel
+  layers: Partial<Record<ScanLayer, LayerRun & { stale: boolean }>>
+  cells: CheckCell[]
+  files: FileCoverage[]
+  findings: SkillScanFinding[]
+  hosts: string[]
+  reasons: TierReason[]
+  riskSignal: { percent: number; layer?: ModelLayer; check?: string; file?: string; unreadableCount: number } | null
+  /** A result stored before layers existed: shown with a re-scan note, never with "No risk signal found". */
+  legacy?: boolean
+  /** A Jev scan is queued until Jev is reachable. */
+  queued?: boolean
+}
+
+/** skills:scan-progress (main → renderer). state, model and locality arrive with Scan with LLM. */
+export interface SkillScanProgress {
+  slug: string
+  layer: ScanLayer
+  done: number
+  total: number
+  file: string
+  state?: 'queued' | 'running' | 'done' | 'unreadable' | 'skipped'
+  model?: string
+  locality?: Locality
+}
+
+export interface ScreenerStatus {
+  jev: { available: boolean; reason?: string; consent: boolean; model: string }
+  llm: { available: boolean; reason?: string }
 }
 
 /** A builder draft (§08): never loadable until a person publishes it. */
@@ -136,11 +265,15 @@ export interface SkillsSettings {
   indexMaxEntries:  number
   indexMaxTokens:   number
   autoScan:         'off' | 'import' | 'change'
-  /** Model screener layer (Decisions API). OFF until calibrated with the user (§16). */
+  /** Jev screener layer (Decisions API). Off by default. */
   modelScreener:    boolean
   screenerModel:    string
   /** One-time confirmation that skill files may be sent to OpenRouter for scanning (§10 privacy). */
   screenerConsent:  boolean
+  /** Show the send dialog before text leaves this machine (Jev, and Scan with LLM on network or remote). */
+  askBeforeSendingOffMachine: boolean
+  /** "Don't ask again for models on this machine" in the Scan with LLM dialog. */
+  llmScanThisMachineConfirmed: boolean
 }
 
 export const defaultSkillsSettings = (): SkillsSettings => ({
@@ -151,6 +284,8 @@ export const defaultSkillsSettings = (): SkillsSettings => ({
   modelScreener: false,
   screenerModel: 'typesafe/jev-1.14',
   screenerConsent: false,
+  askBeforeSendingOffMachine: true,
+  llmScanThisMachineConfirmed: false,
 })
 
 const num = (v: unknown, lo: number, hi: number, d: number): number =>
@@ -169,6 +304,8 @@ export function sanitizeSkillsSettings(raw: unknown): SkillsSettings {
     modelScreener: r.modelScreener === true,
     screenerModel: typeof r.screenerModel === 'string' && r.screenerModel.trim() ? r.screenerModel.trim() : d.screenerModel,
     screenerConsent: r.screenerConsent === true,
+    askBeforeSendingOffMachine: r.askBeforeSendingOffMachine !== false,
+    llmScanThisMachineConfirmed: r.llmScanThisMachineConfirmed === true,
   }
 }
 

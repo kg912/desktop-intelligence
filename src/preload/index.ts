@@ -8,7 +8,7 @@ import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type { AgentToolsSettings } from '../shared/agentTools'
-import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillDraft, SkillImportPreview, SkillScan, SkillSummary, SkillsSettings } from '../shared/skills'
+import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillDraft, SkillImportPreview, SkillScanFinding, SkillScanProgress, SkillScanView, SkillSummary, SkillsSettings, ScreenerStatus } from '../shared/skills'
 import type {
   ConnectionState,
   DaemonState,
@@ -296,12 +296,13 @@ const api = {
   skillsImportCommit: (importId: string, choices: Record<string, SkillImportChoice>): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_COMMIT, importId, choices),
   skillsImportCancel: (importId: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_CANCEL, importId),
   skillsCheckUpdate: (slug: string): Promise<{ updateAvailable: boolean; currentRef: string; latestRef: string; url: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHECK_UPDATE, slug),
-  skillsScreenerStatus: (): Promise<{ modelAvailable: boolean; reason?: string; consent: boolean; model: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_STATUS),
-  skillsScan: (slug: string, mode: 'rules' | 'model'): Promise<SkillScan | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN, slug, mode),
-  skillsScanResult: (slug: string): Promise<SkillScan | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RESULT, slug),
-  skillsScreenerConsent: (): Promise<{ modelAvailable: boolean; reason?: string; consent: boolean; model: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_CONSENT),
-  onSkillsScanProgress: (cb: (p: { slug: string; done: number; total: number; file: string }) => void): (() => void) => {
-    const h = (_: Electron.IpcRendererEvent, p: { slug: string; done: number; total: number; file: string }): void => cb(p)
+  /** sel: the composer's { provider, model }, so the status says whether Scan with LLM can run with it. */
+  skillsScreenerStatus: (sel?: { provider: string; model: string }): Promise<ScreenerStatus> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_STATUS, sel),
+  skillsScan: (slug: string, mode: 'rules' | 'jev' | 'llm', opts?: { provider: string; model: string }): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN, slug, mode, opts),
+  skillsScanResult: (slug: string): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RESULT, slug),
+  skillsScreenerConsent: (): Promise<ScreenerStatus> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_CONSENT),
+  onSkillsScanProgress: (cb: (p: SkillScanProgress) => void): (() => void) => {
+    const h = (_: Electron.IpcRendererEvent, p: SkillScanProgress): void => cb(p)
     ipcRenderer.on(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, h)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, h)
   },
@@ -311,7 +312,7 @@ const api = {
   skillsDeleteDraft: (id: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DELETE_DRAFT, id),
   skillsPublishDraft: (id: string): Promise<SkillSummary> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_PUBLISH_DRAFT, id),
   skillsDraftFrom: (slug: string, mode: 'edit' | 'duplicate'): Promise<SkillDraft> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DRAFT_FROM, slug, mode),
-  skillsDraftRules: (d: { name: string; description: string; body: string }): Promise<{ tier: SkillSummary['tier']; findings: SkillScan['findings']; hosts: string[] }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DRAFT_RULES, d),
+  skillsDraftRules: (d: { name: string; description: string; body: string }): Promise<{ tier: SkillSummary['tier']; findings: SkillScanFinding[]; hosts: string[] }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_DRAFT_RULES, d),
   /** Opens a save dialog in main; resolves to the file name, or null when cancelled. */
   skillsExport: (slug: string): Promise<string | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_EXPORT, slug),
   onSkillsChanged: (cb: () => void): (() => void) => {

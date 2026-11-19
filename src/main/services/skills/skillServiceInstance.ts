@@ -49,8 +49,15 @@ export function skillScreener(): SkillScreener {
       settings: () => sanitizeSkillsSettings(readSettings().skills),
       // The key is read here, in main; it never reaches the renderer.
       apiKey: () => readSettings().openrouterApiKey?.trim() || null,
-      onProgress: (slug, done, total, file) => {
-        for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, { slug, done, total, file })
+      // Keys are checked here, in main; providers without a key setting (LM Studio, MTPLX, Ollama) need none.
+      llmUnavailable: ({ provider }) => {
+        const st = readSettings()
+        if (provider === 'openrouter' && !st.openrouterApiKey?.trim()) return 'OpenRouter is not configured: add a key in Settings → Backend.'
+        if (provider === 'nvidia' && !st.nvidiaApiKey?.trim()) return 'NVIDIA is not configured: add a key in Settings → Backend.'
+        return undefined
+      },
+      onProgress: (p) => {
+        for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, p)
       },
     })
   }

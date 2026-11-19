@@ -40,7 +40,7 @@ export function applySkillsMigration(db: Database.Database): void {
       content_hash      TEXT    NOT NULL,
       model             TEXT,                      -- NULL = rules only
       questions_version TEXT,
-      status            TEXT    NOT NULL,          -- done | failed
+      status            TEXT    NOT NULL,          -- done | partial | failed | cancelled | queued
       tier              TEXT    NOT NULL,
       overall_score     REAL,
       cost_usd          REAL,
@@ -79,4 +79,23 @@ export function applySkillsMigration(db: Database.Database): void {
   `)
   // "Always include in prompt" (SKILLS_SPEC_V2 §06): additive, off for every skill including built-ins.
   try { db.exec('ALTER TABLE skills ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0') } catch { /* column already exists */ }
+  // Screener layers (SKILL_SCREENER_SPEC §04). Backfill once, when the column is added: rows without a model were
+  // rule checks, the rest Jev.
+  try {
+    db.exec("ALTER TABLE skill_scans ADD COLUMN layer TEXT NOT NULL DEFAULT 'rules'")
+    db.exec("UPDATE skill_scans SET layer = 'jev' WHERE model IS NOT NULL")
+  } catch { /* column already exists */ }
+  // Exact request bodies (no headers, no keys) and response texts, for the raw drawer. Kept for the three newest
+  // scans per skill; never exported or sent anywhere; deleted with the scan, so with the skill.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS skill_scan_raw (
+      scan_id       TEXT    NOT NULL REFERENCES skill_scans(id) ON DELETE CASCADE,
+      request_index INTEGER NOT NULL,
+      file          TEXT    NOT NULL,
+      request_json  TEXT    NOT NULL,
+      response_text TEXT    NOT NULL,
+      created_at    INTEGER NOT NULL,
+      PRIMARY KEY (scan_id, request_index)
+    );
+  `)
 }

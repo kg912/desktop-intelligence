@@ -6,7 +6,7 @@ import {
 import type { SkillsBrowserTab } from '../../lib/skillHistory'
 import { SkillImportDialog } from './SkillImportDialog'
 import { SkillBuilder } from './SkillBuilder'
-import { SecurityTab, OverrideDialog, tierText, needsOverride } from './SkillSecurity'
+import { SecurityTab, OverrideDialog, tierText, needsOverride, isApproved } from './SkillSecurity'
 import './skillsPanel.css'
 
 /**
@@ -21,10 +21,10 @@ export const pendingSkillSelection: { value: { slug?: string; tab?: SkillsBrowse
 type Filter = 'all' | 'builtin' | 'created' | 'imported'
 const TABS: Array<[SkillsBrowserTab, string]> = [['overview', 'Overview'], ['files', 'Files'], ['impact', 'Prompt impact'], ['security', 'Security'], ['source', 'Source']]
 
-export function TierBadge({ tier, scanLabel }: { tier: SkillSummary['tier']; scanLabel?: SkillSummary['scanLabel'] }) {
+export function TierBadge({ tier, scanLabel, approved }: { tier: SkillSummary['tier']; scanLabel?: SkillSummary['scanLabel']; approved?: boolean }) {
   if (tier === 'builtin') return null
   const cls = tier === 'moderate' ? 'skp-t-mod' : tier === 'elevated' ? 'skp-t-elev' : tier === 'high' ? 'skp-t-hi' : tier === 'review' ? 'skp-t-rev' : 'skp-t-grey'
-  return <span className={`skp-tier ${cls}`}>{tierText({ tier, scanLabel })}</span>
+  return <span className={`skp-tier ${cls}`}>{tierText({ tier, scanLabel })}{approved && <span className="skp-approved-mark" data-approved="" title="You approved this version"> · approved</span>}</span>
 }
 
 export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
@@ -82,9 +82,9 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
             </select>
           </div>
           <div className="skp-row">
-            <div><div className="skp-title">Model screener <span className="skp-exp">uncalibrated</span></div>
-              <div className="skp-hint">Sends skill text to the OpenRouter Decisions API ({s.screenerModel}) when an OpenRouter key is set. Off until its thresholds are calibrated.</div></div>
-            <Switch label="Model screener" checked={s.modelScreener} onChange={(modelScreener) => save({ modelScreener })} />
+            <div><div className="skp-title">Jev screener</div>
+              <div className="skp-hint">Sends skill text to the OpenRouter Decisions API ({s.screenerModel}) when an OpenRouter key is set.</div></div>
+            <Switch label="Jev screener" checked={s.modelScreener} onChange={(modelScreener) => save({ modelScreener })} />
           </div>
           <div className="skp-row">
             <div><div className="skp-title">Skill scripts</div>
@@ -284,7 +284,7 @@ export function SkillsSettingsPanel() {
               <div key={s.id} role="option" aria-selected={sk?.id === s.id} tabIndex={0}
                 className={`skp-item${sk?.id === s.id ? ' skp-item-on' : ''}${s.lockReason && s.enabled ? ' skp-item-lock' : ''}`}
                 onClick={() => setSel(s.slug)} onKeyDown={(e) => { if (e.key === 'Enter') setSel(s.slug) }}>
-                <div className="skp-n1"><span>{s.slug}</span>{s.origin === 'builtin' ? null : <TierBadge tier={s.tier} scanLabel={s.scanLabel} />}</div>
+                <div className="skp-n1"><span>{s.slug}</span>{s.origin === 'builtin' ? null : <TierBadge tier={s.tier} scanLabel={s.scanLabel} approved={isApproved(s)} />}</div>
                 <div className="skp-n2">
                   <span>{s.origin === 'builtin' ? 'built-in' : s.origin}</span><span>{fmtTokens(s.bodyTokens)} tok</span>
                   <Switch label={`Enable ${s.slug}`} checked={s.enabled} onChange={(on) => toggle(s, on)} />

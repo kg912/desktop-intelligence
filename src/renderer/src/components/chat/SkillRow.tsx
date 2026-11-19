@@ -25,8 +25,11 @@ export function skillNodeTone(blocks: SkillBlock[]): 'grey' | 'amber' | 'red' {
   return 'grey'
 }
 
-function OriginChip({ origin, tier, extra }: { origin: SkillOrigin; tier: RiskTier; extra?: string }) {
-  const label = [ORIGIN[origin], tier !== 'builtin' && tier !== 'low' ? (tier === 'review' ? 'needs review' : tier) : null, extra].filter(Boolean).join(' · ')
+/** D4 (SKILL_SCREENER_SPEC §03): a skill with a rating that needs an override only loads with one. */
+const approvedLoad = (b: SkillBlock): boolean => b.phase === 'done' && (b.tier === 'moderate' || b.tier === 'elevated' || b.tier === 'high' || b.tier === 'review')
+
+function OriginChip({ origin, tier, extra, approved }: { origin: SkillOrigin; tier: RiskTier; extra?: string; approved?: boolean }) {
+  const label = [ORIGIN[origin], tier !== 'builtin' && tier !== 'low' ? (tier === 'review' ? 'needs review' : tier) : null, approved ? 'approved' : null, extra].filter(Boolean).join(' · ')
   return <span className="skr-chip"><i style={{ background: DOT[tierTone(tier)] }} aria-hidden="true" />{label}</span>
 }
 
@@ -98,7 +101,7 @@ export function SkillRow({ block: b, expanded, onToggle }: { block: SkillBlock; 
       <div className="skr" data-skill-row="blocked" role="status" aria-live="polite">
         <button className="skr-hd" aria-expanded={open} onClick={toggle}>
           <span className="skr-k">Couldn't read</span><span className="skr-nm">{b.slug}</span><span className="skr-k">skill</span>
-          <OriginChip origin={b.origin} tier={b.tier} /><Chev open={open} /><span className="skr-chip skr-tag">{triggerTag(b)}</span>
+          <OriginChip origin={b.origin} tier={b.tier} approved={approvedLoad(b)} /><Chev open={open} /><span className="skr-chip skr-tag">{triggerTag(b)}</span>
         </button>
         {open && (
           <div className="skr-body">
@@ -120,7 +123,7 @@ export function SkillRow({ block: b, expanded, onToggle }: { block: SkillBlock; 
         <span className={`skr-k${removed ? ' skr-dim' : ''}`}>Read</span>
         <span className={`skr-nm${removed ? ' skr-gone' : ''}`}>{b.slug}</span>
         <span className={`skr-k${removed ? ' skr-dim' : ''}`}>skill</span>
-        {removed ? <span className="skr-chip skr-tag">removed</span> : <OriginChip origin={b.origin} tier={b.tier} extra={b.draft ? 'draft' : undefined} />}
+        {removed ? <span className="skr-chip skr-tag">removed</span> : <OriginChip origin={b.origin} tier={b.tier} approved={approvedLoad(b)} extra={b.draft ? 'draft' : undefined} />}
         <Chev open={open} />
         <span className={`skr-meta${amber ? ' skr-amb' : ''}`}>{fmtTokens(b.tokens)} tok</span>
         <span className="skr-chip skr-tag">{triggerTag(b)}</span>
@@ -177,7 +180,7 @@ export function MergedSkillGroup({ blocks, expanded, onToggle }: { blocks: Skill
             <div key={b.id} className="skr-mrow">
               <div className="skr-hd skr-static">
                 <span className="skr-k">Read</span><span className="skr-nm">{b.slug}</span><span className="skr-k">skill</span>
-                <OriginChip origin={b.origin} tier={b.tier} /><span className="skr-meta">{fmtTokens(b.tokens)} tok</span><span className="skr-chip skr-tag">{triggerTag(b)}</span>
+                <OriginChip origin={b.origin} tier={b.tier} approved={approvedLoad(b)} /><span className="skr-meta">{fmtTokens(b.tokens)} tok</span><span className="skr-chip skr-tag">{triggerTag(b)}</span>
               </div>
             </div>
           ))}

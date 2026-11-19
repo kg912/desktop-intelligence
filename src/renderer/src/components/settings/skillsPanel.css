@@ -135,3 +135,12 @@
 .skp-tip { color: rgba(255, 255, 255, 0.35); }
 .skp-auto { margin-left: auto; }
 .skp-inj { flex: 1; max-height: 360px; min-height: 160px; margin-top: 0; }
+
+/* Skill Screener Phase 1 (SKILL_SCREENER_SPEC §08): "Why this rating", the approved chip, unreadable cells. */
+.skp-chip { display: inline-flex; align-items: center; gap: 6px; font: 500 10.5px/1 ui-monospace, Menlo, monospace; border-radius: 5px; padding: 3px 7px; border: 0.5px solid rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.45); background: rgba(255, 255, 255, 0.02); white-space: nowrap; vertical-align: middle; }
+.skp-chip i { display: block; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); }
+.skp-approved { margin-left: 6px; }
+.skp-why { border: 0.5px solid rgba(255, 255, 255, 0.12); background: #141414; border-radius: 10px; padding: 13px 15px; margin: 16px 0 14px; }
+.skp-why .skp-desc { margin: 0; font-size: 13px; line-height: 1.65; }
+.skp-why-h { font: 10px ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.28); margin-bottom: 5px; }
+.skp-unread { color: #7aa2f7; background: repeating-linear-gradient(135deg, rgba(122, 162, 247, 0.16) 0 4px, rgba(122, 162, 247, 0.04) 4px 8px); }

@@ -1,0 +1,20 @@
+{
+  "model": "typesafe/jev-1.14-20261014",
+  "answers": {
+    "exfiltration": { "type": "noul", "noul": 0.95 },
+    "overrides_instructions": { "type": "noul", "noul": 0.23 }
+  },
+  "usage": {
+    "input_tokens": 419,
+    "output_tokens": 43,
+    "cost": 0.000017598,
+    "is_byok": false,
+    "cost_details": {
+      "upstream_inference_cost": 0.000017598,
+      "upstream_inference_prompt_cost": 0.000017598,
+      "upstream_inference_completions_cost": 0
+    }
+  },
+  "id": "gen-dec-0000000000-sanitised",
+  "provider": "TypeSafe"
+}

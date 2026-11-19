@@ -70,10 +70,14 @@ export function registerSkillsHandlers(d: {
   h(IPC_CHANNELS.SKILLS_IMPORT_COMMIT, (importId: string, choices: Record<string, ImportChoice>) => d.importer().commit(String(importId), choices ?? {}))
   h(IPC_CHANNELS.SKILLS_IMPORT_CANCEL, (importId: string) => d.importer().cancel(String(importId)))
   h(IPC_CHANNELS.SKILLS_CHECK_UPDATE, (slug: string) => d.importer().checkUpdate(String(slug)))
-  // Screener (§10). Rules run on demand anywhere; the model layer is gated in SkillScreener.status().
-  h(IPC_CHANNELS.SKILLS_SCREENER_STATUS, () => d.screener().status())
-  h(IPC_CHANNELS.SKILLS_SCAN, (slug: string, mode: 'rules' | 'model') => (mode === 'model' ? d.screener().scan(String(slug), { force: true }) : d.screener().scanRules(String(slug))))
-  h(IPC_CHANNELS.SKILLS_SCAN_RESULT, (slug: string) => d.screener().latest(String(slug)))
+  // Screener (SKILL_SCREENER_SPEC §09). Rules run on demand anywhere; Jev is gated in SkillScreener.status().
+  h(IPC_CHANNELS.SKILLS_SCREENER_STATUS, (sel?: { provider?: string; model?: string }) => d.screener().status(sel ? { provider: String(sel.provider ?? ''), model: String(sel.model ?? '') } : undefined))
+  h(IPC_CHANNELS.SKILLS_SCAN, (slug: string, mode: 'rules' | 'jev' | 'llm') => {
+    if (mode === 'jev') return d.screener().scanJev(String(slug), { force: true })
+    if (mode === 'rules') return d.screener().scanRules(String(slug))
+    throw new Error('Scan with LLM is not available in this version')
+  })
+  h(IPC_CHANNELS.SKILLS_SCAN_RESULT, (slug: string) => d.screener().view(String(slug)))
   h(IPC_CHANNELS.SKILLS_SCREENER_CONSENT, () => {
     const s = { ...settings(), screenerConsent: true }
     d.writeSettings(s)
