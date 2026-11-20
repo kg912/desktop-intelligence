@@ -159,6 +159,11 @@ export function useModelConfig(): ModelConfigValue {
   return ctx;
 }
 
+/** The composer's selected model, or '' outside <ModelStoreProvider> (a settings panel rendered on its own, tests). */
+export function useSelectedModel(): string {
+  return useContext(ModelConfigContext)?.selectedModel ?? "";
+}
+
 /**
  * Subscribe only to volatile runtime setters and remaining React state:
  * setContextUsage, setIsCompacting, compactToast, isReloading.

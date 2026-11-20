@@ -19,6 +19,7 @@ export const layerMax = (cells: CheckCell[], l: ModelLayer): number | undefined 
   return ps.length ? Math.max(...ps) : undefined
 }
 export const modelLayers = (v: SkillScanView): ModelLayer[] => (['jev', 'llm'] as const).filter((l) => v.cells.some((c) => c.layer === l))
+export const PROVIDER_LABEL: Record<string, string> = { lmstudio: 'LM Studio', mtplx: 'MTPLX', ollama: 'Ollama', nvidia: 'NVIDIA', openrouter: 'OpenRouter' }
 export const kb = (n: number): string => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
 export const when = (t: number): string => new Date(t).toLocaleString()
 export const clock = (t: number): string => new Date(t).toLocaleTimeString()

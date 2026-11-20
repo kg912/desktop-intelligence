@@ -11,6 +11,7 @@
  *  - Abort support (user stop or app quit)
  */
 
+import { chatEndpoint, chatHeaders, EOS_TOKENS_RE } from './providerEndpoint';
 import { net, app } from "electron";
 import type { WebContents } from "electron";
 import { promises as fs } from 'fs'
@@ -95,21 +96,7 @@ async function executeWebFetch(args: Record<string, unknown>, turn: { fetchCalls
   return webFetch(args, { signal });
 }
 
-/** LM Studio OpenAI-compatible completions endpoint. Single source of truth. */
-const LMS_ENDPOINT = "http://localhost:1234/v1/chat/completions";
-
-/** NVIDIA Build OpenAI-compatible completions endpoint. */
-const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
-
-/** OpenRouter chat completions endpoint. */
-const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-
-/**
- * MTPLX default base URL. The port is user-configurable in the MTPLX app, so the
- * saved `mtplxBaseUrl` setting always wins — this is only the fallback when nothing
- * has been configured yet.
- */
-const MTPLX_DEFAULT_BASE_URL = "http://localhost:8000";
+// Endpoints, base URLs and authorization headers live in providerEndpoint.ts (shared with Scan with LLM).
 
 // Debug logging — only active in dev builds (npm run package:dev sets DEV_MODE=true).
 // __DEV_MODE__ is a compile-time constant injected by Rollup define — see globals.d.ts.
@@ -831,7 +818,7 @@ export function detectMidStreamToolCall(
  * instead of relying on the provider's stop-sequence enforcement.
  * Strip these anywhere they appear — they must never reach the renderer or persisted content.
  */
-const EOS_TOKENS_RE = /<\|(?:endoftext|im_end|eot_id|end)\|>/gi;
+// EOS_TOKENS_RE is imported from providerEndpoint.ts (one pattern for chat and Scan with LLM).
 
 export function stripLeadingThinkClose(content: string): string {
   // Only strip the closing tag and its immediately following whitespace.
@@ -1844,41 +1831,9 @@ export class ChatService {
           });
         }
 
-        const ollamaBaseUrl = (appSettings.ollamaBaseUrl ?? "https://ollama.com").replace(/\/$/, "");
-        const mtplxBaseUrl = (appSettings.mtplxBaseUrl ?? MTPLX_DEFAULT_BASE_URL).replace(/\/$/, "");
-        const endpoint = isNvidia
-          ? NVIDIA_ENDPOINT
-          : isOllama
-            ? `${ollamaBaseUrl}/api/chat`
-            : isOpenRouter
-              ? OPENROUTER_ENDPOINT
-              : isMtplx
-                ? `${mtplxBaseUrl}/v1/chat/completions`
-                : LMS_ENDPOINT;
-        // MTPLX needs no Authorization header — it is a local server with no auth,
-        // so Content-Type alone is correct and there is no key to validate.
-        const fetchHeaders: Record<string, string> = {
-          "Content-Type": "application/json",
-        };
-        if (isNvidia) {
-          const apiKey = appSettings.nvidiaApiKey ?? "";
-          if (!apiKey)
-            throw new Error(
-              "NVIDIA API key is not configured. Set it in Settings → Backend.",
-            );
-          fetchHeaders["Authorization"] = `Bearer ${apiKey}`;
-        } else if (isOllama) {
-          const apiKey = appSettings.ollamaApiKey ?? "";
-          if (apiKey) fetchHeaders["Authorization"] = `Bearer ${apiKey}`;
-          // No error if absent — local Ollama instances don't require a key
-        } else if (isOpenRouter) {
-          const apiKey = appSettings.openrouterApiKey ?? "";
-          if (!apiKey)
-            throw new Error(
-              "OpenRouter API key is not configured. Set it in Settings → Backend.",
-            );
-          fetchHeaders["Authorization"] = `Bearer ${apiKey}`;
-        }
+        const endpoint = chatEndpoint(provider, appSettings);
+        // MTPLX and LM Studio need no Authorization header; NVIDIA and OpenRouter throw when the key is missing.
+        const fetchHeaders = chatHeaders(provider, appSettings);
 
         if (DEBUG) {
           const bodyPreview = JSON.parse(streamBody) as Record<
@@ -3013,6 +2968,11 @@ export class ChatService {
         `[Debug][ChatService][StreamEnd] sending CHAT_STREAM_END — ttft=${stats.ttft}ms tps=${stats.tokensPerSec} totalTokens=${stats.totalTokens} promptTokens=${stats.promptTokens} aborted=${stats.aborted}`,
       );
     send(IPC_CHANNELS.CHAT_STREAM_END, stats);
+  }
+
+  /** A reply is streaming (Scan with LLM says it may be slower; it does not wait). */
+  isStreaming(): boolean {
+    return this.controller !== null;
   }
 
   abort(): void {

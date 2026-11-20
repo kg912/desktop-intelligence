@@ -231,3 +231,24 @@
 .skp-raw-row { margin-top: 10px; }
 .skp-raw-h { display: flex; gap: 10px; align-items: center; font: 10px ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.28); margin-top: 6px; }
 .skp-raw { margin: 4px 0 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 10.5px/1.55 ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.5); background: #080808; border: 0.5px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px; }
+/* Scan with LLM (screens 3–5). */
+.skp-btn-pri { background: rgba(229, 57, 53, 0.16); border-color: rgba(229, 57, 53, 0.5); color: #fff; flex-direction: column; align-items: flex-start; gap: 1px; }
+.skp-btn small { display: block; font: 10px ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.4); }
+.skp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+@media (max-width: 560px) { .skp-two { grid-template-columns: 1fr; } }
+.skp-col { border: 0.5px solid rgba(255, 255, 255, 0.09); border-radius: 9px; background: #141414; padding: 10px 12px; }
+.skp-col ul { margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.6; color: rgba(255, 255, 255, 0.6); }
+.skp-col li { display: flex; gap: 7px; padding: 1.5px 0; }
+.skp-col li::before { content: ''; width: 5px; height: 5px; border-radius: 50%; margin-top: 7px; flex: none; background: rgba(255, 255, 255, 0.4); }
+.skp-col-no li::before { background: #ff4d4d; }
+.skp-where { border: 0.5px solid rgba(255, 255, 255, 0.16); background: #141414; border-radius: 9px; padding: 10px 12px; font-size: 12.5px; line-height: 1.6; color: rgba(255, 255, 255, 0.6); margin-bottom: 10px; }
+.skp-where b { color: #fff; font-weight: 500; }
+.skp-where-cloud { border-color: rgba(255, 183, 77, 0.35); background: rgba(255, 183, 77, 0.06); color: #e8c48a; }
+.skp-chk { display: flex; gap: 8px; align-items: center; font-size: 12px; color: rgba(255, 255, 255, 0.45); }
+.skp-prog-wrap { border: 0.5px solid rgba(255, 255, 255, 0.09); border-radius: 10px; background: #0c0c0c; padding: 10px 12px; margin: 12px 0; }
+.skp-prog { border: 0.5px solid rgba(255, 255, 255, 0.09); border-radius: 10px; background: #141414; margin-top: 8px; }
+.skp-pr { display: flex; align-items: center; gap: 10px; padding: 8px 13px; border-bottom: 0.5px solid rgba(255, 255, 255, 0.09); font: 12px ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.45); }
+.skp-pr:last-child { border-bottom: none; }
+.skp-pr-s { margin-left: auto; font-size: 11px; color: rgba(255, 255, 255, 0.28); text-align: right; }
+.skp-shim { background: linear-gradient(90deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.28)); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: skp-sh 1.8s linear infinite; }
+@keyframes skp-sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }

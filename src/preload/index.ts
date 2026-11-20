@@ -8,7 +8,7 @@ import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
 import type { AgentToolsSettings } from '../shared/agentTools'
-import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillDraft, SkillImportPreview, SkillScanFinding, SkillScanProgress, SkillScanView, SkillSummary, SkillsSettings, ScreenerStatus } from '../shared/skills'
+import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillDraft, SkillImportPreview, SkillScanFinding, SkillScanProgress, SkillScanView, SkillSummary, SkillsSettings, ScreenerStatus, LlmPreflight } from '../shared/skills'
 import type {
   ConnectionState,
   DaemonState,
@@ -298,8 +298,11 @@ const api = {
   skillsCheckUpdate: (slug: string): Promise<{ updateAvailable: boolean; currentRef: string; latestRef: string; url: string }> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CHECK_UPDATE, slug),
   /** sel: the composer's { provider, model }, so the status says whether Scan with LLM can run with it. */
   skillsScreenerStatus: (sel?: { provider: string; model: string }): Promise<ScreenerStatus> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_STATUS, sel),
-  skillsScan: (slug: string, mode: 'rules' | 'jev' | 'llm', opts?: { provider: string; model: string }): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN, slug, mode, opts),
-  skillsScanResult: (slug: string): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RESULT, slug),
+  skillsScan: (slug: string, mode: 'rules' | 'jev' | 'llm', opts?: { provider: string; model: string; rememberThisMachine?: boolean }): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN, slug, mode, opts),
+  /** sel: the composer's selection, so an LLM layer from another model reads as stale. */
+  skillsScanResult: (slug: string, sel?: { provider: string; model: string }): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RESULT, slug, sel),
+  skillsScanCancel: (slug: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_CANCEL, slug),
+  skillsLlmPreflight: (slug: string, sel: { provider: string; model: string }): Promise<LlmPreflight> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LLM_PREFLIGHT, slug, sel),
   /** The raw drawer: exact request bodies (no headers) and response texts of the newest scan of a layer. */
   skillsScanRaw: (slug: string, layer: 'jev' | 'llm'): Promise<Array<{ index: number; file: string; request: string; response: string }>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RAW, slug, layer),
   skillsScreenerConsent: (): Promise<ScreenerStatus> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_CONSENT),

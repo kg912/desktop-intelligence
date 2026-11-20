@@ -516,6 +516,8 @@ export const IPC_CHANNELS = {
   SKILLS_SCAN:             'skills:scan',
   SKILLS_SCAN_RESULT:      'skills:scan-result',
   SKILLS_SCAN_RAW:         'skills:scan-raw',
+  SKILLS_SCAN_CANCEL:      'skills:scan-cancel',
+  SKILLS_LLM_PREFLIGHT:    'skills:llm-scan-preflight',
   SKILLS_SCAN_PROGRESS:    'skills:scan-progress',     // main→renderer
   SKILLS_SCREENER_CONSENT: 'skills:screener-consent',
   SKILLS_DRAFTS:           'skills:drafts',

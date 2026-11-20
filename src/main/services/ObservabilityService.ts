@@ -381,6 +381,18 @@ export class ObservabilityService {
       .catch((err) => console.warn('[ObservabilityService] fs_access write failed:', err))
   }
 
+  /**
+   * Emit a skill_scan event (SKILL_SCREENER_SPEC §10): layer, model, locality, request counts, status, timings.
+   * Callers never put file text in it.
+   */
+  emitSkillScan(event: Record<string, unknown>): void {
+    if (!this.isEnabled()) return
+    const line = JSON.stringify(event) + '\n'
+    fs.mkdir(this.logsDir, { recursive: true })
+      .then(() => fs.appendFile(path.join(this.logsDir, 'skill-scan-events.jsonl'), line, 'utf8'))
+      .catch((err) => console.warn('[ObservabilityService] skill_scan write failed:', err))
+  }
+
   private sandboxViolationsLogPath(): string {
     return path.join(this.logsDir, 'sandbox-violations.jsonl')
   }

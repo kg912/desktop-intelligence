@@ -20,7 +20,7 @@ function Excerpt({ f }: { f: SkillScanFinding }) {
   const hit = f.match && lines.some((l) => l.includes(f.match!)) ? f.match : undefined
   return (
     <pre className="skp-ex">{lines.map((l, i) => (
-      <div key={i}>{f.line !== undefined && <span className="skp-ln">{f.line + i}</span>}{mark(l, hit)}</div>
+      <div key={i}>{f.line !== undefined && <span className="skp-ln">{(f.excerptLine ?? f.line) + i}</span>}{mark(l, hit)}</div>
     ))}</pre>
   )
 }
@@ -44,11 +44,11 @@ export function FindingCards({ findings, onOpenFile }: { findings: SkillScanFind
               <span className="skp-floc skp-mono">{f.file}{lines ? ` · ${lines}` : ''}</span>
             </div>
             {f.excerpt && <Excerpt f={f} />}
-            {(f.verified !== undefined || (onOpenFile && f.line)) && (
+            {(f.verified !== undefined || (onOpenFile && f.line && f.file !== '(bundle)')) && (
               <div className="skp-fb">
                 {f.verified === true && <span className="skp-chip">quote verified in file{f.correctedLine ? ' · line corrected' : ''}</span>}
                 {f.verified === false && <span className="skp-chip skp-chip-bad">unverified · flagged without quotable evidence</span>}
-                {onOpenFile && f.line && <button className="skp-lk skp-auto" onClick={() => onOpenFile(f.file, f.line)}>Open file at line</button>}
+                {onOpenFile && f.line && f.file !== '(bundle)' && <button className="skp-lk skp-auto" onClick={() => onOpenFile(f.file, f.line)}>Open file at line</button>}
               </div>
             )}
           </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { LAYER_NAME, tierLabel, type ScreenerStatus, type SkillScanView, type SkillSummary } from '../../../../shared/skills'
+import { LAYER_NAME, tierLabel, type LlmPreflight, type ScreenerStatus, type SkillScanView, type SkillSummary } from '../../../../shared/skills'
 import { WhyThisRating } from './WhyThisRating'
 import { RiskBar } from './RiskBar'
 import { LayerCards } from './LayerCards'
@@ -8,7 +8,10 @@ import { CoverageTable } from './CoverageTable'
 import { ChecksGrid } from './ChecksGrid'
 import { FindingCards } from './FindingCards'
 import { RawDrawer } from './RawDrawer'
-import { modelLayers, when } from './screenerUi'
+import { modelLayers, PROVIDER_LABEL, when } from './screenerUi'
+import { LlmScanDialog } from './LlmScanDialog'
+import { LlmScanProgress, type LlmRows } from './LlmScanProgress'
+import { useSelectedModel } from '../../store/ModelStore'
 
 /**
  * Security tab and the override dialog (SKILLS spec §10 mockups 3 and 4, with the user's defaults from §16):
@@ -66,12 +69,26 @@ export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; 
   const [error, setError] = useState<string | null>(null)
   const [consentAsk, setConsentAsk] = useState(false)
   const [rawOpen, setRawOpen] = useState(false)
+  // Scan with LLM uses the composer's selection: the provider from Settings → Backend and the selected model.
+  const model = useSelectedModel()
+  const [provider, setProvider] = useState('')
+  const sel = provider && model ? { provider, model } : undefined
+  const [ask, setAsk] = useState<LlmPreflight | null>(null)
+  const [llm, setLlm] = useState<{ pf: LlmPreflight; rows: LlmRows; queued: boolean; contended: boolean } | null>(null)
+  useEffect(() => { window.api.getBackendSettings?.().then((b) => setProvider(b.provider)).catch(() => {}) }, [])
   useEffect(() => {
     setScan(null); setError(null)
-    window.api.skillsScanResult(sk.slug).then(setScan).catch(() => setScan(null))
-    window.api.skillsScreenerStatus().then(setStatus).catch(() => setStatus(null))
-  }, [sk.slug, sk.contentHash, sk.tier])
-  useEffect(() => window.api.onSkillsScanProgress((p) => { if (p.slug === sk.slug) setProgress(p.total ? `request ${Math.min(p.done + 1, p.total)} / ${p.total}${p.file ? ` · ${p.file}` : ''}` : null) }), [sk.slug])
+    window.api.skillsScanResult(sk.slug, sel).then(setScan).catch(() => setScan(null))
+    window.api.skillsScreenerStatus(sel).then(setStatus).catch(() => setStatus(null))
+  }, [sk.slug, sk.contentHash, sk.tier, provider, model])
+  useEffect(() => window.api.onSkillsScanProgress((p) => {
+    if (p.slug !== sk.slug) return
+    if (p.layer === 'llm') {
+      setLlm((l) => l && ({ ...l, queued: p.state === 'queued', contended: !!p.contended, rows: p.file && p.state && p.state !== 'queued' ? { ...l.rows, [p.file]: { state: p.state, ...(p.error ? { error: p.error } : {}) } } : l.rows }))
+      return
+    }
+    setProgress(p.total ? `request ${Math.min(p.done + 1, p.total)} / ${p.total}${p.file ? ` · ${p.file}` : ''}` : null)
+  }), [sk.slug])
 
   if (sk.origin === 'builtin') return <div className="skp-pad"><p className="skp-desc">Built-in skills ship with the app and are not scanned.</p></div>
 
@@ -81,6 +98,19 @@ export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; 
   }
   const jev = status?.jev
   const scanJev = () => (jev?.consent ? run('jev') : setConsentAsk(true))
+  const llmStatus = status?.llm
+  const runLlm = (pf: LlmPreflight, rememberThisMachine: boolean) => {
+    if (!sel) return
+    setAsk(null); setError(null)
+    setLlm({ pf, rows: {}, queued: false, contended: false })
+    window.api.skillsScan(sk.slug, 'llm', { ...sel, ...(rememberThisMachine ? { rememberThisMachine } : {}) })
+      .then(setScan).catch((e) => setError(errText(e))).finally(() => setLlm(null))
+  }
+  const scanLlm = () => {
+    if (!sel) return
+    window.api.skillsLlmPreflight(sk.slug, sel).then((pf) => (pf.askRequired ? setAsk(pf) : runLlm(pf, false))).catch((e) => setError(errText(e)))
+  }
+  const llmPrimary = !jev?.available
   const jevRun = scan?.layers.jev
   const runs = scan ? Object.values(scan.layers).filter((l) => l!.status === 'done' || l!.status === 'partial') : []
   const finished = runs.length ? Math.max(...runs.map((l) => l!.finishedAt)) : 0
@@ -109,9 +139,16 @@ export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; 
           <span title={jev && !jev.available ? jev.reason : undefined}>
             <button className="skp-btn" disabled={busy || !jev?.available} onClick={scanJev}>{jevRun && jevRun.status !== 'failed' ? 'Re-run Jev' : 'Scan with Jev'}</button>
           </span>
+          <span title={llmStatus && !llmStatus.available ? llmStatus.reason : undefined}>
+            <button className={`skp-btn${llmPrimary ? ' skp-btn-pri' : ''}`} disabled={busy || !!llm || !llmStatus?.available || !sel} onClick={scanLlm}>
+              Scan with LLM{llmPrimary && sel && <small>{sel.model} · {PROVIDER_LABEL[sel.provider] ?? sel.provider}</small>}
+            </button>
+          </span>
           {needsOverride(sk.tier) && sk.trustState !== 'override' && <button className="skp-btn skp-btn-red" onClick={onOverride}>Enable with override…</button>}
         </div>
       </div>
+      {ask && <LlmScanDialog slug={sk.slug} pf={ask} onClose={() => setAsk(null)} onRun={(r) => runLlm(ask, r)} />}
+      {llm && <LlmScanProgress pf={llm.pf} rows={llm.rows} queued={llm.queued} contended={llm.contended} onCancel={() => { void window.api.skillsScanCancel(sk.slug) }} onShowRaw={() => setRawOpen(true)} />}
       {busy && progress && <p className="skp-hint" role="status">{progress}</p>}
       {scan?.legacy && <div className="skp-callout" data-legacy="">Scanned before details were recorded. Re-scan to see per-check results.</div>}
       {scan && !scan.legacy && anyStale && <div className="skp-callout">Part of this result is stale: the Jev model, the question set or the rule set changed since. Re-scan to update it.</div>}

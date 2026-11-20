@@ -8,8 +8,13 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import type {
-  CheckCell, LayerCoverage, LayerRun, ScanLayer, ScreenerStatus, SkillScanView, SkillsSettings,
+  CheckCell, LayerCoverage, LayerRun, LlmPreflight, ScanLayer, ScreenerStatus, SkillScanProgress, SkillScanView, SkillsSettings,
 } from '../../../shared/skills'
+import type { BackendProvider } from '../../../shared/types'
+import { providerBaseUrl, type ProviderSettings } from '../providerEndpoint'
+import { classifyEndpoint, PROVIDER_LABEL } from './locality'
+import { ScanModelClient } from './scanModel'
+import { llmScan, planLlmScan, llmMemory, LLM_CHUNK_CHARS, LLM_PROMPT_VERSION, SYSTEM_MESSAGE, userMessage } from './llmScan'
 import type { SkillService } from './SkillService'
 import {
   runRules, rulesTier, jevScan, layerTier, compose, newScanId, DecisionsClient, QUESTIONS_VERSION, RULES_VERSION,
@@ -51,8 +56,20 @@ export class SkillScreener {
     llmUnavailable?: (sel: { provider: string; model: string }) => string | undefined
     fetch?: typeof fetch
     now?: () => number
-    onProgress?: (p: { slug: string; layer: ScanLayer; done: number; total: number; file: string }) => void
+    onProgress?: (p: SkillScanProgress) => void
+    /** Base URLs and keys for Scan with LLM (read in main; never sent to the renderer). */
+    providerSettings?: () => ProviderSettings
+    /** The model's context window in tokens, when the app knows it. */
+    contextTokens?: (provider: BackendProvider, model: string) => number | undefined
+    /** A chat reply is streaming on this provider. */
+    chatStreaming?: (provider: BackendProvider) => boolean
+    /** Trace events: layer, model, locality, counts, status, timings. Never file text. */
+    trace?: (e: Record<string, unknown>) => void
   }) {}
+
+  /** One Scan with LLM at a time across the app (§06 Control). */
+  private llmChain: Promise<unknown> = Promise.resolve()
+  private llmJobs = new Map<string, AbortController>()
 
   private now(): number { return (this.d.now ?? Date.now)() }
 
@@ -78,6 +95,7 @@ export class SkillScreener {
   }
 
   private store(skillId: string, hash: string, layer: ScanLayer, model: string | null, status: string, tier: string, started: number, body: StoredV2 | null): string {
+    // The model column: jev → the configured Jev model; llm → "provider/model" (its staleness key).
     const id = newScanId()
     this.d.db.prepare(`INSERT INTO skill_scans (id, skill_id, content_hash, model, questions_version, status, tier, overall_score, cost_usd, started_at, finished_at, result_json, layer)
       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`).run(id, skillId, hash, model, layer === 'rules' ? RULES_VERSION : QUESTIONS_VERSION, status, tier,
@@ -98,8 +116,8 @@ export class SkillScreener {
   }
 
   /** The composite is the only thing that sets the tier, after any layer finishes (§04). */
-  private recompose(slug: string): SkillScanView | null {
-    const v = this.view(slug)
+  private recompose(slug: string, sel?: { provider?: string; model?: string }): SkillScanView | null {
+    const v = this.view(slug, sel)
     const s = this.d.svc.get(slug)
     if (v && s && !v.legacy) this.d.svc.setTier(s.id, s.contentHash, v.tier, v.label)
     return v
@@ -161,9 +179,13 @@ export class SkillScreener {
     return this.rows(skillId).find((r) => r.layer === layer && r.content_hash === hash && (r.status === 'done' || r.status === 'partial'))
   }
 
-  private stale(r: ScanRow, hash: string): boolean {
+  private stale(r: ScanRow, hash: string, sel?: { provider?: string; model?: string }): boolean {
     if (r.content_hash !== hash) return true
     if (r.layer === 'rules') return r.questions_version !== RULES_VERSION
+    if (r.layer === 'llm') {
+      const run = (JSON.parse(r.result_json) as Partial<StoredV2>).run
+      return r.questions_version !== QUESTIONS_VERSION || run?.promptVersion !== LLM_PROMPT_VERSION || (!!sel?.provider && !!sel.model && r.model !== `${sel.provider}/${sel.model}`)
+    }
     return r.model !== this.d.settings().screenerModel || r.questions_version !== QUESTIONS_VERSION
   }
 
@@ -177,7 +199,7 @@ export class SkillScreener {
   }
 
   /** What skills:scan-result returns: the composite of the latest layers for the current hash, plus every layer's run. */
-  view(slug: string): SkillScanView | null {
+  view(slug: string, sel?: { provider?: string; model?: string }): SkillScanView | null {
     const s = this.d.svc.get(slug)
     if (!s) return null
     const rows = this.rows(s.id)
@@ -192,7 +214,7 @@ export class SkillScreener {
     }
     // Card per layer: its newest run of any status (a failed run shows its error); results: newest done/partial.
     const layers: SkillScanView['layers'] = {}
-    for (const r of v2) if (!layers[r.layer]) layers[r.layer] = { ...(JSON.parse(r.result_json) as StoredV2).run, stale: this.stale(r, s.contentHash) }
+    for (const r of v2) if (!layers[r.layer]) layers[r.layer] = { ...(JSON.parse(r.result_json) as StoredV2).run, stale: this.stale(r, s.contentHash, sel) }
     const current = (l: ScanLayer): StoredV2 | undefined => {
       const r = v2.find((x) => x.layer === l && x.content_hash === s.contentHash && (x.status === 'done' || x.status === 'partial'))
       return r ? JSON.parse(r.result_json) as StoredV2 : undefined
@@ -210,6 +232,96 @@ export class SkillScreener {
     const files = s.origin === 'builtin' ? [] : this.d.svc.files(s.id).map((f) => ({ path: f.path, kind: f.kind, bytes: f.bytes }))
     const c = compose({ files, rules: rules ? { findings: rules.findings, hosts: rules.hosts } : undefined, jev, llm })
     return { contentHash: s.contentHash, layers, ...c, ...(queued ? { queued } : {}) }
+  }
+
+  // ── Scan with LLM (§06) ────────────────────────────────────────────────────────────────────────────────────
+
+  private llmTarget(sel: { provider: string; model: string }) {
+    const ps = this.d.providerSettings?.() ?? {}
+    const provider = sel.provider as BackendProvider
+    const where = classifyEndpoint(provider, providerBaseUrl(provider, ps))
+    const ctx = this.d.contextTokens?.(provider, sel.model)
+    // Characters per chunk from the context window when known: room for the instructions and the reply, ~3 chars a token.
+    const chunkChars = ctx ? Math.max(LLM_CHUNK_CHARS, Math.min(48_000, (ctx - 4096 - 2000) * 3)) : LLM_CHUNK_CHARS
+    return { ps, provider, where, chunkChars }
+  }
+
+  private llmCheck(slug: string, sel?: { provider?: string; model?: string }) {
+    const s = this.d.svc.get(slug)
+    if (!s || s.origin === 'builtin') throw new Error('Built-in skills are not scanned')
+    const st = this.status(sel).llm
+    if (!st.available) throw new Error(st.reason)
+    return s
+  }
+
+  /** What the dialog shows, before anything is sent: built by the same function that builds the requests. */
+  preflight(slug: string, sel: { provider: string; model: string }): LlmPreflight {
+    this.llmCheck(slug, sel)
+    const { provider, where, chunkChars } = this.llmTarget(sel)
+    const files = this.files(slug)
+    const plan = planLlmScan(files, runRules(files).findings, chunkChars)
+    const chars = plan.jobs.reduce((n, j) => n + SYSTEM_MESSAGE.length + userMessage(j, '0000000000000000').length, 0)
+    const st = this.d.settings()
+    return {
+      provider, providerLabel: PROVIDER_LABEL[provider] ?? provider, model: sel.model, locality: where.locality, destination: where.destination,
+      ...(where.host ? { host: where.host } : {}),
+      textFiles: plan.textFiles, skippedFiles: plan.skipped, tokensIn: Math.round(chars / 4), requests: plan.jobs.length,
+      askRequired: where.locality === 'this-machine' ? !st.llmScanThisMachineConfirmed : st.askBeforeSendingOffMachine !== false,
+      parsing: llmMemory.rung.get(`${provider}\0${sel.model}`) ?? 'unknown',
+    }
+  }
+
+  /** Aborts the running or queued LLM scan of this skill. */
+  cancel(slug: string): boolean {
+    const c = this.llmJobs.get(slug)
+    if (!c) return false
+    c.abort(new Error('cancelled'))
+    return true
+  }
+
+  /** Scan with LLM. One at a time across the app; a second skill waits ("queued"); the same skill cannot run twice. */
+  async scanLlm(slug: string, sel: { provider: string; model: string }): Promise<SkillScanView | null> {
+    const s = this.llmCheck(slug, sel)
+    if (this.llmJobs.has(s.slug)) throw new Error('This skill is already being scanned')
+    const ctrl = new AbortController()
+    const busy = this.llmJobs.size > 0
+    this.llmJobs.set(s.slug, ctrl)
+    const { where } = this.llmTarget(sel)
+    if (busy) this.d.onProgress?.({ slug: s.slug, layer: 'llm', done: 0, total: 0, file: '', state: 'queued', model: sel.model, locality: where.locality })
+    const p = this.llmChain.then(() => this.runLlm(s.slug, sel, ctrl.signal))
+    this.llmChain = p.catch(() => {})
+    try { return await p } finally { this.llmJobs.delete(s.slug) }
+  }
+
+  private async runLlm(slug: string, sel: { provider: string; model: string }, signal: AbortSignal): Promise<SkillScanView | null> {
+    if (signal.aborted) return this.view(slug, sel)
+    const s = this.d.svc.get(slug)!
+    const { ps, provider, where, chunkChars } = this.llmTarget(sel)
+    if (!this.currentRow(s.id, s.contentHash, 'rules')) this.scanRules(slug)
+    const t0 = this.now()
+    const files = this.files(slug)
+    const client = new ScanModelClient({ provider, model: sel.model, settings: ps, fetch: this.d.fetch })
+    const base = { layer: 'llm' as const, model: sel.model, provider, destination: where.destination, locality: where.locality, questionsVersion: QUESTIONS_VERSION, promptVersion: LLM_PROMPT_VERSION }
+    const key = `${provider}/${sel.model}`
+    this.d.trace?.({ type: 'skill_scan', event: 'start', layer: 'llm', slug, provider, model: sel.model, locality: where.locality, ts: t0 })
+    try {
+      const r = await llmScan(client, files, runRules(files).findings, {
+        chunkChars, signal,
+        onFile: (file, state, done, total, error) => this.d.onProgress?.({ slug, layer: 'llm', done, total, file, state, model: sel.model, locality: where.locality, ...(error ? { error } : {}), ...(this.d.chatStreaming?.(provider) ? { contended: true } : {}) }),
+      })
+      const status = r.partial ? 'partial' : 'done'
+      this.d.trace?.({ type: 'skill_scan', event: r.cancelled ? 'cancelled' : 'end', layer: 'llm', slug, provider, model: sel.model, locality: where.locality, requests: r.requests, status, ms: this.now() - t0, ts: this.now() })
+      if (r.cancelled && r.finished === 0) return this.view(slug, sel) // nothing finished: nothing is stored
+      const run: LayerRun = { ...base, status: r.cancelled ? 'cancelled' : status, startedAt: t0, finishedAt: this.now(), requests: r.requests, ...(r.parsing ? { parsing: r.parsing } : {}), tokensIn: r.tokensIn, tokensOut: r.tokensOut, ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}), ...(Object.keys(r.fileErrors).length ? { error: Object.entries(r.fileErrors).map(([f, e]) => `${f}: ${e}`).join('; ') } : {}) }
+      const id = this.store(s.id, s.contentHash, 'llm', key, status, layerTier(r.cells, r.partial), t0, { v: 2, run, cells: r.cells, findings: r.findings, hosts: [], coverage: r.coverage, partial: r.partial })
+      this.storeRaw(s.id, id, r.raw)
+    } catch (err) {
+      const msg = (err as Error).message
+      this.d.trace?.({ type: 'skill_scan', event: 'failed', layer: 'llm', slug, provider, model: sel.model, locality: where.locality, ms: this.now() - t0, ts: this.now() })
+      const run: LayerRun = { ...base, status: 'failed', startedAt: t0, finishedAt: this.now(), requests: 0, error: `Model unreachable: ${msg}` }
+      this.store(s.id, s.contentHash, 'llm', key, 'failed', 'review', t0, { v: 2, run, cells: [], findings: [], hosts: [], coverage: {} })
+    }
+    return this.recompose(slug, sel)
   }
 
   /** The raw request/response rows of the newest scan of a layer (the raw drawer). */

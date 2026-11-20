@@ -1,5 +1,5 @@
 import { FLAG_LINE, type Locality, type ModelLayer, type ScreenerStatus, type SkillScanView } from '../../../../shared/skills'
-import { clock, layerMax, pct } from './screenerUi'
+import { clock, layerMax, pct, PROVIDER_LABEL } from './screenerUi'
 
 /**
  * One card per layer (SKILL_SCREENER_SPEC §08): status, highest probability, files covered, requests, tokens or cost,
@@ -38,14 +38,15 @@ function ModelCard({ scan, l, status, title }: { scan: SkillScanView; l: ModelLa
   return (
     <div className="skp-card" data-layer-card={l}>
       <div className="skp-ct"><b>{title}</b><LocalityChip locality={run.locality} destination={run.destination} /></div>
-      {run.status === 'failed' || run.status === 'cancelled'
-        ? <p className="skp-card-p skp-err">{run.status === 'cancelled' ? 'Cancelled.' : `Did not finish: ${run.error ?? 'unknown error'}`}</p>
+      {run.status === 'failed'
+        ? <p className="skp-card-p skp-err">Did not finish: {run.error ?? 'unknown error'}</p>
         : <>
           <div className="skp-big2">{max === undefined ? '—' : `${pct(max)}%`}<small>max</small></div>
           <div className="skp-mini"><i style={{ width: `${max === undefined ? 0 : pct(max)}%`, background: l === 'llm' ? '#7aa2f7' : '#e57373' }} /></div>
         </>}
       <div className="skp-kvs">
-        {run.model && <div>model <span>{run.model}{run.provider ? ` via ${run.provider}` : ''}</span></div>}
+        {run.model && <div>model <span>{run.model}{run.provider ? ` via ${PROVIDER_LABEL[run.provider] ?? run.provider}` : ''}</span></div>}
+        {run.status === 'cancelled' && <div><span>cancelled · the finished files are kept</span></div>}
         <div>files <span>{covered} of {text.length} · {run.requests} request{run.requests === 1 ? '' : 's'}{cost || tokens}</span></div>
         {run.status !== 'failed' && <div>flagged <span>{new Set(flagged.map((c) => c.check)).size} checks in {new Set(flagged.map((c) => c.file)).size} files</span></div>}
         {run.parsing && run.parsing !== 'schema' && <div><span>fallback parsing ({run.parsing})</span></div>}

@@ -178,6 +178,8 @@ export interface SkillScanFinding {
   severity: 'moderate' | 'elevated' | 'review'
   /** Verbatim text from the file (rules: the matching line; Jev: the localised segment). */
   excerpt?: string
+  /** Line number of the excerpt's first line, when it starts before `line` (LLM evidence shows context). */
+  excerptLine?: number
   /** The exact text inside the excerpt to highlight (a rule match, or a verified quote). */
   match?: string
   question?: string
@@ -215,6 +217,27 @@ export interface SkillScanProgress {
   state?: 'queued' | 'running' | 'done' | 'unreadable' | 'skipped'
   model?: string
   locality?: Locality
+  /** Why the file is unreadable (the last rung's error, a request failure, a timeout). Never a key. */
+  error?: string
+  /** A chat reply is streaming on the same provider: the scan may be slower. */
+  contended?: boolean
+}
+
+/** skills:llm-scan-preflight (§06): what the dialog shows before anything is sent. */
+export interface LlmPreflight {
+  provider: string
+  providerLabel: string
+  model: string
+  locality: Locality
+  destination: string
+  host?: string
+  textFiles: Array<{ path: string; kind: string; bytes: number }>
+  skippedFiles: Array<{ path: string; why: 'binary' | 'archive' }>
+  /** Estimate (characters / 4). */
+  tokensIn: number
+  requests: number
+  askRequired: boolean
+  parsing: 'schema' | 'json-object' | 'prompt' | 'unknown'
 }
 
 export interface ScreenerStatus {

@@ -72,12 +72,20 @@ export function registerSkillsHandlers(d: {
   h(IPC_CHANNELS.SKILLS_CHECK_UPDATE, (slug: string) => d.importer().checkUpdate(String(slug)))
   // Screener (SKILL_SCREENER_SPEC §09). Rules run on demand anywhere; Jev is gated in SkillScreener.status().
   h(IPC_CHANNELS.SKILLS_SCREENER_STATUS, (sel?: { provider?: string; model?: string }) => d.screener().status(sel ? { provider: String(sel.provider ?? ''), model: String(sel.model ?? '') } : undefined))
-  h(IPC_CHANNELS.SKILLS_SCAN, (slug: string, mode: 'rules' | 'jev' | 'llm') => {
+  const sel = (o?: { provider?: unknown; model?: unknown }) => ({ provider: String(o?.provider ?? ''), model: String(o?.model ?? '') })
+  h(IPC_CHANNELS.SKILLS_SCAN, (slug: string, mode: 'rules' | 'jev' | 'llm', opts?: { provider?: string; model?: string; rememberThisMachine?: boolean }) => {
     if (mode === 'jev') return d.screener().scanJev(String(slug), { force: true })
     if (mode === 'rules') return d.screener().scanRules(String(slug))
-    throw new Error('Scan with LLM is not available in this version')
+    if (mode === 'llm') {
+      // "Don't ask again for models on this machine" (§06 Consent), only ever set from the this-machine dialog.
+      if (opts?.rememberThisMachine === true) d.writeSettings({ ...settings(), llmScanThisMachineConfirmed: true })
+      return d.screener().scanLlm(String(slug), sel(opts))
+    }
+    throw new Error('Unknown scan mode')
   })
-  h(IPC_CHANNELS.SKILLS_SCAN_RESULT, (slug: string) => d.screener().view(String(slug)))
+  h(IPC_CHANNELS.SKILLS_SCAN_RESULT, (slug: string, o?: { provider?: string; model?: string }) => d.screener().view(String(slug), o ? sel(o) : undefined))
+  h(IPC_CHANNELS.SKILLS_SCAN_CANCEL, (slug: string) => d.screener().cancel(String(slug)))
+  h(IPC_CHANNELS.SKILLS_LLM_PREFLIGHT, (slug: string, o: { provider?: string; model?: string }) => d.screener().preflight(String(slug), sel(o)))
   h(IPC_CHANNELS.SKILLS_SCAN_RAW, (slug: string, layer: string) => d.screener().raw(String(slug), layer === 'llm' ? 'llm' : 'jev'))
   h(IPC_CHANNELS.SKILLS_SCREENER_CONSENT, () => {
     const s = { ...settings(), screenerConsent: true }

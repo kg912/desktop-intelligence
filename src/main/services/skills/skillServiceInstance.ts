@@ -12,6 +12,8 @@ import { applySkillsMigration } from './skillsSchema'
 import { SkillImporter } from './SkillImporter'
 import { SkillScreener } from './SkillScreener'
 import { SkillDrafts } from './SkillDrafts'
+import { chatService } from '../ChatService'
+import { observabilityService } from '../ObservabilityService'
 
 let svc: SkillService | null = null
 
@@ -59,6 +61,11 @@ export function skillScreener(): SkillScreener {
       onProgress: (p) => {
         for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send(IPC_CHANNELS.SKILLS_SCAN_PROGRESS, p)
       },
+      providerSettings: () => readSettings(),
+      // LM Studio's loaded context length is the only window the app knows; elsewhere the default chunk size is used.
+      contextTokens: (provider, model) => { const st = readSettings(); return provider === 'lmstudio' && st.modelId === model && st.contextLength ? st.contextLength : undefined },
+      chatStreaming: (provider) => chatService.isStreaming() && (readSettings().backendProvider ?? 'lmstudio') === provider,
+      trace: (e) => observabilityService.emitSkillScan(e),
     })
   }
   return screener
