@@ -37,7 +37,7 @@ D=scripts/e2e/di.mjs        # always invoke as: node scripts/e2e/di.mjs <command
 | Command | What it does |
 |---|---|
 | `launch` | The user's own profile and settings, same as `npm run dev`. **Use this.** |
-| `launch <lmstudio\|openrouter\|ollama\|mtplx\|nvidia>` | Only if the user asks and `.env.e2e.local` exists: fresh throwaway profile seeded with that provider's keys and model, starts `electron-vite dev`, waits for the window, prints `state` |
+| `launch <lmstudio\|openrouter\|ollama\|mtplx>` | Only if the user asks and `.env.e2e.local` exists: fresh throwaway profile seeded with that provider's keys and model, starts `electron-vite dev`, waits for the window, prints `state` |
 | `launch --fresh` | Empty throwaway profile: the app opens on the first-launch modal |
 | `launch --packaged "<path>.app"` | Same, using a packaged app instead of dev (its own profile) |
 | `state` | JSON: `streaming`, `sendEnabled`, `alerts` (error banners), `dialogs` (modal text), `chatTail` (last 1500 chars of the chat) |

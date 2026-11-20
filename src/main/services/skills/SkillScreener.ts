@@ -10,7 +10,7 @@ import type Database from 'better-sqlite3'
 import type {
   CheckCell, LayerCoverage, LayerRun, LlmPreflight, ScanLayer, ScreenerStatus, SkillScanProgress, SkillScanView, SkillsSettings,
 } from '../../../shared/skills'
-import type { BackendProvider } from '../../../shared/types'
+import { isSelectableProvider, type BackendProvider } from '../../../shared/types'
 import { providerBaseUrl, type ProviderSettings } from '../providerEndpoint'
 import { classifyEndpoint, PROVIDER_LABEL } from './locality'
 import { ScanModelClient } from './scanModel'
@@ -26,6 +26,18 @@ export type { ScreenerStatus }
 export const NO_KEY_REASON = 'Jev runs on OpenRouter. Add an OpenRouter key in Settings → Backend to use it. Rule checks still run.'
 export const FLAG_OFF_REASON = 'Model screening is off (Settings → Skills). Rule checks still run.'
 export const NO_MODEL_REASON = 'Select a model in the chat composer first.'
+export const PROVIDER_HIDDEN_REASON = 'This provider is not available. Choose another in Settings → Backend.'
+
+/**
+ * Why Scan with LLM cannot run on this provider, or undefined. A hidden provider (DISABLED_PROVIDERS) is unavailable;
+ * NVIDIA and OpenRouter need a key; LM Studio, MTPLX and Ollama need none.
+ */
+export function llmProviderUnavailable(provider: string, keys: { openrouterApiKey?: string; nvidiaApiKey?: string }): string | undefined {
+  if (!isSelectableProvider(provider)) return PROVIDER_HIDDEN_REASON
+  if (provider === 'openrouter' && !keys.openrouterApiKey?.trim()) return 'OpenRouter is not configured: add a key in Settings → Backend.'
+  if (provider === 'nvidia' && !keys.nvidiaApiKey?.trim()) return 'NVIDIA is not configured: add a key in Settings → Backend.'
+  return undefined
+}
 
 /** Raw rows kept per skill, and the cap per stored text (§04). */
 export const RAW_KEEP_SCANS = 3

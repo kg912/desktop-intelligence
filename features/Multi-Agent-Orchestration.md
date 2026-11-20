@@ -489,7 +489,7 @@ amber **accepted with caveats** badge and the issues in the card; each reflectio
 | Per-run budget cap | sidecar tracks cumulative spend from OpenRouter usage fields; on hit: no new agents, running ones finish, synthesis on partial output | $0.50 |
 | Pre-flight approval | plan + cost-estimate range shown before any worker fires; user approves first | always |
 
-OpenRouter free tier note (learned from NVIDIA): some models **silently time out** with zero
+OpenRouter free tier note: some models **silently time out** with zero
 bytes rather than erroring on overload. Budget/agent caps are the backstop.
 
 ---

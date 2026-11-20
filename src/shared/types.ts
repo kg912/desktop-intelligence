@@ -200,6 +200,12 @@ export const SELECTABLE_PROVIDERS: readonly BackendProvider[] = ALL_PROVIDERS.fi
 /** What the app runs when no provider is configured (`backendProvider ?? 'lmstudio'` throughout). */
 export const FALLBACK_PROVIDER: BackendProvider = 'lmstudio'
 export const isSelectableProvider = (p: unknown): p is BackendProvider => typeof p === 'string' && SELECTABLE_PROVIDERS.includes(p as BackendProvider)
+/**
+ * settings:saveBackend: the provider to store from a patch. A hidden or unknown provider is rejected (undefined, so the
+ * stored selection is unchanged); absent stays absent.
+ */
+export const providerToSave = (p: unknown): { save?: BackendProvider; rejected: boolean } =>
+  p === undefined ? { rejected: false } : isSelectableProvider(p) ? { save: p, rejected: false } : { rejected: true }
 
 // ── RAG v2 types (Phase 1) ────────────────────────────────────────────────────
 

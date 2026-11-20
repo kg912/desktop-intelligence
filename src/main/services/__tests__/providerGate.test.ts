@@ -54,3 +54,22 @@ describe('a stored nvidia selection', () => {
     }
   })
 })
+
+describe('the two gate decisions as pure functions', () => {
+  it('providerToSave: a selectable provider is saved; a hidden or unknown one is rejected; absent stays absent', async () => {
+    const { providerToSave } = await import('../../../shared/types')
+    expect(providerToSave('ollama')).toEqual({ save: 'ollama', rejected: false })
+    expect(providerToSave('nvidia')).toEqual({ rejected: true })
+    expect(providerToSave('not-a-provider')).toEqual({ rejected: true })
+    expect(providerToSave(undefined)).toEqual({ rejected: false })
+  })
+
+  it('llmProviderUnavailable: hidden provider first (even with its key), then missing keys, else available', async () => {
+    const { llmProviderUnavailable, PROVIDER_HIDDEN_REASON } = await import('../skills/SkillScreener')
+    expect(llmProviderUnavailable('nvidia', { nvidiaApiKey: 'nvapi-x' })).toBe(PROVIDER_HIDDEN_REASON)
+    expect(llmProviderUnavailable('openrouter', {})).toBe('OpenRouter is not configured: add a key in Settings → Backend.')
+    expect(llmProviderUnavailable('openrouter', { openrouterApiKey: '  ' })).toBe('OpenRouter is not configured: add a key in Settings → Backend.')
+    expect(llmProviderUnavailable('openrouter', { openrouterApiKey: 'sk-or-x' })).toBeUndefined()
+    for (const p of ['lmstudio', 'mtplx', 'ollama']) expect(llmProviderUnavailable(p, {})).toBeUndefined()
+  })
+})

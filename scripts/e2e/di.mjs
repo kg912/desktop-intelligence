@@ -25,7 +25,7 @@ const LOG = join(WORK, 'app.log')
 const PIDFILE = join(WORK, 'pid')
 const RENDERER_PORT = 9222
 const MAIN_PORT = 9229
-const PROVIDERS = ['lmstudio', 'openrouter', 'ollama', 'mtplx', 'nvidia']
+const PROVIDERS = ['lmstudio', 'openrouter', 'ollama', 'mtplx']
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const die = (msg) => { console.error(`ERROR: ${msg}`); process.exit(1) }
@@ -49,9 +49,8 @@ function seedSettings(provider, env) {
   if (provider === 'openrouter') Object.assign(s, { openrouterApiKey: need('OPENROUTER_API_KEY'), openrouterModel: need('OPENROUTER_MODEL') })
   if (provider === 'ollama') Object.assign(s, { ollamaApiKey: env.OLLAMA_API_KEY || '', ollamaBaseUrl: env.OLLAMA_BASE_URL || 'https://ollama.com', ollamaModel: need('OLLAMA_MODEL') })
   if (provider === 'mtplx') Object.assign(s, { mtplxBaseUrl: env.MTPLX_BASE_URL || 'http://localhost:8000', mtplxModel: need('MTPLX_MODEL') })
-  if (provider === 'nvidia') Object.assign(s, { nvidiaApiKey: need('NVIDIA_API_KEY'), nvidiaModel: need('NVIDIA_MODEL') })
   // FirstLaunchModal shows while modelId is unset; cloud providers use their model as modelId.
-  s.modelId ??= s.openrouterModel ?? s.ollamaModel ?? s.mtplxModel ?? s.nvidiaModel
+  s.modelId ??= s.openrouterModel ?? s.ollamaModel ?? s.mtplxModel
   if (env.BRAVE_SEARCH_API_KEY) Object.assign(s, { braveSearchEnabled: true, braveSearchApiKey: env.BRAVE_SEARCH_API_KEY })
   return s
 }

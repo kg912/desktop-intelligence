@@ -3,10 +3,10 @@
 //
 //   node scripts/probe-llm-scan.cjs <provider> <baseUrl> <model>
 //
-//   provider  lmstudio | mtplx | ollama | nvidia | openrouter
+//   provider  lmstudio | mtplx | ollama | openrouter
 //   baseUrl   as stored in Settings: http://localhost:1234, http://localhost:8000, http://localhost:11434 or
-//             https://ollama.com, https://integrate.api.nvidia.com, https://openrouter.ai/api
-//   key       from the environment: OPENROUTER_API_KEY, NVIDIA_API_KEY, OLLAMA_API_KEY (optional for a local Ollama).
+//             https://ollama.com, https://openrouter.ai/api
+//   key       from the environment: OPENROUTER_API_KEY, OLLAMA_API_KEY (optional for a local Ollama).
 //             Sent only in the Authorization header; never printed.
 //
 // Optional, OpenRouter only: PROBE_REQUIRE_PARAMS=1 adds provider.require_parameters (route only to providers that
@@ -29,8 +29,8 @@ function loadTs(rel) {
   return m.exports
 }
 
-const PROVIDERS = ['lmstudio', 'mtplx', 'ollama', 'nvidia', 'openrouter']
-const KEY_ENV = { openrouter: 'OPENROUTER_API_KEY', nvidia: 'NVIDIA_API_KEY', ollama: 'OLLAMA_API_KEY' }
+const PROVIDERS = ['lmstudio', 'mtplx', 'ollama', 'openrouter']
+const KEY_ENV = { openrouter: 'OPENROUTER_API_KEY', ollama: 'OLLAMA_API_KEY' }
 const EOS_TOKENS_RE = /<\|(?:endoftext|im_end|eot_id|end)\|>/gi // same pattern as ChatService
 
 const SAMPLE_PATH = 'SKILL.md'
@@ -141,14 +141,14 @@ function buildRequest(provider, baseUrl, model, step, system, user, schema) {
     ? { type: 'json_schema', json_schema: { name: 'skill_screen', strict: true, schema } }
     : step === 'json-object' ? { type: 'json_object' } : undefined
   const thinkingOff = provider === 'lmstudio' ? { thinking: { type: 'disabled' } }
-    : provider === 'mtplx' || (provider === 'nvidia' && /qwen/i.test(model)) ? { chat_template_kwargs: { enable_thinking: false } }
+    : provider === 'mtplx' ? { chat_template_kwargs: { enable_thinking: false } }
     : {}
   return {
     // ChatService's OpenRouter endpoint is https://openrouter.ai/api/v1/chat/completions; the others take /v1/chat/completions on the base.
     url: `${base}/v1/chat/completions`,
     body: {
       model, messages, stream: false, temperature: 0,
-      max_tokens: provider === 'nvidia' ? 8192 : 4096,
+      max_tokens: 4096,
       ...thinkingOff,
       ...(provider === 'openrouter' ? { usage: { include: true } } : {}),
       ...(provider === 'openrouter' && process.env.PROBE_REQUIRE_PARAMS === '1' && response_format ? { provider: { require_parameters: true } } : {}),
@@ -173,11 +173,11 @@ function usageOf(provider, json) {
 async function main() {
   const [provider, baseUrl, model] = process.argv.slice(2)
   if (!PROVIDERS.includes(provider) || !baseUrl || !model) {
-    console.error('usage: node scripts/probe-llm-scan.cjs <lmstudio|mtplx|ollama|nvidia|openrouter> <baseUrl> <model>')
+    console.error('usage: node scripts/probe-llm-scan.cjs <lmstudio|mtplx|ollama|openrouter> <baseUrl> <model>')
     process.exit(2)
   }
   const key = KEY_ENV[provider] ? process.env[KEY_ENV[provider]] : undefined
-  if ((provider === 'openrouter' || provider === 'nvidia') && !key) { console.error(`Set ${KEY_ENV[provider]} in the environment.`); process.exit(2) }
+  if (provider === 'openrouter' && !key) { console.error(`Set ${KEY_ENV[provider]} in the environment.`); process.exit(2) }
 
   const { SKILL_QUESTIONS } = loadTs('src/main/services/skills/decisions.ts')
   const questions = Object.fromEntries(Object.entries(SKILL_QUESTIONS).filter(([id, q]) => id !== 'overall_risk' && q.type === 'noul'))
