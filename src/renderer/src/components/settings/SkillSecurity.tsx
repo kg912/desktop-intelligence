@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { CHECK_LABELS, FLAG_LINE, LAYER_NAME, tierLabel, type ScreenerStatus, type SkillScanView, type SkillSummary } from '../../../../shared/skills'
+import { LAYER_NAME, tierLabel, type ScreenerStatus, type SkillScanView, type SkillSummary } from '../../../../shared/skills'
 import { WhyThisRating } from './WhyThisRating'
+import { RiskBar } from './RiskBar'
+import { LayerCards } from './LayerCards'
+import { CoverageTable } from './CoverageTable'
+import { ChecksGrid } from './ChecksGrid'
+import { FindingCards } from './FindingCards'
+import { RawDrawer } from './RawDrawer'
+import { modelLayers, when } from './screenerUi'
 
 /**
  * Security tab and the override dialog (SKILLS spec §10 mockups 3 and 4, with the user's defaults from §16):
@@ -11,7 +18,6 @@ import { WhyThisRating } from './WhyThisRating'
  * built from its stored reasons.
  */
 
-const UNREADABLE: Record<string, string> = { missing: 'no answer', 'not-a-number': 'not a number', 'out-of-range': 'out of range', refusal: 'refused', malformed: 'malformed reply' }
 const errText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')
 
 /** Badge text: a clean rules-only result reads "rules only", never "low" (§10). */
@@ -50,13 +56,16 @@ export function OverrideDialog({ sk, findingsOpened, onDone, onClose }: { sk: Sk
   )
 }
 
-export function SecurityTab({ sk, onOverride }: { sk: SkillSummary; onOverride: () => void }) {
+const H3 = ({ children, right }: { children: ReactNode; right?: string }) => <h3 className="skp-h3">{children}{right && <span className="skp-h3r">{right}</span>}</h3>
+
+export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; onOverride: () => void; onOpenFile?: (path: string, line?: number) => void }) {
   const [scan, setScan] = useState<SkillScanView | null>(null)
   const [status, setStatus] = useState<ScreenerStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [consentAsk, setConsentAsk] = useState(false)
+  const [rawOpen, setRawOpen] = useState(false)
   useEffect(() => {
     setScan(null); setError(null)
     window.api.skillsScanResult(sk.slug).then(setScan).catch(() => setScan(null))
@@ -73,35 +82,39 @@ export function SecurityTab({ sk, onOverride }: { sk: SkillSummary; onOverride: 
   const jev = status?.jev
   const scanJev = () => (jev?.consent ? run('jev') : setConsentAsk(true))
   const jevRun = scan?.layers.jev
-  const finished = scan ? Math.max(0, ...Object.values(scan.layers).map((l) => l!.finishedAt)) : 0
-  const jevFiles = scan ? [...new Set(scan.cells.filter((c) => c.layer === 'jev').map((c) => c.file))] : []
-  const checks = Object.keys(CHECK_LABELS)
+  const runs = scan ? Object.values(scan.layers).filter((l) => l!.status === 'done' || l!.status === 'partial') : []
+  const finished = runs.length ? Math.max(...runs.map((l) => l!.finishedAt)) : 0
+  const models = scan ? modelLayers(scan) : []
   const tierShown = scan && !scan.legacy ? (scan.label === 'rules' && scan.tier === 'low' ? 'rules-only' : scan.tier) : sk.tier
-  const layersText = scan ? (scan.label === 'rules' ? 'rules only' : scan.label.split('+').map((l) => LAYER_NAME[l as 'jev' | 'llm'] ?? l).join(' + ')) : ''
+  const anyStale = !!scan && Object.values(scan.layers).some((l) => l!.stale)
+  const meta = !scan
+    ? 'Not scanned yet. Unscanned skills stay usable; the badge stays visible.'
+    : scan.legacy ? `content hash ${scan.contentHash.slice(0, 4)}…`
+      : !finished ? `content hash ${scan.contentHash.slice(0, 4)}…`
+        : !models.length
+          ? `Rule checks ran ${when(finished)} · ${scan.files.filter((f) => f.rules === 'read').length} of ${scan.files.length} files · no model has looked at this skill yet`
+          : [`Scanned ${when(finished)}`, `content hash ${scan.contentHash.slice(0, 4)}…`, anyStale ? 'part of this result is stale' : 'every layer ran on this exact version'].join(' · ')
+  const unreadable = scan?.reasons.find((r) => r.t === 'unreadable')
 
   return (
     <div className="skp-pad" data-security-tab="">
-      <div className="skp-headrow skp-np">
+      <div className="skp-np">
         <div>
           <span className={`skp-tier skp-big ${sk.tier === 'moderate' ? 'skp-t-mod' : sk.tier === 'elevated' ? 'skp-t-elev' : sk.tier === 'high' ? 'skp-t-hi' : sk.tier === 'review' ? 'skp-t-rev' : 'skp-t-grey'}`}>{tierText(sk)}</span>
-          {isApproved(sk) && <span className="skp-chip skp-approved" data-approved=""><i aria-hidden="true" />you approved this version</span>}
-          <div className="skp-mono skp-sub skp-mt6">
-            {scan && finished ? [`Scanned ${new Date(finished).toLocaleString()}`, layersText, `content hash ${scan.contentHash.slice(0, 4)}…`].join(' · ') : scan?.legacy ? `content hash ${scan.contentHash.slice(0, 4)}…` : 'Not scanned yet. Unscanned skills stay usable; the badge stays visible.'}
-            {jevRun && jevRun.status !== 'failed' && ` · Jev ${jevRun.model} · ${jevRun.requests} requests${jevRun.costUsd !== undefined ? ` · $${jevRun.costUsd.toFixed(4)}` : ''}`}
-          </div>
+          {isApproved(sk) && <span className="skp-chip skp-approved" data-approved=""><i />you approved this version</span>}
+          <div className="skp-mono skp-sub skp-mt6">{meta}</div>
         </div>
-        <div className="skp-btns">
+        <div className="skp-btns skp-start skp-mt">
           <button className="skp-btn" disabled={busy} onClick={() => run('rules')}>Re-run rule checks</button>
           <span title={jev && !jev.available ? jev.reason : undefined}>
-            <button className="skp-btn" disabled={busy || !jev?.available} onClick={scanJev}>Scan with Jev</button>
+            <button className="skp-btn" disabled={busy || !jev?.available} onClick={scanJev}>{jevRun && jevRun.status !== 'failed' ? 'Re-run Jev' : 'Scan with Jev'}</button>
           </span>
           {needsOverride(sk.tier) && sk.trustState !== 'override' && <button className="skp-btn skp-btn-red" onClick={onOverride}>Enable with override…</button>}
         </div>
       </div>
       {busy && progress && <p className="skp-hint" role="status">{progress}</p>}
-      {jev && !jev.available && <p className="skp-hint">{jev.reason}</p>}
       {scan?.legacy && <div className="skp-callout" data-legacy="">Scanned before details were recorded. Re-scan to see per-check results.</div>}
-      {scan && !scan.legacy && Object.values(scan.layers).some((l) => l!.stale) && <div className="skp-callout">Part of this result is stale: the skill, the Jev model or the question set changed since. Re-scan to update it.</div>}
+      {scan && !scan.legacy && anyStale && <div className="skp-callout">Part of this result is stale: the Jev model, the question set or the rule set changed since. Re-scan to update it.</div>}
       {scan?.queued && <div className="skp-callout">A Jev scan is queued and runs once Jev is available.</div>}
       {jevRun?.status === 'failed' && <div className="skp-callout skp-callout-red">The last Jev scan did not finish: {jevRun.error}. Earlier results are kept; a failed scan never lowers the rating.</div>}
       {error && <div className="skp-error" role="alert">{error}</div>}
@@ -115,37 +128,30 @@ export function SecurityTab({ sk, onOverride }: { sk: SkillSummary; onOverride: 
         </div>
       )}
       {scan && !scan.legacy && <WhyThisRating reasons={scan.reasons} tier={tierShown} overridden={isApproved(sk)} />}
-      {scan && scan.hosts.length > 0 && <p className="skp-hint">contacts: {scan.hosts.join(', ')}</p>}
-      {jevFiles.length > 0 && (
-        <div className="skp-matrix-wrap">
-          <table className="skp-matrix">
-            <thead><tr><th>check</th>{jevFiles.map((f) => <th key={f} className="skp-mono">{f}</th>)}</tr></thead>
-            <tbody>{checks.map((q) => (
-              <tr key={q}><td title={q}>{CHECK_LABELS[q]}</td>{jevFiles.map((f) => {
-                const c = scan!.cells.find((x) => x.layer === 'jev' && x.file === f && x.check === q)
-                if (!c || c.status === 'not-asked') return <td key={f}>—</td>
-                if (c.status === 'unreadable') return <td key={f} className="skp-unread" data-unreadable={c.reason} title={`Unreadable: ${UNREADABLE[c.reason ?? 'missing']}`}>?</td>
-                return <td key={f} className={c.p! >= FLAG_LINE ? 'skp-hot' : ''}>{Math.round(c.p! * 100)}</td>
-              })}</tr>
-            ))}</tbody>
-          </table>
-          <p className="skp-hint">Each cell is the probability Jev gave, in percent. A check counts as flagged at 50 or more. &quot;?&quot; is an answer the app could not read; it is never counted as zero.</p>
-        </div>
+      {scan && !scan.legacy && (
+        <>
+          <H3 right="highest check score across all layers and files">Risk signal</H3>
+          <RiskBar scan={scan} />
+          <H3>Layers</H3>
+          <LayerCards scan={scan} status={status} />
+          <H3 right="every file in the skill">Coverage</H3>
+          <CoverageTable files={scan.files} />
+          {models.length > 0 && <><H3 right="what each layer scored, per file">Checks</H3><ChecksGrid scan={scan} /></>}
+          {unreadable && (
+            <div className="skp-callout skp-callout-blue">
+              <span><b>Two ways forward.</b> Re-run {LAYER_NAME[unreadable.layer]}, or scan with the other model layer for a second reading of the same text. A clean second reading does not remove Needs review by itself while these answers stay unreadable, but you can read both and decide. <button className="skp-lk" onClick={() => setRawOpen(true)}>Show raw response</button> opens exactly what came back.</span>
+            </div>
+          )}
+        </>
       )}
       {scan && scan.findings.length > 0 && (
-        <ul className="skp-findings">
-          {scan.findings.map((f, i) => (
-            <li key={i} data-finding={f.id}>
-              <div className="skp-frow">
-                <span className={`skp-tier ${f.severity === 'elevated' ? 'skp-t-elev' : f.severity === 'review' ? 'skp-t-rev' : 'skp-t-mod'}`}>{f.layers.map((l) => LAYER_NAME[l]).join(' + ')}</span>
-                <span>{f.title}</span>
-                <span className="skp-mono skp-sub">{f.file}{f.line ? `:${f.line}${f.endLine && f.endLine !== f.line ? `–${f.endLine}` : ''}` : ''}{f.p !== undefined ? ` · ${Math.round(f.p * 100)}%` : ''}</span>
-              </div>
-              {f.excerpt && <pre className="skp-excerpt">{f.excerpt}</pre>}
-            </li>
-          ))}
-        </ul>
+        <>
+          <H3 right={`${scan.findings.length} · each with the exact lines`}>Findings</H3>
+          <FindingCards findings={scan.findings} onOpenFile={onOpenFile} />
+        </>
       )}
+      {scan && scan.hosts.length > 0 && <p className="skp-hint">contacts: {scan.hosts.join(', ')}</p>}
+      {scan && !scan.legacy && models.length > 0 && <RawDrawer slug={sk.slug} layers={models} open={rawOpen} onToggle={setRawOpen} />}
     </div>
   )
 }

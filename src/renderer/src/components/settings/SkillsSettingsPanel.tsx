@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import {
   fmtTokens, type SkillDraft, type SkillFileInfo, type SkillsSettings, type SkillSummary,
@@ -60,7 +60,7 @@ function NumberField({ label, value, min, max, step = 1, onCommit }: { label: st
 function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<SkillsSettings>) => void }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="skp-settings">
+    <div className="skp-settings" data-skills-settings="">
       <div className="skp-row">
         <div><div className="skp-title">Use skills</div><div className="skp-hint">Off: no skill index in the prompt, no load_skill tool, and /commands are sent as plain text.</div></div>
         <Switch label="Use skills" checked={s.enabled} onChange={(enabled) => save({ enabled })} />
@@ -124,10 +124,17 @@ function Overview({ sk, budget, onPin }: { sk: SkillSummary; budget: { indexToke
   )
 }
 
-function Files({ sk }: { sk: SkillSummary }) {
+/** focus: "Open file at line" from a Security finding opens that file here, scrolled to the line. */
+function Files({ sk, focus }: { sk: SkillSummary; focus?: { path: string; line?: number } | null }) {
   const [files, setFiles] = useState<SkillFileInfo[]>([])
-  const [viewing, setViewing] = useState<{ path: string; text: string | null } | null>(null)
-  useEffect(() => { window.api.skillsFiles(sk.slug).then(setFiles).catch(() => setFiles([])); setViewing(null) }, [sk.slug, sk.contentHash])
+  const [viewing, setViewing] = useState<{ path: string; text: string | null; line?: number } | null>(null)
+  const hit = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    window.api.skillsFiles(sk.slug).then(setFiles).catch(() => setFiles([]))
+    setViewing(null)
+    if (focus) window.api.skillsFileText(sk.slug, focus.path).then((text) => setViewing({ path: focus.path, text, line: focus.line })).catch(() => {})
+  }, [sk.slug, sk.contentHash, focus])
+  useEffect(() => { hit.current?.scrollIntoView?.({ block: 'center' }) }, [viewing])
   return (
     <div className="skp-pad">
       <ul className="skp-files">
@@ -141,7 +148,11 @@ function Files({ sk }: { sk: SkillSummary }) {
           </li>
         ))}
       </ul>
-      {viewing && <pre className="skp-viewer" aria-label={`Contents of ${viewing.path}`}>{viewing.text ?? '(cannot be shown)'}</pre>}
+      {viewing && (viewing.line && viewing.text !== null
+        ? <pre className="skp-viewer" aria-label={`Contents of ${viewing.path}`}>{viewing.text.split('\n').map((l, i) => (
+          <div key={i} ref={i + 1 === viewing.line ? hit : undefined} className={i + 1 === viewing.line ? 'skp-line-hit' : undefined} data-line={i + 1}><span className="skp-ln">{i + 1}</span>{l}</div>
+        ))}</pre>
+        : <pre className="skp-viewer" aria-label={`Contents of ${viewing.path}`}>{viewing.text ?? '(cannot be shown)'}</pre>)}
     </div>
   )
 }
@@ -203,6 +214,7 @@ export function SkillsSettingsPanel() {
   const [drafts, setDrafts] = useState<SkillDraft[]>([])
   const [editing, setEditing] = useState<SkillDraft | 'new' | null>(null)
   const [opened, setOpened] = useState<Set<string>>(new Set())
+  const [fileFocus, setFileFocus] = useState<{ path: string; line?: number } | null>(null)
 
   const refresh = useCallback(() => {
     window.api.skillsList().then(setList).catch(() => setList([]))
@@ -310,13 +322,13 @@ export function SkillsSettingsPanel() {
             </div>
             <div className="skp-tabs" role="tablist">
               {TABS.map(([k, label]) => (
-                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'skp-on' : ''} onClick={() => { setTab(k); if (k === 'security') setOpened((o) => new Set(o).add(sk.slug)) }}>{label}</button>
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'skp-on' : ''} onClick={() => { setTab(k); setFileFocus(null); if (k === 'security') setOpened((o) => new Set(o).add(sk.slug)) }}>{label}</button>
               ))}
             </div>
             {tab === 'overview' && <Overview sk={sk} budget={budget} onPin={(on) => window.api.skillsSetPinned(sk.slug, on).then(refresh).catch((e) => setError(String(e?.message ?? e)))} />}
-            {tab === 'files' && <Files sk={sk} />}
+            {tab === 'files' && <Files sk={sk} focus={fileFocus} />}
             {tab === 'impact' && <Impact sk={sk} />}
-            {tab === 'security' && <SecurityTab sk={sk} onOverride={() => setOverriding(sk)} />}
+            {tab === 'security' && <SecurityTab sk={sk} onOverride={() => setOverriding(sk)} onOpenFile={(path, line) => { setFileFocus({ path, line }); setTab('files') }} />}
             {tab === 'source' && <Source sk={sk} onReimport={(url) => setImporting({ url })} />}
           </div>
         )}

@@ -300,6 +300,8 @@ const api = {
   skillsScreenerStatus: (sel?: { provider: string; model: string }): Promise<ScreenerStatus> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_STATUS, sel),
   skillsScan: (slug: string, mode: 'rules' | 'jev' | 'llm', opts?: { provider: string; model: string }): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN, slug, mode, opts),
   skillsScanResult: (slug: string): Promise<SkillScanView | null> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RESULT, slug),
+  /** The raw drawer: exact request bodies (no headers) and response texts of the newest scan of a layer. */
+  skillsScanRaw: (slug: string, layer: 'jev' | 'llm'): Promise<Array<{ index: number; file: string; request: string; response: string }>> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCAN_RAW, slug, layer),
   skillsScreenerConsent: (): Promise<ScreenerStatus> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SCREENER_CONSENT),
   onSkillsScanProgress: (cb: (p: SkillScanProgress) => void): (() => void) => {
     const h = (_: Electron.IpcRendererEvent, p: SkillScanProgress): void => cb(p)

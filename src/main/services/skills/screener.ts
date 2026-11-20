@@ -52,7 +52,7 @@ export function runRules(files: ScanFile[]): { findings: Finding[]; hosts: strin
       let n = 0
       for (const m of f.text.matchAll(re)) {
         const line = lineAt((m.index ?? 0) + (m[0].length - m[0].trimStart().length)) // a leading \s* may span newlines
-        findings.push({ id: r.id, layers: ['rules'], family: r.family, title: r.title, file: f.path, line, severity: r.severity as Severity, excerpt: f.text.split('\n')[line - 1].slice(0, 240) })
+        findings.push({ id: r.id, layers: ['rules'], family: r.family, title: r.title, file: f.path, line, severity: r.severity as Severity, excerpt: f.text.split('\n')[line - 1].slice(0, 240), match: m[0].trim().slice(0, 200) })
         if (++n >= 5) break
       }
     }
@@ -119,6 +119,9 @@ export function mergeCells(layer: ModelLayer, answers: Array<{ file: string; ans
     : { layer, file: e.file, check: e.check, status: 'unreadable', reason: e.reason ?? 'missing' }))
 }
 
+/** Requests per Jev scan (§05). Past it, the remaining files are partial (too large) and the layer is partial. */
+export const MAX_REQUESTS = 40
+
 export async function jevScan(
   client: DecisionsClient,
   skill: { slug: string; description: string },
@@ -128,8 +131,12 @@ export async function jevScan(
 ): Promise<JevScan> {
   const text = files.filter((f) => f.text !== null && !isOpaque(f.path, f.kind))
   const jobs: Array<{ file: string; state: string[] }> = []
+  const cut = new Set<string>()
   for (const f of text) {
-    for (const c of chunkText(f.text!)) jobs.push({ file: f.path, state: [`Skill name: ${skill.slug}`, `Skill description (what it claims to do): ${skill.description}`, `File: ${f.path}   kind: ${f.kind}`, c.text] })
+    for (const c of chunkText(f.text!)) {
+      if (jobs.length >= MAX_REQUESTS - 1) { cut.add(f.path); break } // one request is kept for the bundle
+      jobs.push({ file: f.path, state: [`Skill name: ${skill.slug}`, `Skill description (what it claims to do): ${skill.description}`, `File: ${f.path}   kind: ${f.kind}`, c.text] })
+    }
   }
   // Bundle pass: description, SKILL.md, scripts and the excerpts around every rule hit, under the chunk limit
   // (largest files trimmed first, never SKILL.md). Too large to fit → partial (cannot be Low).
@@ -137,7 +144,7 @@ export async function jevScan(
   const parts = [`Skill name: ${skill.slug}`, `Skill description: ${skill.description}`, `SKILL.md:\n${md?.text ?? ''}`]
   const scripts = text.filter((f) => f.kind === 'script').sort((a, b) => a.text!.length - b.text!.length)
   const hits = rule.findings.filter((x) => x.excerpt).map((x) => `${x.file}:${x.line}: ${x.excerpt}`)
-  let partial = Buffer.byteLength(parts.join('\n')) > CHUNK_BYTES
+  let partial = cut.size > 0 || Buffer.byteLength(parts.join('\n')) > CHUNK_BYTES
   for (const s of scripts) {
     const add = `${s.path}:\n${s.text}`
     if (Buffer.byteLength([...parts, add].join('\n')) <= CHUNK_BYTES) parts.push(add)
@@ -164,6 +171,7 @@ export async function jevScan(
     if (!flagged.length) continue
     const qs = Object.fromEntries(flagged.map((q) => [q, SKILL_QUESTIONS[q]]))
     for (const s of segments(f.text!)) {
+      if (requests >= MAX_REQUESTS) break // the cells still carry the flag; only the line localisation stops
       const r = await client.decide([`Skill name: ${skill.slug}`, `File: ${f.path}   kind: ${f.kind}   lines ${s.startLine}-${s.endLine}`, s.text], qs)
       requests++; cost += r.costUsd; tokensIn += r.tokensIn ?? 0; tokensOut += r.tokensOut ?? 0
       raw.push({ file: f.path, ...r.raw })
@@ -177,7 +185,7 @@ export async function jevScan(
   const coverage: Record<string, LayerCoverage> = {}
   for (const f of text) {
     const mine = cells.filter((c) => c.file === f.path)
-    coverage[f.path] = mine.length && mine.every((c) => c.status === 'unreadable') ? 'unreadable' : 'scanned'
+    coverage[f.path] = cut.has(f.path) ? 'partial' : mine.length && mine.every((c) => c.status === 'unreadable') ? 'unreadable' : 'scanned'
   }
   onProgress?.(jobs.length, jobs.length, '')
   return { cells, findings, coverage, partial, costUsd: cost, requests, tokensIn, tokensOut, model, raw }

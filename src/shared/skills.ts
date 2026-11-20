@@ -178,6 +178,8 @@ export interface SkillScanFinding {
   severity: 'moderate' | 'elevated' | 'review'
   /** Verbatim text from the file (rules: the matching line; Jev: the localised segment). */
   excerpt?: string
+  /** The exact text inside the excerpt to highlight (a rule match, or a verified quote). */
+  match?: string
   question?: string
   p?: number
   probabilities?: Partial<Record<ModelLayer, number>>

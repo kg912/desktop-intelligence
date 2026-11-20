@@ -291,6 +291,7 @@ export const mockApi: ElectronAPI = {
   skillsScreenerStatus: async () => ({ jev: { available: false, reason: 'mock', consent: false, model: 'typesafe/jev-1.14' }, llm: { available: false, reason: 'mock' } }),
   skillsScan: async () => null,
   skillsScanResult: async () => null,
+  skillsScanRaw: async () => [],
   skillsScreenerConsent: async () => ({ jev: { available: false, reason: 'mock', consent: true, model: 'typesafe/jev-1.14' }, llm: { available: false, reason: 'mock' } }),
   onSkillsScanProgress: () => () => {},
   skillsDrafts: async () => [],

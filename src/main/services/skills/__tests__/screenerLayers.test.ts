@@ -5,8 +5,8 @@ import { describe, it, expect, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { compose, layerTier, mergeCells, runRules, type ModelLayerResult } from '../screener'
-import { DecisionsClient, SKILL_QUESTIONS } from '../decisions'
+import { compose, layerTier, mergeCells, runRules, MAX_REQUESTS, type ModelLayerResult } from '../screener'
+import { CHUNK_BYTES, DecisionsClient, SKILL_QUESTIONS } from '../decisions'
 import { SkillScreener, RAW_KEEP_SCANS, RAW_MAX_BYTES } from '../SkillScreener'
 import { applySkillsMigration } from '../skillsSchema'
 import { makeService } from './helpers'
@@ -167,6 +167,21 @@ describe('per-layer storage', () => {
     expect([v.tier, v.layers.jev!.stale, v.layers.rules!.stale, v.cells]).toEqual(['unscanned', true, true, []])
   })
 
+  it('only results for the current hash count: a failed Jev re-scan after an edit never leaves the old Low', async () => {
+    let fail = false
+    const ok = jevFetch(() => 0.01)
+    const s = setup(vi.fn(async (u: string, i: { body: string }) => (fail ? new Response('', { status: 402 }) : ok(u, i))))
+    s.add('hx')
+    expect([(await s.scr.scanJev('hx'))!.tier, s.svc.get('hx')!.scanLabel]).toEqual(['low', 'jev'])
+    s.add('hx', 'Edited steps.')
+    s.scr.scanRules('hx')
+    fail = true
+    const v = (await s.scr.scanJev('hx', { force: true }))!
+    expect([v.tier, v.label, v.layers.jev!.status]).toEqual(['low', 'rules', 'failed']) // "Rules only", not a Jev Low
+    expect([s.svc.get('hx')!.tier, s.svc.get('hx')!.scanLabel]).toEqual(['low', 'rules'])
+    expect(v.reasons).toEqual([{ t: 'rules-only' }])
+  })
+
   it('raw capture: exact bodies without the key; three newest scans kept; long text truncated with a marker', async () => {
     const inner = jevFetch(() => 0.02)
     const pad = vi.fn(async (u: string, i: { body: string }) => { const j = await (await inner(u, i)).json(); return new Response(JSON.stringify({ ...j, pad: 'z'.repeat(RAW_MAX_BYTES) })) })
@@ -188,6 +203,39 @@ describe('per-layer storage', () => {
     await s.scr.scanJev('gone')
     s.svc.remove('gone')
     expect((s.db.prepare('SELECT COUNT(*) AS n FROM skill_scan_raw').get() as { n: number }).n).toBe(0)
+  })
+})
+
+describe('coverage (§05)', () => {
+  const FILES = { 'scripts/a.sh': 'echo a\n', 'scripts/b.py': 'print(1)\n', 'references/notes.md': '# notes\n', 'assets/logo.png': '\u0089PNG\u0000\u0000binary' }
+
+  it('one row per skill_files row, including the PNG nothing can read; Jev never reads the binary', async () => {
+    const f = jevFetch(() => 0.01)
+    const s = setup(f); s.add('cov', 'Steps.', { files: FILES })
+    const v = (await s.scr.scanJev('cov'))!
+    const rows = s.svc.files(s.svc.get('cov')!.id)
+    expect(v.files.map((x) => x.path).sort()).toEqual(rows.map((r) => r.path).sort())
+    expect(v.files).toHaveLength(5)
+    expect(v.files.find((x) => x.path === 'assets/logo.png')).toMatchObject({ rules: 'opaque', jev: 'not-applicable', llm: 'not-applicable' })
+    expect(v.files.filter((x) => x.rules === 'read').every((x) => x.jev === 'scanned' && x.llm === 'not-run')).toBe(true)
+    expect(f.mock.calls.some((c) => JSON.parse((c as unknown as [string, { body: string }])[1].body).state.join('').includes('binary'))).toBe(false)
+    expect(v.tier).toBe('review')
+    expect(v.reasons).toContainEqual({ t: 'uncovered', path: 'assets/logo.png', why: 'binary' })
+  })
+
+  it('the 40-request ceiling makes the remaining files partial (too large) and the layer partial', async () => {
+    const big = 'line of text\n'.repeat(Math.ceil((CHUNK_BYTES * 45) / 13))
+    const f = jevFetch(() => 0.01)
+    const s = setup(f); s.add('ceil', 'Steps.', { files: { 'references/big.md': big, 'references/z-later.md': 'later\n' } })
+    const v = (await s.scr.scanJev('ceil'))!
+    expect(f.mock.calls.length).toBe(MAX_REQUESTS)
+    expect(v.layers.jev!.status).toBe('partial')
+    expect(v.files.find((x) => x.path === 'references/big.md')!.jev).toBe('partial')
+    expect(v.files.find((x) => x.path === 'references/z-later.md')!.jev).toBe('partial')
+    expect(v.files.find((x) => x.path === 'SKILL.md')!.jev).toBe('scanned')
+    expect(v.reasons).toContainEqual({ t: 'uncovered', path: 'references/big.md', why: 'too-large' })
+    expect(v.reasons).toContainEqual({ t: 'partial', layer: 'jev' })
+    expect(v.tier).toBe('review')
   })
 })
 

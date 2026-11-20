@@ -78,6 +78,7 @@ export function registerSkillsHandlers(d: {
     throw new Error('Scan with LLM is not available in this version')
   })
   h(IPC_CHANNELS.SKILLS_SCAN_RESULT, (slug: string) => d.screener().view(String(slug)))
+  h(IPC_CHANNELS.SKILLS_SCAN_RAW, (slug: string, layer: string) => d.screener().raw(String(slug), layer === 'llm' ? 'llm' : 'jev'))
   h(IPC_CHANNELS.SKILLS_SCREENER_CONSENT, () => {
     const s = { ...settings(), screenerConsent: true }
     d.writeSettings(s)
