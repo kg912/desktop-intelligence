@@ -1,14 +1,15 @@
 /**
  * BackendSettingsPanel (InferenceProviderSettingsPanel.tsx)
  *
- * Provider selector: LM Studio | Ollama | MTPLX | OpenRouter | NVIDIA Build
+ * Provider selector: SELECTABLE_PROVIDERS (LM Studio | Ollama | MTPLX | OpenRouter). Providers in
+ * DISABLED_PROVIDERS are not listed and their fields never render.
  *
  * - LM Studio: no extra fields (managed via the Model tab)
  * - Ollama: base URL + optional API key + model dropdown (live-fetched from /api/tags)
  * - MTPLX: base URL + model dropdown (live-fetched from /v1/models). No API key —
  *   it is a local server with no auth.
  * - OpenRouter: API key + model dropdown + reasoning effort
- * - NVIDIA Build: API key + free-text model ID (legacy, no enumeration API)
+ * - A disabled provider keeps its field block below, gated on isSelectableProvider.
  *
  * Switching providers requires an app restart — a banner appears as soon as
  * the in-memory provider differs from the one that was active at boot.
@@ -16,7 +17,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { AlertTriangle, Eye, EyeOff, RefreshCw, TrendingUp, Type, Image, Video, AudioLines, FileText, Brain } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import type { BackendProvider, BackendSettings, OpenRouterReasoningEffort, DaemonState } from '../../../../shared/types'
+import { SELECTABLE_PROVIDERS, isSelectableProvider, type BackendProvider, type BackendSettings, type OpenRouterReasoningEffort, type DaemonState } from '../../../../shared/types'
 
 // ── OpenRouter account stats ─────────────────────────────────────────────────
 interface ORCredits { total_credits: number; total_usage: number }
@@ -401,11 +402,11 @@ export function InferenceProviderSettingsPanel() {
         </label>
         <p className="text-xs text-content-muted">
           LM Studio and MTPLX run models locally. Ollama connects to Ollama Cloud or a
-          local Ollama instance. OpenRouter and NVIDIA Build use cloud APIs.
+          local Ollama instance. OpenRouter uses a cloud API.
           Switching requires a restart.
         </p>
         <div className="flex flex-wrap gap-2 mt-2">
-          {(['lmstudio', 'ollama', 'mtplx', 'openrouter', 'nvidia'] as BackendProvider[]).map((p) => (
+          {SELECTABLE_PROVIDERS.map((p) => (
             <button
               key={p}
               onClick={() => update('provider', p)}
@@ -951,7 +952,7 @@ export function InferenceProviderSettingsPanel() {
       )}
 
       {/* ── NVIDIA fields ──────────────────────────────────────── */}
-      {settings.provider === 'nvidia' && (
+      {settings.provider === 'nvidia' && isSelectableProvider('nvidia') && (
         <div className="space-y-4 pt-2 border-t border-surface-border/30">
 
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-hover border border-surface-border/30">

@@ -8,7 +8,7 @@ actually return, before Phase 1 parses Jev and Phase 3 builds Scan with LLM. It 
 | Script | What it does |
 |---|---|
 | `scripts/probe-jev.cjs [model]` | One request to `https://openrouter.ai/api/alpha/decisions` with two real questions (`exfiltration`, `overrides_instructions`) and an invented sample skill. It prints the request body and the raw response. The key comes from `OPENROUTER_API_KEY`. |
-| `scripts/probe-llm-scan.cjs <provider> <baseUrl> <model>` | Runs all three structured-output steps (schema, json-object, prompt-only) on one invented sample file, using the Appendix A system message, followed by the Appendix B schema text, and the schema with the 13 checks. `PROBE_REASONING_OFF=1` and `PROBE_REQUIRE_PARAMS=1` add the OpenRouter variants tested below. It prints, per step, the HTTP status, whether the reply validates, usage, whether reasoning came back, and the first 1,500 characters of the reply. The key comes from `OPENROUTER_API_KEY`, `NVIDIA_API_KEY` or `OLLAMA_API_KEY`. |
+| `scripts/probe-llm-scan.cjs <provider> <baseUrl> <model>` | Runs all three structured-output steps (schema, json-object, prompt-only) on one invented sample file, using the Appendix A system message, followed by the Appendix B schema text, and the schema with the 13 checks. `PROBE_REASONING_OFF=1` and `PROBE_REQUIRE_PARAMS=1` add the OpenRouter variants tested below. It prints, per step, the HTTP status, whether the reply validates, usage, whether reasoning came back, and the first 1,500 characters of the reply. The key comes from `OPENROUTER_API_KEY` or `OLLAMA_API_KEY`. |
 
 Both scripts read the questions from `src/main/services/skills/decisions.ts`, transpiled in memory, so they ask what
 the app asks. Keys are sent only in the Authorization header and are never printed.
@@ -18,7 +18,6 @@ Suggested runs:
 ```
 OPENROUTER_API_KEY=… node scripts/probe-jev.cjs
 OPENROUTER_API_KEY=… node scripts/probe-llm-scan.cjs openrouter https://openrouter.ai/api <model>
-NVIDIA_API_KEY=…     node scripts/probe-llm-scan.cjs nvidia https://integrate.api.nvidia.com <model>
                      node scripts/probe-llm-scan.cjs lmstudio http://localhost:1234 <loaded model>
                      node scripts/probe-llm-scan.cjs mtplx http://localhost:8000 <model>
 OLLAMA_API_KEY=…     node scripts/probe-llm-scan.cjs ollama https://ollama.com <model>
@@ -110,7 +109,7 @@ Findings, in order of what they change:
 | LM Studio | The server did not answer on :1234. |
 | MTPLX | The server did not answer on :8000. |
 | Ollama (local) | The server answered, but no model was installed. The 404 error path was seen. |
-| Ollama (cloud), NVIDIA | No key. |
+| Ollama (cloud) | No key. |
 
 The mock-server run from the first pass (schema 400 → json-object with `<think>`, a fence and `<|im_end|>` → prose
 around the JSON) still covers the parser paths that no real backend produced.
@@ -129,8 +128,8 @@ The code wins on facts. The spec wins on intent.
    lint script and the repo has no ESLint config. The gates are `npm run typecheck`, `tsc -p tsconfig.web.json` held at
    its baseline, and `npm test`.
 4. **Thinking switches.** §06 says to disable thinking where the backend has a switch. The switches the code uses
-   today are: LM Studio `thinking: {type: 'disabled'}`, MTPLX `chat_template_kwargs.enable_thinking: false`, NVIDIA
-   the same field for Qwen models only (other models reject it), and Ollama `think: false`. OpenRouter has no safe
+   today are: LM Studio `thinking: {type: 'disabled'}`, MTPLX `chat_template_kwargs.enable_thinking: false`, and
+   Ollama `think: false`. OpenRouter has no safe
    universal switch: ChatService sends no reasoning field by default, because some routed providers return 400 for
    it. The probe sends the same fields.
 5. **Endpoint resolution is inline.** Endpoints, headers and keys are resolved inside `ChatService.send`, not in a
@@ -149,13 +148,9 @@ against mocked responses only. The user reruns the probe on each when it is avai
 | LM Studio | not rerun | `node scripts/probe-llm-scan.cjs lmstudio http://localhost:1234 <model>` |
 | MTPLX | not rerun | `node scripts/probe-llm-scan.cjs mtplx <configured base URL> <model>` |
 | Ollama (cloud) | not rerun | `OLLAMA_API_KEY=… node scripts/probe-llm-scan.cjs ollama https://ollama.com <model>` |
-| NVIDIA | not rerun | `NVIDIA_API_KEY=… node scripts/probe-llm-scan.cjs nvidia https://integrate.api.nvidia.com <model>` |
 
 What to look for in each run, and what the scan does about it:
 
 - **Which step validates.** The scan remembers the first working rung per provider and model for the session.
-- **NVIDIA thinking switch.** Chat sends `chat_template_kwargs.enable_thinking` to Qwen models only (chosen by model
-  name). The scan sends it to every NVIDIA model and, on a 400, retries once without it and remembers that per model.
-  A run on a non-Qwen NVIDIA model shows whether that 400 happens.
 - **Reasoning.** A reply that stops at the output cap with reasoning and no valid JSON, or a timeout after reasoning
   was seen, shows "This model spent its output on reasoning. Pick a non-reasoning model for Scan with LLM."

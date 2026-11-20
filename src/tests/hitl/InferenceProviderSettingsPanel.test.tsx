@@ -302,3 +302,14 @@ describe('auto-select first model (unchanged by the gating)', () => {
     expect((select as HTMLSelectElement).value).toBe('Qwen3-8B-MLX-8bit')
   })
 })
+
+// ─── Provider gate: NVIDIA Build is hidden (DISABLED_PROVIDERS) ───────────────
+
+describe('provider list', () => {
+  it('offers only the selectable providers; NVIDIA Build appears nowhere, not even in the help text', async () => {
+    await renderPanel({ activeProvider: 'lmstudio' })
+    for (const p of ['lmstudio', 'ollama', 'mtplx', 'openrouter'] as BackendProvider[]) expect(screen.getByRole('button', { name: providerButtonName(p) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'NVIDIA Build' })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/nvidia/i)
+  })
+})

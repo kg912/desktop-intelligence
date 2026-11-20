@@ -3,7 +3,7 @@ import { notifyNeedsYou } from '../services/multiAgentNotify'
 import { join, isAbsolute } from 'path'
 import fs from 'fs'
 import { is } from '@electron-toolkit/utils'
-import { IPC_CHANNELS } from '../../shared/types'
+import { IPC_CHANNELS, isSelectableProvider } from '../../shared/types'
 import { modelConnectionManager, mtplxConnectionManager } from '../managers/ModelConnectionManager'
 import { lmsDaemonManager, findLmsBinary } from '../managers/LMSDaemonManager'
 import { mtplxDaemonManager } from '../managers/MTPLXDaemonManager'
@@ -1106,8 +1106,10 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
   ipcMain.handle(
     IPC_CHANNELS.SETTINGS_SAVE_BACKEND,
     async (_, patch: { provider?: string; nvidiaApiKey?: string; nvidiaModel?: string; ollamaApiKey?: string; ollamaModel?: string; ollamaBaseUrl?: string; openrouterApiKey?: string; openrouterModel?: string; openrouterReasoningEffort?: string; mtplxBaseUrl?: string; mtplxModel?: string }) => {
+      // A hidden provider (DISABLED_PROVIDERS) is never saved as the selection; its key and model fields are kept.
+      if (patch.provider !== undefined && !isSelectableProvider(patch.provider)) console.warn(`[Settings] provider "${patch.provider}" is not available — selection unchanged`)
       writeSettings(definedOnly({
-        backendProvider:           patch.provider,
+        backendProvider:           patch.provider !== undefined && isSelectableProvider(patch.provider) ? patch.provider : undefined,
         nvidiaApiKey:              patch.nvidiaApiKey,
         nvidiaModel:               patch.nvidiaModel,
         ollamaApiKey:              patch.ollamaApiKey,

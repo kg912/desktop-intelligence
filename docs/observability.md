@@ -55,7 +55,7 @@ row actions open `run.md`, reveal the folder, copy the run id, or delete the run
    frames never reach the renderer.
 3. `MultiAgentRunLogger` (in `src/main/services/MultiAgentRunLogger.ts`) appends
    each record to the right `.jsonl` file as it arrives. Credentials are removed
-   from every line before it is written: the OpenRouter, Brave, Exa, NVIDIA and
+   from every line before it is written: the OpenRouter, Brave, Exa and
    Ollama keys, the `BRAVE_SEARCH_API_KEY` and `EXA_API_KEY` environment
    variables, and every MCP server env value and HTTP header.
 4. When the run ends, `run.meta.json` gets its final status, and the markdown is

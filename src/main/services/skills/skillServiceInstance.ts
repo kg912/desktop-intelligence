@@ -5,7 +5,7 @@ import { join } from 'path'
 import { getDB } from '../DatabaseService'
 import { readSettings } from '../SettingsStore'
 import { countTokens } from '../tokenUtils'
-import { IPC_CHANNELS } from '../../../shared/types'
+import { IPC_CHANNELS, isSelectableProvider } from '../../../shared/types'
 import { sanitizeSkillsSettings } from '../../../shared/skills'
 import { SkillService } from './SkillService'
 import { applySkillsMigration } from './skillsSchema'
@@ -53,6 +53,7 @@ export function skillScreener(): SkillScreener {
       apiKey: () => readSettings().openrouterApiKey?.trim() || null,
       // Keys are checked here, in main; providers without a key setting (LM Studio, MTPLX, Ollama) need none.
       llmUnavailable: ({ provider }) => {
+        if (!isSelectableProvider(provider)) return 'This provider is not available. Choose another in Settings → Backend.'
         const st = readSettings()
         if (provider === 'openrouter' && !st.openrouterApiKey?.trim()) return 'OpenRouter is not configured: add a key in Settings → Backend.'
         if (provider === 'nvidia' && !st.nvidiaApiKey?.trim()) return 'NVIDIA is not configured: add a key in Settings → Backend.'

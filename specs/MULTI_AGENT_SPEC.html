@@ -946,7 +946,7 @@
         <div class="decision-card">
           <div class="decision-label">Backend</div>
           <div class="decision-value">OpenRouter only</div>
-          <div class="decision-reason">Only provider with a unified API across 200+ models, enabling per-agent model routing within a single session. LM Studio, Ollama, NVIDIA are single-model by nature.</div>
+          <div class="decision-reason">Only provider with a unified API across 200+ models, enabling per-agent model routing within a single session. LM Studio, Ollama and MTPLX are single-model by nature.</div>
         </div>
         <div class="decision-card">
           <div class="decision-label">Orchestration runtime</div>
@@ -1100,7 +1100,7 @@ InputBar (ma-mode toggle)             multi-agent:sidecar-status
       <h2><span class="section-num">06</span> Cost Control & Model Selection</h2>
  
       <h3>The problem</h3>
-      <p>A runaway orchestrator could spawn 6+ agents and burn significant budget before the user notices. OpenRouter's free tier for some models silently times out rather than returning an error (observed with NVIDIA). Multiple safeguards are required.</p>
+      <p>A runaway orchestrator could spawn 6+ agents and burn significant budget before the user notices. OpenRouter's free tier for some models silently times out rather than returning an error. Multiple safeguards are required.</p>
  
       <h3>Three-layer protection</h3>
  
@@ -1799,7 +1799,7 @@ InputBar (ma-mode toggle)             multi-agent:sidecar-status
         <tr><th>Item</th><th>Status</th><th>Notes</th></tr>
         <tr><td>Per-chat custom system prompt</td><td>Decision pending</td><td>Useful but not blocking MVP. Global system prompt applies as base for all agents.</td></tr>
         <tr><td>Background / daemon agents</td><td>Phase 3</td><td>Monitoring, polling, scheduled runs. Requires persistent sidecar and notification system.</td></tr>
-        <tr><td>Non-OpenRouter backends for multi-agent</td><td>By design</td><td>LM Studio / Ollama / NVIDIA are single-model by nature. Multi-agent is OpenRouter-only.</td></tr>
+        <tr><td>Non-OpenRouter backends for multi-agent</td><td>By design</td><td>LM Studio / Ollama / MTPLX are single-model by nature. Multi-agent is OpenRouter-only.</td></tr>
         <tr><td>Agent-to-agent direct messaging</td><td>Deferred</td><td>All coordination via orchestrator. Direct agent comms adds complexity with unclear benefit for MVP.</td></tr>
         <tr><td>User-editable orchestration graph</td><td>Phase 3</td><td>Visual node editor. High engineering cost, niche use case for v1.</td></tr>
         <tr><td>Cloud sync of execution traces</td><td>Never</td><td>Local only. Consistent with existing privacy stance on observability logs.</td></tr>

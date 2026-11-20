@@ -15,7 +15,7 @@
 import { app } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
-import type { BackendProvider, MultiAgentConfig } from '../../shared/types'
+import { DISABLED_PROVIDERS, type BackendProvider, type MultiAgentConfig } from '../../shared/types'
 import type { FsAccessSettings } from '../../shared/fsAccess'
 import type { AgentToolsSettings } from '../../shared/agentTools'
 import type { ExaContentMode, ExaFreshness, ExaSearchType, ExaStartingCredit, WebSearchProvider } from '../../shared/webSearch'
@@ -128,12 +128,42 @@ export function readSettings(): AppSettings {
   try {
     const p = settingsPath()
     if (existsSync(p)) {
-      return JSON.parse(readFileSync(p, 'utf8')) as AppSettings
+      return withSelectableProvider(JSON.parse(readFileSync(p, 'utf8')) as AppSettings)
     }
   } catch (err) {
     console.warn('[SettingsStore] read failed (using defaults):', err)
   }
   return {}
+}
+
+/**
+ * A stored provider that is disabled (DISABLED_PROVIDERS) reads as "no provider configured", so every reader falls
+ * back to FALLBACK_PROVIDER exactly as on a fresh install. Its key and model fields are left untouched.
+ */
+export function withSelectableProvider(s: AppSettings): AppSettings {
+  if (!s.backendProvider || !DISABLED_PROVIDERS.has(s.backendProvider)) return s
+  const { backendProvider: _hidden, ...rest } = s
+  void _hidden
+  return rest
+}
+
+/**
+ * Startup migration: if the file names a disabled provider, rewrite it without one (the app then runs the fallback,
+ * as when nothing is configured). Returns the provider that was migrated away from, or null.
+ */
+export function migrateDisabledProvider(): BackendProvider | null {
+  try {
+    const p = settingsPath()
+    if (!existsSync(p)) return null
+    const raw = JSON.parse(readFileSync(p, 'utf8')) as AppSettings
+    if (!raw.backendProvider || !DISABLED_PROVIDERS.has(raw.backendProvider)) return null
+    writeFileSync(p, JSON.stringify(withSelectableProvider(raw), null, 2), 'utf8')
+    console.log(`[SettingsStore] Provider "${raw.backendProvider}" is not available; migrated to the default provider`)
+    return raw.backendProvider
+  } catch (err) {
+    console.warn('[SettingsStore] provider migration skipped:', err)
+    return null
+  }
 }
 
 /**

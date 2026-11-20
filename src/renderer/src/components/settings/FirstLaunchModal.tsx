@@ -2,7 +2,7 @@
  * FirstLaunchModal
  *
  * Shown on first launch instead of the ConnectionStatus polling overlay.
- * Supports all 4 providers: LM Studio, Ollama, NVIDIA Build, OpenRouter.
+ * Offers the selectable providers among LM Studio, Ollama and OpenRouter (SELECTABLE_PROVIDERS).
  * Persists provider choice to settings before fetching models so server-side
  * routing reads the correct provider.
  *
@@ -13,7 +13,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { RefreshCw, AlertCircle, ChevronDown } from 'lucide-react'
 import appIcon from '../../assets/icon_256x256.png'
-import type { AvailableModel } from '../../../../shared/types'
+import { isSelectableProvider, type AvailableModel } from '../../../../shared/types'
 
 // ── Constants ──────────────────────────────────────────────────────────────
 const PRESETS     = [4096, 8192, 16384, 32768, 65536, 131072]
@@ -22,6 +22,8 @@ const MAX_CTX     = 131072
 const DEFAULT_CTX = 4096
 
 type Provider = 'lmstudio' | 'ollama' | 'nvidia' | 'openrouter'
+/** The onboarding choices, through the one provider gate (DISABLED_PROVIDERS are left out). */
+const ONBOARDING_PROVIDERS: Provider[] = (['lmstudio', 'ollama', 'nvidia', 'openrouter'] as Provider[]).filter(isSelectableProvider)
 
 function fmtCtx(n: number): string {
   return n >= 1024 ? `${Math.round(n / 1024)}K` : String(n)
@@ -481,8 +483,8 @@ export function FirstLaunchModal({ onComplete }: FirstLaunchModalProps) {
           {/* Provider selector */}
           <div>
             <p style={LABEL_STYLE}>AI Provider</p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '6px' }}>
-              {(['lmstudio', 'ollama', 'nvidia', 'openrouter'] as Provider[]).map((p) => (
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${ONBOARDING_PROVIDERS.length}, 1fr)`, gap: '6px' }}>
+              {ONBOARDING_PROVIDERS.map((p) => (
                 <button
                   key={p}
                   disabled={saving}
@@ -659,7 +661,7 @@ export function FirstLaunchModal({ onComplete }: FirstLaunchModalProps) {
           )}
 
           {/* ── NVIDIA Build section ── */}
-          {selectedProvider === 'nvidia' && (
+          {selectedProvider === 'nvidia' && isSelectableProvider('nvidia') && (
             <>
               <div>
                 <label style={LABEL_STYLE}>NVIDIA API Key</label>

@@ -10,7 +10,7 @@
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | **No multi-agent mode setting.** Granting a folder is the consent, exactly as in single-chat, which already sends file contents to NVIDIA or OpenRouter when those are the backend. Multi-agent always uses OpenRouter, so the access dialog and the Settings tab carry one line saying so. | The extra switch added friction without a safeguard. |
+| D1 | **No multi-agent mode setting.** Granting a folder is the consent, exactly as in single-chat, which already sends file contents to OpenRouter or Ollama when those are the backend. Multi-agent always uses OpenRouter, so the access dialog and the Settings tab carry one line saying so. | The extra switch added friction without a safeguard. |
 | D2 | **Per-agent read ledger** (not per chat) is the lost-update control. | Today's ledger is keyed by chat; all workers of a run share one (section 0, F2). This is the central correctness bug a naive port would ship. |
 | D3 | A step may modify only what its **declared write set** names; a step with none is read-only. The user sees the sets in plan approval. Write permission = grant ∩ declared set. | Least agency, and it lets the scheduler serialise overlapping editors by construction. |
 | D4 | No git worktree or staging-copy isolation in this version. | DI edits the user's real folders and cannot assume git. Isolation is evaluated in section 2 and deferred. |

@@ -187,6 +187,20 @@ export type ThinkingMode = 'thinking' | 'fast'
 
 export type BackendProvider = 'lmstudio' | 'nvidia' | 'ollama' | 'openrouter' | 'mtplx'
 
+/** Every provider the code has an adapter for, in display order. */
+export const ALL_PROVIDERS: readonly BackendProvider[] = ['lmstudio', 'ollama', 'mtplx', 'openrouter', 'nvidia']
+/**
+ * The single gate for hidden providers: they are left out of every list and picker, refused as a selection, and a
+ * stored selection is migrated to FALLBACK_PROVIDER. Their adapters (ChatService, Scan with LLM) stay in place.
+ * To bring one back, remove it from this set.
+ */
+export const DISABLED_PROVIDERS: ReadonlySet<BackendProvider> = new Set<BackendProvider>(['nvidia'])
+/** The providers a user can choose or see. */
+export const SELECTABLE_PROVIDERS: readonly BackendProvider[] = ALL_PROVIDERS.filter((p) => !DISABLED_PROVIDERS.has(p))
+/** What the app runs when no provider is configured (`backendProvider ?? 'lmstudio'` throughout). */
+export const FALLBACK_PROVIDER: BackendProvider = 'lmstudio'
+export const isSelectableProvider = (p: unknown): p is BackendProvider => typeof p === 'string' && SELECTABLE_PROVIDERS.includes(p as BackendProvider)
+
 // ── RAG v2 types (Phase 1) ────────────────────────────────────────────────────
 
 /** Whether a document was stored inline (full text, small docs) or indexed (chunked + embedded). */

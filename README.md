@@ -1,12 +1,12 @@
 # Desktop Intelligence
 
-A native macOS chat application for local and cloud language models. It connects to LM Studio, Ollama, NVIDIA Build, or OpenRouter, and can run entirely offline when privacy matters more than raw capability.
+A native macOS chat application for local and cloud language models. It connects to LM Studio, Ollama, MTPLX, or OpenRouter, and can run entirely offline when privacy matters more than raw capability.
 
 ---
 
 ## Local inference: hardware requirements and disclaimer
 
-The requirements in this section apply only to local inference through LM Studio. Cloud backends (NVIDIA Build, Ollama, OpenRouter) have no hardware requirements beyond what the application itself needs.
+The requirements in this section apply only to local inference through LM Studio. Cloud backends (Ollama, OpenRouter) have no hardware requirements beyond what the application itself needs.
 
 When running local models, memory usage depends on the model you load.
 
@@ -37,8 +37,8 @@ Built for Apple Silicon. Four inference backends are supported and can be switch
 | ------------- | ------------------------------------------------------------------------------- |
 | LM Studio     | Local inference via MLX. Fully offline, maximum privacy. Requires the `lms` CLI. |
 | Ollama        | Local inference via Ollama. Point it at any running Ollama instance.             |
-| NVIDIA Build  | Cloud inference via NVIDIA's free API tier. No local model required.             |
 | OpenRouter    | Cloud inference via OpenRouter. Hundreds of models behind one API key.           |
+| MTPLX         | Local inference via an MTPLX server at its configured address.                  |
 
 ![Inference backend selector](app_images/inference_backends.png)
 
@@ -227,7 +227,7 @@ The packaged app is written to `dist/Desktop Intelligence-<version>-arm64.dmg`.
 | Diagrams            | Mermaid 11 (native SVG)                                           |
 | Syntax highlighting | highlight.js                                                      |
 | Database            | better-sqlite3 (SQLite)                                           |
-| AI backends         | LM Studio, Ollama, NVIDIA Build, OpenRouter                       |
+| AI backends         | LM Studio, Ollama, MTPLX, OpenRouter                              |
 | Visualizations      | matplotlib via a persistent python3 worker                        |
 | MCP                 | Model Context Protocol server manager, form and JSON config       |
 | Web search          | Brave Search API (optional MCP tool)                              |

@@ -271,7 +271,8 @@ app.whenReady().then(async () => {
   // loading a model — the renderer will show FirstLaunchModal and call
   // APP_INITIALIZE once the user has chosen a model.
   // On subsequent launches, reload the saved model automatically.
-  const { readSettings } = await import('./services/SettingsStore')
+  const { readSettings, migrateDisabledProvider } = await import('./services/SettingsStore')
+  migrateDisabledProvider() // a stored hidden provider (DISABLED_PROVIDERS) becomes the default before anything reads it
   const savedSettings = readSettings()
 
   const pythonResource = (file: string): string =>
@@ -343,7 +344,7 @@ app.whenReady().then(async () => {
     })
     mtplxConnectionManager.start()
   } else {
-    // Cloud backend (NVIDIA, Ollama, OpenRouter) — skip all local daemon and
+    // Cloud backend (Ollama, OpenRouter) — skip all local daemon and
     // connection polling entirely. IPC handlers return a synthetic 'ready' state
     // so the UI shows immediately.
     console.log(`[App] Cloud backend active (${backendProvider}) — skipping local daemon and connection polling`)

@@ -376,7 +376,7 @@ on paraphrase.
 ### Phase 5 — Demolition
 - Delete `RAGService.ts`, `RAGService.test.ts`, `VectorStoreService.ts`; remove
   `hnswlib-node` from deps + asarUnpack; best-effort delete `vectors.hnsw` from userData.
-- Full regression sweep: all providers stream (LM Studio/NVIDIA/Ollama/OpenRouter), MCP
+- Full regression sweep: all providers stream (LM Studio/Ollama/OpenRouter/MTPLX), MCP
   tools fire, doc-free chats unaffected, packaged build boots clean.
 
 ---
