@@ -252,3 +252,6 @@
 .skp-pr-s { margin-left: auto; font-size: 11px; color: rgba(255, 255, 255, 0.28); text-align: right; }
 .skp-shim { background: linear-gradient(90deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.28)); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: skp-sh 1.8s linear infinite; }
 @keyframes skp-sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skp-avail { margin-top: 8px; }
+.skp-avail td, .skp-avail th { text-align: center; }
+.skp-avail td:first-child, .skp-avail th:first-child { text-align: left; }

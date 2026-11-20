@@ -57,6 +57,52 @@ function NumberField({ label, value, min, max, step = 1, onCommit }: { label: st
   )
 }
 
+/** Settings → Skills → Scanning (SKILL_SCREENER_SPEC §08, screen 6): three layers; Scan with LLM always exists. */
+function ScanningSettings({ s, save }: { s: SkillsSettings; save: (p: Partial<SkillsSettings>) => void }) {
+  return (
+    <div data-scanning-settings="">
+      <div className="skp-cap">Scanning</div>
+      <div className="skp-row">
+        <div><div className="skp-title">Rule checks</div>
+          <div className="skp-hint">Always on. Runs locally on import and whenever a skill changes. Catches known patterns.</div></div>
+        <span className="skp-chip"><i />always</span>
+      </div>
+      <div className="skp-row">
+        <div><div className="skp-title">Scan with LLM</div>
+          <div className="skp-hint">Always available. Uses the model selected in chat, with no tools, outside the agent loop. Whether the text leaves this machine depends on that model, and is shown before every scan.</div></div>
+        <span className="skp-chip"><i />available</span>
+      </div>
+      <div className="skp-row">
+        <div><div className="skp-title">Jev screener</div>
+          <div className="skp-hint">Adds the OpenRouter Decisions API ({s.screenerModel}) as a second, independent reading. Sends skill text to OpenRouter. Needs an OpenRouter key.</div></div>
+        <Switch label="Jev screener" checked={s.modelScreener} onChange={(modelScreener) => save({ modelScreener })} />
+      </div>
+      <div className="skp-row">
+        <div><div className="skp-title">Scan automatically</div>
+          <div className="skp-hint">Which layers run on import and on change. Rule checks always run; Scan with LLM never runs automatically. Jev runs only after you have confirmed sending text to OpenRouter.</div></div>
+        <select className="skp-select" aria-label="Scan automatically" value={s.autoScan} onChange={(e) => save({ autoScan: e.target.value as SkillsSettings['autoScan'] })}>
+          <option value="off">Rules only</option><option value="import">Rules + Jev on import and update</option><option value="change">Rules + Jev on every change</option>
+        </select>
+      </div>
+      <div className="skp-row">
+        <div><div className="skp-title">Ask before sending text off this machine</div>
+          <div className="skp-hint">Applies to Jev and to Scan with LLM when the selected model is on another computer or in the cloud.{s.llmScanThisMachineConfirmed && <> Models on this machine: not asked. <button className="skp-lk" onClick={() => save({ llmScanThisMachineConfirmed: false })}>Ask again</button></>}</div></div>
+        <Switch label="Ask before sending text off this machine" checked={s.askBeforeSendingOffMachine} onChange={(askBeforeSendingOffMachine) => save({ askBeforeSendingOffMachine })} />
+      </div>
+      <table className="skp-table skp-avail" data-availability="">
+        <thead><tr><th>situation</th><th>rules</th><th>jev</th><th>scan with LLM</th></tr></thead>
+        <tbody>
+          <tr><td>No OpenRouter key</td><td>yes</td><td>—</td><td>yes</td></tr>
+          <tr><td>Key set, Jev off</td><td>yes</td><td>off</td><td>yes</td></tr>
+          <tr><td>Key set, Jev on</td><td>yes</td><td>yes</td><td>yes</td></tr>
+          <tr><td>No model selected, or provider not set up</td><td>yes</td><td>if set up</td><td>—</td></tr>
+        </tbody>
+      </table>
+      <p className="skp-hint">A button that cannot run is disabled with the reason on hover.</p>
+    </div>
+  )
+}
+
 function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<SkillsSettings>) => void }) {
   const [open, setOpen] = useState(false)
   return (
@@ -74,18 +120,7 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
             <NumberField label="Index entries (max)" value={s.indexMaxEntries} min={0} max={200} onCommit={(indexMaxEntries) => save({ indexMaxEntries })} />
             <NumberField label="Index tokens (max)" value={s.indexMaxTokens} min={100} max={10000} onCommit={(indexMaxTokens) => save({ indexMaxTokens })} />
           </div>
-          <div className="skp-row">
-            <div><div className="skp-title">Scan skills automatically</div>
-              <div className="skp-hint">Rule checks always run on import and on change. This controls the model screener; without it the scan is queued.</div></div>
-            <select className="skp-select" aria-label="Scan skills automatically" value={s.autoScan} onChange={(e) => save({ autoScan: e.target.value as SkillsSettings['autoScan'] })}>
-              <option value="off">Off</option><option value="import">On import and update</option><option value="change">On every change</option>
-            </select>
-          </div>
-          <div className="skp-row">
-            <div><div className="skp-title">Jev screener</div>
-              <div className="skp-hint">Sends skill text to the OpenRouter Decisions API ({s.screenerModel}) when an OpenRouter key is set.</div></div>
-            <Switch label="Jev screener" checked={s.modelScreener} onChange={(modelScreener) => save({ modelScreener })} />
-          </div>
+          <ScanningSettings s={s} save={save} />
           <div className="skp-row">
             <div><div className="skp-title">Skill scripts</div>
               <div className="skp-hint">Scripts in skills cannot run yet: the sandboxed runner for skills is not built. They are listed, screened and flagged.</div></div>
@@ -264,7 +299,8 @@ export function SkillsSettingsPanel() {
         </div>
       </div>
       {settings && <SettingsBlock s={settings} save={save} />}
-      {overriding && <OverrideDialog sk={overriding} findingsOpened={opened.has(overriding.slug)} onClose={() => setOverriding(null)} onDone={() => { setOverriding(null); refresh() }} />}
+      {overriding && <OverrideDialog sk={overriding} findingsOpened={opened.has(overriding.slug)} onClose={() => setOverriding(null)} onDone={() => { setOverriding(null); refresh() }}
+        onShowFindings={() => { setSel(overriding.slug); setTab('security'); setOpened((o) => new Set(o).add(overriding.slug)); setOverriding(null) }} />}
       {importing && <SkillImportDialog initialUrl={importing.url} onClose={() => { setImporting(null); refresh() }} />}
       {error && <div className="skp-error" role="alert">{error}</div>}
       {editing ? (

@@ -70,6 +70,8 @@ export interface SkillImportCandidate {
   ruleFindings?: Array<{ title: string; file: string; line?: number; severity: string }>
   /** Pre-load commands and permission-bypass keys that will be stripped from the stored copy (§10). */
   neutralised?: string[]
+  /** Rules-only composite for the import review (coverage list, risk bar); model layers are "not run". */
+  review?: SkillScanView
 }
 
 export interface SkillImportPreview {

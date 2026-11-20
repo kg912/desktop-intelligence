@@ -137,3 +137,25 @@ The code wins on facts. The spec wins on intent.
    helper. §06's "extract into a pure helper" is new code in Phase 3, not a move.
 6. **OpenRouter cost.** The probe sends `usage: {include: true}` so the run shows whether `usage.cost` comes back on a
    non-streaming completion. ChatService streams with `stream_options.include_usage`.
+
+## Shipped behaviour and pending reruns (Phase 4)
+
+Scan with LLM ships on the same ladder for every backend (schema → json-object → prompt; fall back only on HTTP
+400/404 or an invalid reply). The backends below were **not** called during Phases 3 and 4: the scan was tested
+against mocked responses only. The user reruns the probe on each when it is available and adds the results here.
+
+| Backend | Status | Command |
+|---|---|---|
+| LM Studio | not rerun | `node scripts/probe-llm-scan.cjs lmstudio http://localhost:1234 <model>` |
+| MTPLX | not rerun | `node scripts/probe-llm-scan.cjs mtplx <configured base URL> <model>` |
+| Ollama (cloud) | not rerun | `OLLAMA_API_KEY=… node scripts/probe-llm-scan.cjs ollama https://ollama.com <model>` |
+| NVIDIA | not rerun | `NVIDIA_API_KEY=… node scripts/probe-llm-scan.cjs nvidia https://integrate.api.nvidia.com <model>` |
+
+What to look for in each run, and what the scan does about it:
+
+- **Which step validates.** The scan remembers the first working rung per provider and model for the session.
+- **NVIDIA thinking switch.** Chat sends `chat_template_kwargs.enable_thinking` to Qwen models only (chosen by model
+  name). The scan sends it to every NVIDIA model and, on a 400, retries once without it and remembers that per model.
+  A run on a non-Qwen NVIDIA model shows whether that 400 happens.
+- **Reasoning.** A reply that stops at the output cap with reasoning and no valid JSON, or a timeout after reasoning
+  was seen, shows "This model spent its output on reasoning. Pick a non-reasoning model for Scan with LLM."

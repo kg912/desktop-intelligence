@@ -254,6 +254,9 @@ describe('neutralise on import', () => {
     const imp = new SkillImporter({ svc: m.svc, stagingDir: mkdtempSync(join(tmpdir(), 'di-st-')), originalsDir: originals, onInstalled: (slug, files) => { void scr.auto(slug, 'import', files) } })
     const p = await imp.preview({ kind: 'paste', text: original })
     expect([p.skills[0].ruleTier, p.skills[0].neutralised?.length]).toEqual(['elevated', 3])
+    // Import review (SKILL_SCREENER_SPEC §08): the rules-only composite, every file listed, model layers not run.
+    expect([p.skills[0].review!.tier, p.skills[0].review!.label, p.skills[0].review!.riskSignal]).toEqual(['elevated', 'rules', null])
+    expect(p.skills[0].review!.files.map((f) => [f.path, f.jev, f.llm])).toEqual([['SKILL.md', 'not-run', 'not-run']])
     const [s] = imp.commit(p.importId, {})
     expect(m.svc.fileText('sneaky', 'SKILL.md')).toBe(n.text)
     expect(readFileSync(join(originals, s.id, 'SKILL.md'), 'utf8')).toBe(original)

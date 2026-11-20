@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { RiskBar } from './RiskBar'
+import { CoverageTable } from './CoverageTable'
 import { X } from 'lucide-react'
 import type { SkillImportChoice, SkillImportPreview } from '../../../../shared/skills'
 
@@ -98,9 +100,11 @@ export function SkillImportDialog({ onClose, initialUrl }: { onClose: () => void
                   {s.neutralised?.map((n) => <div key={n} className="skp-warn">Will be removed from the stored copy: {n}</div>)}
                   {s.errors.map((e) => <div key={e} className="skp-err">{e}</div>)}
                   {s.warnings.map((w) => <div key={w} className="skp-warn">{w}</div>)}
-                  <ul className="skp-flist">
-                    {s.files.map((f) => <li key={f.path}><span className="skp-mono">{f.path}</span><span className={`skp-kind skp-kind-${f.kind}`}>{f.kind === 'binary' ? 'cannot be screened' : f.kind}</span><span className="skp-mono skp-sub">{f.bytes.toLocaleString()} B</span></li>)}
-                  </ul>
+                  {s.review && !s.errors.length
+                    ? <div data-import-review=""><RiskBar scan={s.review} /><CoverageTable files={s.review.files} /><p className="skp-hint">Jev and Scan with LLM have not run. Nothing is sent anywhere before you install and choose to scan.</p></div>
+                    : <ul className="skp-flist">
+                      {s.files.map((f) => <li key={f.path}><span className="skp-mono">{f.path}</span><span className={`skp-kind skp-kind-${f.kind}`}>{f.kind === 'binary' ? 'cannot be screened' : f.kind}</span><span className="skp-mono skp-sub">{f.bytes.toLocaleString()} B</span></li>)}
+                    </ul>}
                 </div>
               ))}
             </div>

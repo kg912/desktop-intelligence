@@ -75,7 +75,8 @@ export class SkillScreener {
 
   status(sel?: { provider?: string; model?: string }): ScreenerStatus {
     const s = this.d.settings()
-    const consent = !!s.screenerConsent
+    // The one-time Jev confirmation is also governed by "Ask before sending text off this machine" (§06 Consent).
+    const consent = !!s.screenerConsent || s.askBeforeSendingOffMachine === false
     const model = s.screenerModel
     const jev = !s.modelScreener ? { available: false, reason: FLAG_OFF_REASON, consent, model }
       : !this.d.apiKey() ? { available: false, reason: NO_KEY_REASON, consent, model }

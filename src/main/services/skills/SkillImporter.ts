@@ -10,7 +10,7 @@ import { load, CORE_SCHEMA } from 'js-yaml'
 import { parseSkillMd, writeSkillMd } from './skillFormat'
 import { classifyFile, type SkillService } from './SkillService'
 import { readZip, safeEntryPath, ZipError, ZIP_LIMITS } from './zip'
-import { runRules, rulesTier, type ScanFile } from './screener'
+import { compose, runRules, rulesTier, type ScanFile } from './screener'
 import type { SkillSummary } from '../../../shared/skills'
 
 export type ImportSource =
@@ -192,10 +192,14 @@ export class SkillImporter {
       const hit = existing.get(name)
       const rules = runRules(toScan(own))
       const neu = parsed.ok ? neutralise(md.data.toString('utf8')) : null
+      const fileList = own.map((f) => ({ path: f.rel, bytes: f.data.length, kind: classifyFile(f.rel, f.data, f.mode) }))
+      // Import review (SKILL_SCREENER_SPEC §08): the same coverage and risk components, rules only; Jev and LLM not run.
+      const c = compose({ files: fileList, rules })
       return {
         dir, name,
         description: parsed.ok ? parsed.skill.description : '',
-        files: own.map((f) => ({ path: f.rel, bytes: f.data.length, kind: classifyFile(f.rel, f.data, f.mode) })),
+        files: fileList,
+        review: { contentHash: '', layers: {}, ...c },
         errors: parsed.ok ? [] : parsed.errors,
         warnings: parsed.ok ? parsed.warnings : [],
         collision: !!hit,

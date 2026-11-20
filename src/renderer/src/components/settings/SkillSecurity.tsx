@@ -29,7 +29,11 @@ export const needsOverride = (t: SkillSummary['tier']): boolean => t === 'modera
 /** D4: an override shows beside the rating; it never changes the rating. */
 export const isApproved = (s: Pick<SkillSummary, 'tier' | 'trustState'>): boolean => s.trustState === 'override' && needsOverride(s.tier)
 
-export function OverrideDialog({ sk, findingsOpened, onDone, onClose }: { sk: SkillSummary; findingsOpened: boolean; onDone: () => void; onClose: () => void }) {
+/** The layers behind a rating, in words (the override dialog names them, §08). */
+export const layersBehind = (label?: SkillSummary['scanLabel']): string =>
+  label === 'jev' || label === 'model' ? 'the rule checks and Jev' : label === 'llm' ? 'the rule checks and Scan with LLM' : label === 'jev+llm' || label === 'both' ? 'the rule checks, Jev and Scan with LLM' : 'the rule checks'
+
+export function OverrideDialog({ sk, findingsOpened, onDone, onClose, onShowFindings }: { sk: SkillSummary; findingsOpened: boolean; onDone: () => void; onClose: () => void; onShowFindings?: () => void }) {
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<string | null>(null)
   const typedNeeded = sk.tier === 'elevated' || sk.tier === 'high'
@@ -41,7 +45,7 @@ export function OverrideDialog({ sk, findingsOpened, onDone, onClose }: { sk: Sk
       <div className="skp-modal-card skp-narrow">
         <div className="skp-pad">
           <div className="skp-name">Enable {sk.slug} anyway?</div>
-          <div className="skp-callout skp-callout-red skp-mt"><AlertTriangle size={12} /> Rated {tierLabel(sk.tier)}{sk.scanLabel === 'rules' ? ' by the rule checks' : ''}. Read the findings on the Security tab before enabling.</div>
+          <div className="skp-callout skp-callout-red skp-mt"><AlertTriangle size={12} /><span>Rated {tierLabel(sk.tier)} by {layersBehind(sk.scanLabel)}. Read the findings on the Security tab before enabling.{onShowFindings && <> <button className="skp-lk" onClick={onShowFindings}>Show the findings</button></>}</span></div>
           <p className="skp-hint">The skill's instructions will be added to chat context when it is used. Scripts stay blocked. This override ends if the skill changes.</p>
           {blocked && <p className="skp-warn" role="status">This skill needs review: open its findings on the Security tab first.</p>}
           {typedNeeded && (
