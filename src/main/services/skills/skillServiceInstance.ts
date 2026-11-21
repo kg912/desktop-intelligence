@@ -14,6 +14,9 @@ import { SkillScreener, llmProviderUnavailable } from './SkillScreener'
 import { SkillDrafts } from './SkillDrafts'
 import { chatService } from '../ChatService'
 import { observabilityService } from '../ObservabilityService'
+import { mcpServerManager } from '../McpServerManager'
+import { sandboxService } from '../sandbox/sandboxServiceInstance'
+import { SkillScriptRunner, dialogAsk } from './SkillScriptRunner'
 
 let svc: SkillService | null = null
 
@@ -64,6 +67,20 @@ export function skillScreener(): SkillScreener {
     })
   }
   return screener
+}
+
+let scripts: SkillScriptRunner | null = null
+export function skillScripts(): SkillScriptRunner {
+  if (!scripts) {
+    scripts = new SkillScriptRunner({
+      db: getDB(),
+      svc: skillService(),
+      settings: () => sanitizeSkillsSettings(readSettings().skills),
+      sandbox: sandboxService,
+      ask: dialogAsk(mcpServerManager),
+    })
+  }
+  return scripts
 }
 
 let importer: SkillImporter | null = null

@@ -123,8 +123,8 @@ function SettingsBlock({ s, save }: { s: SkillsSettings; save: (p: Partial<Skill
           <ScanningSettings s={s} save={save} />
           <div className="skp-row">
             <div><div className="skp-title">Skill scripts</div>
-              <div className="skp-hint">Scripts in skills cannot run yet: the sandboxed runner for skills is not built. They are listed, screened and flagged.</div></div>
-            <Switch label="Skill scripts" checked={false} disabled onChange={() => {}} />
+              <div className="skp-hint">Off by default. On: a skill you loaded can run one of its bundled scripts after you approve that exact file. Scripts run in a sandbox with no network, can read only the skill's folder and write only a temporary folder. Skills rated Elevated, High or Needs review, or not yet rated, cannot run scripts.</div></div>
+            <Switch label="Skill scripts" checked={s.scriptsEnabled} onChange={(scriptsEnabled) => save({ scriptsEnabled })} />
           </div>
         </div>
       )}

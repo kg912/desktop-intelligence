@@ -76,6 +76,15 @@ export function applySkillsMigration(db: Database.Database): void {
     );
     -- Auto-select is gone (SKILLS_SPEC_V2 §06): its vectors go; triggers_json and no_auto above are no longer read or written.
     DROP TABLE IF EXISTS skill_embeddings;
+    -- "Always allow this version" for a skill script (SKILLS_SPEC_V2 §09): pinned to the file's SHA-256, so a changed
+    -- file asks again. "Run once" stores nothing.
+    CREATE TABLE IF NOT EXISTS skill_script_approvals (
+      skill_id    TEXT    NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+      path        TEXT    NOT NULL,
+      sha256      TEXT    NOT NULL,
+      approved_at INTEGER NOT NULL,
+      PRIMARY KEY (skill_id, path, sha256)
+    );
   `)
   // "Always include in prompt" (SKILLS_SPEC_V2 §06): additive, off for every skill including built-ins.
   try { db.exec('ALTER TABLE skills ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0') } catch { /* column already exists */ }

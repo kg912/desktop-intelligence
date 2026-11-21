@@ -29,6 +29,7 @@ import type {
   McpServerSettings,
   McpServerRuntimeInfo,
   McpToolPermissionRequest,
+  McpToolPermissionResponse,
 } from '../../shared/types'
 import { isHttpMcpConfig } from '../../shared/types'
 import { sandboxService } from './sandbox/sandboxServiceInstance'
@@ -165,7 +166,7 @@ interface PendingPermission {
   chatId:     string
   /** `${runId}\u0000${agentId}` for multi-agent requests (per-agent trust). */
   agentKey?:  string
-  resolve:    (result: { approved: boolean; userNote: string }) => void
+  resolve:    (result: { approved: boolean; userNote: string; alwaysAllow?: McpToolPermissionResponse['alwaysAllow'] }) => void
   timer:      ReturnType<typeof setTimeout>
 }
 
@@ -550,7 +551,8 @@ export class McpServerManager extends EventEmitter {
     } else if (response.approved && response.alwaysAllow) {
       this.sessionAllowList.add(`${pending.chatId}__${pending.serverName}__${pending.toolName}`)
     }
-    pending.resolve({ approved: response.approved, userNote: response.userNote })
+    // alwaysAllow is passed on for callers that keep their own approval (skill scripts pin it to a file hash).
+    pending.resolve({ approved: response.approved, userNote: response.userNote, alwaysAllow: response.alwaysAllow })
   }
 
   setBypassPermissions(bypass: boolean): void {
@@ -861,7 +863,7 @@ export class McpServerManager extends EventEmitter {
     args:       Record<string, unknown>,
     chatId:     string,
     options:    { agent?: McpToolPermissionRequest['agent']; timeoutMs?: number } = {},
-  ): Promise<{ approved: boolean; userNote: string }> {
+  ): Promise<{ approved: boolean; userNote: string; alwaysAllow?: McpToolPermissionResponse['alwaysAllow'] }> {
     const requestId = randomUUID()
     const timeoutMs = options.timeoutMs ?? PERMISSION_TIMEOUT_MS
     return new Promise((resolve) => {

@@ -577,7 +577,8 @@ describe('McpServerManager Lifecycle and meta-MCP', () => {
     })
     
     const result = await permissionPromise
-    expect(result).toEqual({ approved: true, userNote: 'Looks safe' })
+    // alwaysAllow is passed on since SKILLS_SPEC_V2 §09 (skill scripts keep their own hash-pinned approval).
+    expect(result).toEqual({ approved: true, userNote: 'Looks safe', alwaysAllow: 'session' })
     expect((mgr as any).pendingPermissions.size).toBe(0)
     expect((mgr as any).sessionAllowList.has('my-chat-id__my-server__my-tool')).toBe(true)
   })

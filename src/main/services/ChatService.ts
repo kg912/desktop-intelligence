@@ -40,7 +40,8 @@ import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedT
 import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine, monolithPrompt } from "./SystemPromptService";
 import { sanitizeSkillsSettings } from "../../shared/skills";
 import { LOAD_SKILL_TOOL, LOAD_SKILL_TOOL_NAME, type TurnContext } from "./skills/SkillService";
-import { withSkills, skillDrafts } from "./skills/skillServiceInstance";
+import { withSkills, skillDrafts, skillScripts } from "./skills/skillServiceInstance";
+import { RUN_SKILL_SCRIPT_TOOL, RUN_SKILL_SCRIPT_TOOL_NAME } from "./skills/SkillScriptRunner";
 import { SAVE_SKILL_DRAFT_TOOL, SAVE_SKILL_DRAFT_TOOL_NAME } from "./skills/SkillDrafts";
 import { countTokens } from "./tokenUtils";
 import { getCompactedSummary, clearCompactedSummary } from "./DatabaseService";
@@ -1681,6 +1682,8 @@ export class ChatService {
             ...fsToolService.getToolSchemas(payload.chatId ?? ""),
             ...mcpTools,
             ...(skillIndex ? [LOAD_SKILL_TOOL] : []),
+            // SKILLS_SPEC_V2 §05/§09: only with scripts on and a loaded skill in this chat that bundles a script.
+            ...(skillIndex && sanitizeSkillsSettings(appSettings.skills).scriptsEnabled && withSkills(false, (s) => s.hasLoadedScripts(payload.chatId, skillCtx, skillsThisTurn)) ? [RUN_SKILL_SCRIPT_TOOL] : []),
             ...(builderActive ? [SAVE_SKILL_DRAFT_TOOL] : []),
           ];
           allTools.forEach((t) => validToolNames.add(t.function.name))
@@ -2567,6 +2570,23 @@ export class ChatService {
                 const skillToModel = toModelToolContent(loaded ? loaded.content : "Skills are unavailable. Answer without a skill.", getToolResultLimit());
                 this._obsCapture({ type: "tool_result", payload: { toolName, result: skillToModel.content, ...(skillToModel.truncated ? { truncated: skillToModel.truncated } : {}) }, ts: Date.now() });
                 currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: skillToModel.content } as { role: string; content: string }];
+                continue;
+              }
+
+              // ── run_skill_script (SKILLS_SPEC_V2 §09): approval, then the sandbox; the result is untrusted text ──
+              if (toolName === RUN_SKILL_SCRIPT_TOOL_NAME) {
+                const a = ((): Record<string, unknown> => { try { return JSON.parse(argsRaw || "{}"); } catch { return {}; } })();
+                const label = `${String(a.skill ?? "")}/${String(a.script ?? "")}`;
+                send(IPC_CHANNELS.CHAT_STREAM_TOOL_START, { query: label, toolName });
+                this._obsCapture({ type: "tool_call", payload: { toolName, args: { skill: a.skill, script: a.script, args: a.args } }, ts: Date.now() });
+                const out = payload.chatId
+                  ? await skillScripts().run(payload.chatId, a, skillCtx, skillsThisTurn).catch((err: Error) => ({ content: `The script could not be run: ${err.message}`, ok: false, label }))
+                  : { content: "Skill scripts need a saved chat. Nothing was run.", ok: false, label };
+                if (out.ok) send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: out.label, toolName, results: [], formattedContent: out.content });
+                else send(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR, { query: out.label, toolName, error: out.content.split("\n")[0] });
+                const scriptToModel = toModelToolContent(out.content, getToolResultLimit());
+                this._obsCapture({ type: "tool_result", payload: { toolName, source: `skill:${String(a.skill ?? "")}`, result: scriptToModel.content, ...(scriptToModel.truncated ? { truncated: scriptToModel.truncated } : {}) }, ts: Date.now() });
+                currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: scriptToModel.content } as { role: string; content: string }];
                 continue;
               }
 

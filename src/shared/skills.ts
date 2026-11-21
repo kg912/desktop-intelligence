@@ -291,6 +291,8 @@ export interface SkillsSettings {
   enabled:          boolean
   indexMaxEntries:  number
   indexMaxTokens:   number
+  /** Skill scripts (SKILLS_SPEC_V2 §09): off = no run_skill_script tool and nothing about scripts reaches the model. */
+  scriptsEnabled:   boolean
   autoScan:         'off' | 'import' | 'change'
   /** Jev screener layer (Decisions API). Off by default. */
   modelScreener:    boolean
@@ -307,6 +309,7 @@ export const defaultSkillsSettings = (): SkillsSettings => ({
   enabled: true,
   indexMaxEntries: 40,
   indexMaxTokens: 1500,
+  scriptsEnabled: false,
   autoScan: 'off',
   modelScreener: false,
   screenerModel: 'typesafe/jev-1.14',
@@ -327,6 +330,7 @@ export function sanitizeSkillsSettings(raw: unknown): SkillsSettings {
     enabled: r.enabled !== false,
     indexMaxEntries: Math.round(num(r.indexMaxEntries, 0, 200, d.indexMaxEntries)),
     indexMaxTokens: Math.round(num(r.indexMaxTokens, 100, 10000, d.indexMaxTokens)),
+    scriptsEnabled: r.scriptsEnabled === true,
     autoScan: r.autoScan === 'import' || r.autoScan === 'change' ? r.autoScan : 'off',
     modelScreener: r.modelScreener === true,
     screenerModel: typeof r.screenerModel === 'string' && r.screenerModel.trim() ? r.screenerModel.trim() : d.screenerModel,

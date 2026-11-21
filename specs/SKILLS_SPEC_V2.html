@@ -242,7 +242,7 @@ Skill text comes from its author: it may say how to do a task, never change the 
 <ul class="b">
 <li><code>run_skill_script</code> exists only when <code>scriptsEnabled</code> is on. It runs one script from a skill that has been loaded in this chat. Nothing else executes skill files.</li>
 <li>The interpreter comes from the extension: <code>.py</code> → python3, <code>.sh</code> → bash, <code>.js</code> and <code>.mjs</code> → node. Anything else is refused with a message. If the interpreter is not found on the machine, the result says so; nothing is installed.</li>
-<li>Result: exit code, stdout and stderr (each capped, with a truncation note), and a list of files written to the temp folder (path and size). Copying outputs out of the temp folder is out of scope for this version.</li>
+<li>Result: exit code, stdout and stderr (each capped, with a truncation note), and a list of files written to the temp folder (path and size). Copying outputs out of the temp folder is out of scope for this version. <b>As built:</b> each run gets its own temp folder, removed after the result is built; the result says so.</li>
 <li>The result is untrusted text, framed the same way as web results.</li>
 </ul>
 
@@ -260,18 +260,21 @@ Skill text comes from its author: it may say how to do a task, never change the 
 
 <h3>Passing arguments without a shell string</h3>
 <p>The sandbox contract says the command is a fixed app-controlled string and model text never reaches it. Arguments therefore travel as data in the environment, and a constant launcher turns them into argv:</p>
-<pre><code>command (constant):
+<pre><code>command (constant, SCRIPT_LAUNCHER in skills/skillScriptPolicy.ts):
+  ulimit -u "$DI_NPROC" || exit 126; export TMPDIR="$HOME"
   args=(); for ((i=0;i&lt;DI_ARGC;i++)); do v="DI_ARG_$i"; args+=("${!v}"); done
   exec "$DI_INTERP" "$DI_SCRIPT" "${args[@]}"
-env: DI_INTERP, DI_SCRIPT (absolute path inside the skill folder), DI_ARGC, DI_ARG_0 … DI_ARG_n</code></pre>
+env: DI_INTERP, DI_SCRIPT (absolute path inside the skill folder), DI_ARGC, DI_ARG_0 … DI_ARG_n,
+     DI_NPROC (the user's process count + 256, as for the agent shell)</code></pre>
+<p><b>As built:</b> the launcher is expressible under the wrapper and is verified against the real sandbox (arguments with quotes, <code>$(…)</code>, backticks, spaces, newlines and empty strings arrive exactly). srt's wrapper forces <code>TMPDIR=/tmp/claude</code>, which the profile denies, so the launcher resets <code>TMPDIR</code> to <code>HOME</code> (the temp folder), as the agent shell's init script does. At most 32 arguments, 8 KB in total, no NUL bytes.</p>
 <p>Validate before launch: the script path resolves inside the skill folder, is a regular file recorded in <code>skill_files</code> as kind <code>script</code>, and its current SHA-256 matches the recorded hash. Cap the argument count and total argument size. If this launcher turns out not to be expressible under the sandbox wrapper, stop and report it rather than interpolating arguments into the command.</p>
 
 <h3>Approval</h3>
 <ul class="b">
-<li>First run of each script asks through the existing permission dialog (§08 mock). Approval is stored against (skill, script path, SHA-256) with "Run once" or "Always allow this version".</li>
+<li>First run of each script asks through the existing permission dialog (§08 mock). Approval is stored against (skill, script path, SHA-256) with "Run once" or "Always allow this version". <b>As built:</b> the dialog is <code>McpServerManager._awaitPermissionDialog</code> with server name <code>skill-script</code>, called directly, so neither bypass-all nor a session allow-list is consulted; the dialog offers Run once, Always allow this version and Deny (no "Allow this session"). "Always" is a row in <code>skill_script_approvals</code> (deleted with the skill); "Run once" stores nothing.</li>
 <li>A changed file has a new hash and asks again. A changed skill hash disables the skill (§07), so a script never runs from an unreviewed update.</li>
 <li>The session "bypass permissions" mode does <b>not</b> skip this approval.</li>
-<li>Arguments are shown in the dialog on every run. They are not part of the pin: they change what the code is given, not what code runs, and the sandbox bounds the damage either way.</li>
+<li>Arguments are shown in the dialog every time it appears (a script approved with "Always allow this version" runs without a dialog). They are not part of the pin: they change what the code is given, not what code runs, and the sandbox bounds the damage either way.</li>
 <li>A skill rated Elevated, High or Needs review (<code>RiskTier</code> <code>'elevated'</code>, <code>'high'</code>, <code>'review'</code>), or not yet rated (<code>'unscanned'</code>, e.g. right after its files changed), cannot run scripts even if the user enabled it with an override for instructions only. Low (including a "Rules only" result) and Moderate with its override can.</li>
 </ul>
 

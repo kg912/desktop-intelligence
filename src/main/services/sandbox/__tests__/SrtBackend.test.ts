@@ -299,3 +299,21 @@ describe('SrtBackend.spawnPersistent envReplace (agent shell 3.2)', () => {
     expect(await readLine(await printEnv({ SPEC_VAR: 'x', PATH: '/usr/bin:/bin' }, true))).toBe('unset|x|unset')
   })
 })
+
+describe('SrtBackend.run envReplace (SKILLS_SPEC_V2 §09 prerequisite)', () => {
+  const runEnv = (env: Record<string, string>, envReplace?: boolean) =>
+    makeBackend().run({ ...baseSpec, command: 'printf "%s|%s|%s\\n" "${HOME-unset}" "${SPEC_VAR-unset}" "${DI_FAKE_SECRET-unset}"', env, ...(envReplace === undefined ? {} : { envReplace }) })
+  afterEach(() => { delete process.env.DI_FAKE_SECRET })
+
+  it('without envReplace, merges spec.env over process.env exactly as before', async () => {
+    process.env.DI_FAKE_SECRET = 'sk-fake'
+    expect((await runEnv({ SPEC_VAR: 'x' })).stdout).toBe(`${process.env.HOME}|x|sk-fake\n`)
+  })
+
+  it('with envReplace, a fake secret in process.env never reaches the child', async () => {
+    process.env.DI_FAKE_SECRET = 'sk-fake'
+    const r = await runEnv({ SPEC_VAR: 'x', PATH: '/usr/bin:/bin' }, true)
+    expect(r.stdout).toBe('unset|x|unset\n')
+    expect(r.stdout + r.stderr).not.toContain('sk-fake')
+  })
+})

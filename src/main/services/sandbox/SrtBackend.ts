@@ -381,8 +381,9 @@ export class SrtBackend implements SandboxExecutionBackend {
   async run(spec: SandboxRunSpec): Promise<SandboxRunResult> {
     const { command, release } = await this.lease(spec)
 
-    // Merge spec.env with process.env — additive, never replaces wholesale.
-    const env = { ...process.env, ...(spec.env ?? {}) }
+    // Merge spec.env with process.env — unless the caller asked for a replaced environment (skill scripts), exactly as
+    // spawnPersistent() does, so no Electron variable (keys, tokens) reaches the child.
+    const env = spec.envReplace ? { ...(spec.env ?? {}) } : { ...process.env, ...(spec.env ?? {}) }
 
     return new Promise<SandboxRunResult>((resolve) => {
       // detached → own process group, so a limit kills the whole tree

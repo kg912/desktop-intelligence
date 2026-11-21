@@ -559,9 +559,7 @@ export class SkillService {
       this.record(chatId, b)
       return { content, block: b }
     }
-    const bodySeen = loadedThisTurn.has(r.slug) || !!r.pinned || (!!chatId && !!this.d.db.prepare(`SELECT 1 FROM chat_skills
-      WHERE chat_id = ? AND skill_id = ? AND content_hash = ? AND status = 'loaded'`).get(chatId, r.id, r.content_hash))
-    if (!bodySeen) return fail('File requested before the skill was loaded', `Load the skill "${r.slug}" first (load_skill with only the name), then request its files.`)
+    if (!this.bodySeen(r, chatId, loadedThisTurn)) return fail('File requested before the skill was loaded', `Load the skill "${r.slug}" first (load_skill with only the name), then request its files.`)
     if (r.origin === 'builtin') return fail('Built-in skills have no bundled files', `The skill "${r.slug}" has no bundled files.`)
     if (!safeSkillPath(path)) return fail('Path outside the skill folder', `"${path}" is not a valid file path. Use a path relative to the skill folder, exactly as listed.`)
     let files: FolderFile[]
@@ -584,6 +582,50 @@ export class SkillService {
     const block = this.block(r, 'model', 'done', { files: [{ path, tokens }], tokens })
     this.record(chatId, block)
     return { content, block }
+  }
+
+  /** The model has this skill's body in this chat: this turn, an earlier turn at the current content hash, or pinned. */
+  private bodySeen(r: Row, chatId: string | undefined, loadedThisTurn: ReadonlySet<string>): boolean {
+    return loadedThisTurn.has(r.slug) || !!r.pinned || (!!chatId && !!this.d.db.prepare(`SELECT 1 FROM chat_skills
+      WHERE chat_id = ? AND skill_id = ? AND content_hash = ? AND status = 'loaded'`).get(chatId, r.id, r.content_hash))
+  }
+
+  // ── Scripts (SKILLS_SPEC_V2 §09) ─────────────────────────────────────────────────────────────────────────────
+
+  /** run_skill_script is offered only when an unlocked skill whose body the model has in this chat bundles a script. */
+  hasLoadedScripts(chatId: string | undefined, ctx: TurnContext, loadedThisTurn: ReadonlySet<string>): boolean {
+    return this.rows().some((r) => r.origin !== 'builtin' && !this.lockReason(r, chatId, ctx) && this.bodySeen(r, chatId, loadedThisTurn) &&
+      !!this.d.db.prepare(`SELECT 1 FROM skill_files WHERE skill_id = ? AND kind = 'script'`).get(r.id))
+  }
+
+  /**
+   * The script run_skill_script may start, or why not. The skill must load (lockReason), its body must be in this
+   * chat, the path must name a skill_files row of kind script, and the folder and the file must still match their
+   * recorded hashes (a mismatch re-records the skill, so it is unscanned and its override no longer applies).
+   */
+  scriptTarget(name: unknown, path: unknown, chatId: string | undefined, ctx: TurnContext, loadedThisTurn: ReadonlySet<string>):
+    { ok: true; skillId: string; slug: string; tier: RiskTier; dir: string; path: string; sha256: string } | { ok: false; reason: string } {
+    const slug = typeof name === 'string' ? name.trim().replace(/^\//, '') : ''
+    const r = slug ? this.row(slug) : undefined
+    if (!r || r.origin === 'builtin') return { ok: false, reason: `No skill named "${slug}" with scripts.` }
+    const lock = this.lockReason(r, chatId, ctx)
+    if (lock) return { ok: false, reason: `The skill "${r.slug}" cannot be used: ${lock}.` }
+    if (!this.bodySeen(r, chatId, loadedThisTurn)) return { ok: false, reason: `Load the skill "${r.slug}" first (load_skill with only the name), then run its scripts.` }
+    const p = typeof path === 'string' ? path.trim() : ''
+    if (!safeSkillPath(p)) return { ok: false, reason: `"${p}" is not a valid script path. Use a path relative to the skill folder, exactly as listed.` }
+    const rec = this.d.db.prepare('SELECT sha256, kind FROM skill_files WHERE skill_id = ? AND path = ?').get(r.id, p) as { sha256: string; kind: string } | undefined
+    if (!rec || rec.kind !== 'script') {
+      const names = (this.d.db.prepare(`SELECT path FROM skill_files WHERE skill_id = ? AND kind = 'script' ORDER BY path`).all(r.id) as Array<{ path: string }>).map((x) => x.path)
+      return { ok: false, reason: `No script "${p}" in the skill "${r.slug}". Scripts: ${names.join(', ') || '(none)'}.` }
+    }
+    let files: FolderFile[]
+    try { files = readFolder(this.folderOf(r.id)) } catch (err) { return { ok: false, reason: `The skill "${r.slug}" could not be read: ${(err as Error).message}.` } }
+    const f = files.find((x) => x.path === p)
+    if (folderHash(files) !== r.content_hash || !f || sha256(f.buf) !== rec.sha256) {
+      this.syncFolders()
+      return { ok: false, reason: `The skill "${r.slug}" changed since it was installed and must be reviewed in the Skills browser. Nothing was run.` }
+    }
+    return { ok: true, skillId: r.id, slug: r.slug, tier: r.tier, dir: this.folderOf(r.id), path: p, sha256: rec.sha256 }
   }
 
   /** A loading-phase row for the model path, emitted before the body is read. */

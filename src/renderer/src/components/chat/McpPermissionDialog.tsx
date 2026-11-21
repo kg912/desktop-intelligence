@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ShieldQuestion, Plug, ChevronDown, ChevronUp, Bot, FilePen } from 'lucide-react'
+import { ShieldQuestion, Plug, ChevronDown, ChevronUp, Bot, FilePen, Terminal } from 'lucide-react'
 import { DiffView } from './DiffView'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { displayPath } from '../../../../shared/fsAccess'
@@ -27,6 +27,8 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
   const remaining   = useCountdown(request.timeoutMs)
   // Built-in file edit (fs_edit / fs_write): show the path and the diff instead of raw arguments.
   const fileEdit    = request.serverName === 'fs' && isFsTool(request.toolName)
+  // Skill script (SKILLS_SPEC_V2 §08): the exact file, its hash and the arguments; approval is pinned to the hash.
+  if (request.serverName === 'skill-script') return <ScriptApproval request={request} onRespond={onRespond} inline={inline} />
 
   const respond = async (
     approved: boolean,
@@ -200,6 +202,53 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
                        text-white disabled:opacity-40 transition-colors"
           >
             Allow
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ScriptApproval({ request, onRespond, inline }: McpPermissionDialogProps) {
+  const [responding, setResponding] = useState(false)
+  const a = request.args as { skill?: string; script?: string; interpreter?: string; sha256?: string; args?: string[] }
+  const sha = String(a.sha256 ?? '')
+  const args = Array.isArray(a.args) ? a.args : []
+  const remaining = useCountdown(request.timeoutMs)
+  const respond = (approved: boolean, alwaysAllow: McpToolPermissionResponse['alwaysAllow']) => {
+    if (responding) return
+    setResponding(true)
+    onRespond({ requestId: request.requestId, approved, alwaysAllow, userNote: '' })
+  }
+  return (
+    <div className={inline ? 'w-full max-w-md' : 'absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm'}>
+      <div data-testid="script-approval" className="w-full max-w-md mx-4 rounded-xl border border-surface-border bg-surface-elevated shadow-2xl p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="flex-shrink-0 w-9 h-9 rounded-lg bg-accent-950/60 border border-accent-900/40 flex items-center justify-center">
+            <Terminal className="w-4 h-4 text-accent-400" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-content-primary">Run a script from {a.skill}?</h3>
+            {remaining !== null && <p className="text-[10px] text-content-muted mt-1">Auto-denies in {remaining}</p>}
+          </div>
+        </div>
+        <div className="font-mono text-[12.5px] text-content-primary bg-black/35 rounded-[7px] px-2.5 py-2 break-all space-y-1" style={{ border: '0.5px solid rgba(255,255,255,0.09)' }}>
+          <div data-testid="script-file">{a.script} · {a.interpreter} · <span title={sha}>sha256 {sha.slice(0, 4)}…{sha.slice(-2)}</span></div>
+          <div data-testid="script-args" className="text-content-secondary">args: {args.length ? args.join(' ') : '(none)'}</div>
+        </div>
+        <p className="text-xs text-content-muted">It runs in a sandbox: no network, can read only this skill's folder, can write only a temporary folder. You are approving this exact file. If it changes, you will be asked again.</p>
+        <div className="flex gap-2 justify-end pt-1">
+          <button onClick={() => respond(false, false)} disabled={responding}
+            className="px-3 py-1.5 text-xs rounded border border-surface-border text-content-secondary hover:text-red-400 hover:border-red-900/50 disabled:opacity-40 transition-colors">
+            Deny
+          </button>
+          <button onClick={() => respond(true, 'forever')} disabled={responding}
+            className="px-3 py-1.5 text-xs rounded border border-surface-border text-content-secondary hover:text-content-primary disabled:opacity-40 transition-colors">
+            Always allow this version
+          </button>
+          <button onClick={() => respond(true, false)} disabled={responding}
+            className="px-3 py-1.5 text-xs rounded bg-accent-700 hover:bg-accent-600 text-white disabled:opacity-40 transition-colors">
+            Run once
           </button>
         </div>
       </div>

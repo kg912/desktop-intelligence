@@ -61,8 +61,9 @@ export interface SandboxRunSpec {
    */
   env?: Record<string, string>
   /**
-   * spawnPersistent only: when true the process gets ONLY `env` (process.env is not inherited). Default false, so
-   * existing callers are unchanged. The agent shell uses it so no Electron variable (keys, tokens) reaches it.
+   * run() and spawnPersistent(): when true the process gets ONLY `env` (process.env is not inherited). Default false,
+   * so existing callers are unchanged. The agent shell and skill scripts use it so no Electron variable (keys, tokens)
+   * reaches them.
    */
   envReplace?: boolean
   /**
