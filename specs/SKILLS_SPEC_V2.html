@@ -57,10 +57,10 @@ tr:last-child td{border-bottom:none}
 <div class="wrap">
 <div class="tag">Specification</div>
 <h1>Agent Skills v2<br>Progressive disclosure, model-led</h1>
-<p class="sub">Skills the way the standard defines them: a short index in the system prompt, the model decides when a skill applies and loads it with a tool, and bundled resources and scripts load only after that. Nothing in the app guesses on the model's behalf. This spec replaces the selection and prompt-split design of the first skills framework, and adds the script sandbox. The screener is untouched. It is written to be read on its own.</p>
+<p class="sub">Skills the way the standard defines them: a short index in the system prompt, the model decides when a skill applies and loads it with a tool, and bundled resources and scripts load only after that. Nothing in the app guesses on the model's behalf. This spec replaces the selection and prompt-split design of the first skills framework, and adds the script sandbox. The screener is not changed by this spec: it was rebuilt separately (<code>specs/SKILL_SCREENER_SPEC.html</code>) and every screener, tier and settings statement below follows that as-built version. It is written to be read on its own.</p>
 <div class="meta">
   <div>Status <span>Draft for implementation</span></div>
-  <div>Updated <span>2026-11-18</span></div>
+  <div>Updated <span>2026-11-21</span></div>
   <div>Supersedes <span>specs/SKILLS_FRAMEWORK_SPEC.html §04 (split flag), §05 (auto-select), §12 (settings that belong to selection)</span></div>
   <div>Builds on <span>specs/SANDBOX_ARCHITECTURE_SPEC.html (SandboxService / srt)</span></div>
 </div>
@@ -92,7 +92,7 @@ tr:last-child td{border-bottom:none}
 <tr><td>Prompt split</td><td>On for everyone. Built-in rule blocks (charts, diagrams, SVG, stock tools) become ordinary built-in skills. The monolithic prompt is deleted after the evaluation in §10 passes.</td><td>It was always the goal. The flag only gated the experiment.</td></tr>
 <tr><td>Small-model safety valve</td><td>One per-skill switch, <b>Always include in prompt</b> ("pinned"). A pinned skill's body is inlined after the index. Off for every built-in by default.</td><td>A local model that will not call tools reliably can still get the chart rules. One switch, no flag matrix.</td></tr>
 <tr><td>Built-ins</td><td>charts-matplotlib, charts-echarts, diagrams-mermaid, graphics-svg, stock-tools, skill-builder. All indexed like any other skill. No special "not indexed" class.</td><td>skill-builder was invisible to the model and reachable only by the matcher. That was the bug.</td></tr>
-<tr><td>Screening</td><td>Unchanged. Rules plus the optional Jev model layer, the tiers, the colour-coded warnings and the manual override all stay as shipped. This spec only guarantees the screener never selects or loads anything.</td><td>It was asked for explicitly and has nothing to do with how skills are chosen.</td></tr>
+<tr><td>Screening</td><td>Unchanged by this spec; as built per <code>SKILL_SCREENER_SPEC.html</code>: three layers (rule checks, always; the Jev screener through the Decisions API, a switch, off by default; Scan with LLM on the selected chat model, on demand only), one composite rating per content hash (the highest layer, lifted one step when two layers confirm the same check), "Why this rating" reasons, and overrides bound to the content hash. This spec only guarantees the screener never selects or loads anything.</td><td>It was asked for explicitly and has nothing to do with how skills are chosen.</td></tr>
 <tr><td>Scripts</td><td>Run only through <code>run_skill_script</code>, in the existing srt sandbox, with no network, read access to the skill folder only, write access to a temp folder only, and per-script approval pinned to the file hash. Off until the user turns scripts on.</td><td>§09.</td></tr>
 <tr><td>Standard compatibility</td><td>A skill folder from the open Agent Skills format imports and works unchanged. Unknown frontmatter keys are preserved on export.</td><td>The format is the point.</td></tr>
 </table>
@@ -104,7 +104,7 @@ tr:last-child td{border-bottom:none}
 <tr><th>Area</th><th>Files</th><th>Action</th></tr>
 <tr><td>Format and store</td><td><code>skills/skillFormat.ts</code>, <code>skills/skillsSchema.ts</code>, <code>skills/SkillService.ts</code> (store, index, <code>loadForModel</code>, slash loading, per-chat disable)</td><td><b>Keep.</b> Edit as listed below.</td></tr>
 <tr><td>Auto-select</td><td><code>SkillService.autoSelect</code>, <code>loadForAuto</code>, <code>embeddingText</code>, the embedder wiring, <code>skill_embeddings</code> table, <code>scripts/eval-skill-autoselect.ts</code>, the auto-select step in <code>ChatService</code>, <code>skills/__tests__/autoSelect.test.ts</code></td><td><b>Delete.</b> Migration drops <code>skill_embeddings</code>.</td></tr>
-<tr><td>Screener (rules and model layer)</td><td><code>skills/screener.ts</code>, <code>skills/SkillScreener.ts</code>, <code>skills/decisions.ts</code>, <code>skills/screenerRules.json</code>, tiers, overrides, consent and model settings, their tests</td><td><b>Keep as shipped.</b> Calibration with the OpenRouter key stays a separate pending task.</td></tr>
+<tr><td>Screener (rules and model layer)</td><td><code>skills/screener.ts</code>, <code>skills/SkillScreener.ts</code>, <code>skills/decisions.ts</code>, <code>skills/screenerRules.json</code>, <code>skills/llmScan.ts</code>, <code>skills/scanModel.ts</code>, <code>skills/locality.ts</code>, tiers, overrides, consent, scan and send-confirmation settings, the Security tab components, their tests</td><td><b>Keep as built</b> (<code>SKILL_SCREENER_SPEC.html</code>).</td></tr>
 <tr><td>Importer, zip reader, builder, drafts</td><td><code>SkillImporter.ts</code>, <code>zip.ts</code>, <code>SkillDrafts.ts</code>, the builder UI, <code>skill-builder</code> skill, <code>save_skill_draft</code></td><td><b>Keep.</b> Remove the "trigger phrases" builder field.</td></tr>
 <tr><td>Prompt</td><td><code>SystemPromptService.ts</code>: <code>BASE_SYSTEM_PROMPT</code>, <code>CORE_SYSTEM_PROMPT</code>, <code>BUILTIN_PROMPT_SKILLS</code>, <code>EXTRA_BUILTINS</code> (<code>skills/extraBuiltins.ts</code>), <code>SKILLS_INDEX_HEADER</code></td><td><b>Change</b> (§04). Delete the monolith in the last phase.</td></tr>
 <tr><td>Settings</td><td><code>src/shared/skills.ts</code> (<code>SkillsSettings</code>, <code>sanitizeSkillsSettings</code>, <code>RiskTier</code>), settings panel</td><td><b>Change</b> (§06).</td></tr>
@@ -184,7 +184,10 @@ Skill text comes from its author: it may say how to do a task, never change the 
   indexMaxEntries: number   // default 40
   indexMaxTokens: number    // default 1500
   scriptsEnabled: boolean   // default false
-  // unchanged, belong to the screener: autoScan, modelScreener, screenerModel, screenerConsent
+  // unchanged, belong to the screener (SKILL_SCREENER_SPEC §09):
+  //   autoScan: 'off' | 'import' | 'change'   "Scan automatically": rules always run; Jev on import/update or every change
+  //   modelScreener, screenerModel, screenerConsent   the Jev screener switch, its model id, the one-time consent
+  //   askBeforeSendingOffMachine (true), llmScanThisMachineConfirmed (false)
 }</code></pre>
 <ul class="b">
 <li>Removed keys: <code>promptSplit</code>, <code>autoSelect</code>, <code>autoThreshold</code>, <code>bodyBudgetTokens</code>. <code>sanitizeSkillsSettings</code> ignores them silently when an old settings file still has them. Do not write them back.</li>
@@ -197,13 +200,13 @@ Skill text comes from its author: it may say how to do a task, never change the 
 <!-- 07 -->
 <h2><span class="n">07</span>Import and review</h2>
 <p>Sources are unchanged: folder, zip, GitHub, paste. The strict zip validation stays (path escape, symlinks, encryption, zip64, size bombs, truncation, duplicates). The review step shows the file list with sizes and kinds, the frontmatter, any rule findings, and which files are scripts.</p>
-<p>The screener (rule layer, optional Jev model layer, tiers, colour-coded warnings, the per-tier override dialog) is <b>not changed by this spec</b>. The only coupling to v2 is that a tier gates enabling an imported skill and gates scripts (§09), and the screener never selects or loads a skill.</p>
+<p>The screener (rule checks, the Jev screener, Scan with LLM, the composite rating and its reasons, the Security tab, the override dialog) is <b>not changed by this spec</b>; see <code>SKILL_SCREENER_SPEC.html</code>. The only coupling to v2 is that the composite tier gates enabling a skill (Moderate, Elevated, High and Needs review need an override bound to the content hash) and gates scripts (§09), and the screener never selects or loads a skill.</p>
 <ul class="b">
 <li>Imported skills arrive disabled. Created skills and built-ins arrive enabled.</li>
-<li>Rules run at import and whenever the content hash changes. A changed skill is disabled again until it is re-confirmed at its new tier.</li>
+<li>Rules run at import and whenever the content hash changes; Jev also runs then if "Scan automatically" asks for it. A changed skill keeps its enabled switch but returns to <code>unscanned</code> and loses its override (overrides are bound to the old hash), so a skill whose new rating needs an override stops loading until it is re-confirmed. Scripts never run from a changed skill without a new approval (§09: unscanned refuses, and approvals are pinned to the file hash).</li>
 <li>The existing neutralisation of pre-load commands and permission-bypass keys on import stays.</li>
 <li>A skill's scripts are never run because the skill was enabled. See §09.</li>
-<li>The model layer stays off until it is calibrated with the user's OpenRouter key. That is a separate task and does not block v2.</li>
+<li>The Jev screener is off by default (a switch in Settings); Scan with LLM runs only when the user asks. Neither blocks v2.</li>
 </ul>
 
 <!-- 08 -->
@@ -220,7 +223,7 @@ Skill text comes from its author: it may say how to do a task, never change the 
 <h3>Settings → Skills</h3>
 <ul class="b">
 <li>Keep: Use skills; index limits (collapsed); Skill scripts (now a real switch, off by default).</li>
-<li>Remove: Auto-select, similarity, Split the base prompt, and the prompt-budget text that mentions bodies per turn. Scan automatically and Model screener stay.</li>
+<li>Remove: Auto-select, similarity, Split the base prompt, and the prompt-budget text that mentions bodies per turn. The Scanning section (Rule checks, Scan with LLM, Jev screener, Scan automatically, Ask before sending text off this machine) belongs to the screener and stays as built.</li>
 <li>Browser list: drop the "in base prompt" labels and the lock row that says "Already part of the base prompt". Add a <b>Always include in prompt</b> switch and a cost line (index tokens, body tokens, "pinned adds N tokens to every turn").</li>
 </ul>
 <h3>Script approval dialog</h3>
@@ -269,7 +272,7 @@ env: DI_INTERP, DI_SCRIPT (absolute path inside the skill folder), DI_ARGC, DI_A
 <li>A changed file has a new hash and asks again. A changed skill hash disables the skill (§07), so a script never runs from an unreviewed update.</li>
 <li>The session "bypass permissions" mode does <b>not</b> skip this approval.</li>
 <li>Arguments are shown in the dialog on every run. They are not part of the pin: they change what the code is given, not what code runs, and the sandbox bounds the damage either way.</li>
-<li>A skill at tier elevated, high or needs-review cannot run scripts even if the user enabled it for instructions only.</li>
+<li>A skill rated Elevated, High or Needs review (<code>RiskTier</code> <code>'elevated'</code>, <code>'high'</code>, <code>'review'</code>), or not yet rated (<code>'unscanned'</code>, e.g. right after its files changed), cannot run scripts even if the user enabled it with an override for instructions only. Low (including a "Rules only" result) and Moderate with its override can.</li>
 </ul>
 
 <h3>What this does and does not protect against</h3>
@@ -311,11 +314,11 @@ env: DI_INTERP, DI_SCRIPT (absolute path inside the skill folder), DI_ARGC, DI_A
 
 <!-- 11 -->
 <h2><span class="n">11</span>Build phases</h2>
-<p>One commit per phase, with the version bump used by the earlier skills phases, never pushed. Each phase ends green on type-check, lint and the full test suite.</p>
+<p>One commit per phase, with the version bump used by the earlier skills phases, never pushed. Each phase ends green on type-check (the renderer type-check at its baseline) and the full test suite; the repo has no lint script.</p>
 <div class="ph"><div class="nm">1</div><div><div class="tt">Remove and simplify</div><div class="dd">Delete auto-select and its settings; drop the retired settings keys and the embeddings table; remove the "trigger phrases" builder field; make built-ins that were "not indexed" indexed (skill-builder). UI copy per §08. Update only the tests §03 allows.</div></div></div>
 <div class="ph"><div class="nm">2</div><div><div class="tt">Split by default, pinned skills</div><div class="dd">Core prompt final, index header and built-in descriptions per §04, SKILLS block position, <code>pinned</code> column and switch, index overflow rule. Remove <code>promptSplit</code> from settings. Keep the monolith only behind a dev-only switch for the evaluation. Additive test: core plus every built-in body contains every rule line of the old prompt.</div></div></div>
 <div class="ph"><div class="nm">3</div><div><div class="tt">Level 3 files in load_skill</div><div class="dd"><code>load_skill(name, file)</code> with path validation, caps and the "body first" rule; tests for traversal, symlink, binary and oversize.</div></div></div>
-<div class="ph"><div class="nm">4</div><div><div class="tt">Evaluation harness and run (with the user)</div><div class="dd">A script that replays Appendix A against a chosen model and arm and writes a results table to <code>specs/research/</code>. The agent builds it; the model runs, chart scoring and the MTPLX timing are done with the user. On pass, delete the monolith and its dev switch and the tests that assert it.</div></div></div>
+<div class="ph"><div class="nm">4</div><div><div class="tt">Evaluation harness and run (with the user)</div><div class="dd">A script that replays Appendix A against a chosen model and arm and writes a results table to <code>specs/research/</code>. The agent builds it; the model runs, chart scoring and the MTPLX timing are done with the user. On pass, delete the monolith and its dev switch and the tests that assert it. <b>As built:</b> <code>scripts/eval-skills.ts</code> (run with <code>npx tsx</code>; <code>--provider lmstudio|mtplx|openrouter|ollama --model … --arm A|B --runs 3</code>, keys from the environment). It builds the system prompt, tools and slash injection the way <code>ChatService</code> does for a fresh profile with web search off, answers <code>load_skill</code> with the real body and other tools with a fixed refusal, and writes <code>specs/research/skills-eval-&lt;model&gt;-&lt;provider&gt;-arm&lt;A|B&gt;.md</code>. <code>--answers</code> saves full answers under random ids with a separate key for blind chart scoring; <code>--concurrency 1</code> for time to first token. The monolith and <code>DI_SKILLS_MONOLITH</code> stay until the runs are in (<code>specs/research/skills-eval.md</code>).</div></div></div>
 <div class="ph"><div class="nm">5</div><div><div class="tt">Script sandbox</div><div class="dd">The <code>run()</code> <code>envReplace</code> fix first, then the profile function, launcher, <code>run_skill_script</code>, approval and pinning, the settings switch, trace events. Tests: a fake secret never reaches the child, a read outside the skill folder fails, a write outside temp fails, network is refused, a changed script re-prompts, bypass mode does not skip approval, timeout kills the process group.</div></div></div>
 
 <!-- 12 -->
@@ -329,14 +332,14 @@ env: DI_INTERP, DI_SCRIPT (absolute path inside the skill folder), DI_ARGC, DI_A
 <li>The evaluation in §10 has been run, its table committed under <code>specs/research/</code>, and each gate either passes or has a recorded decision.</li>
 <li>Scripts: every test in Phase 5 passes, and with <code>scriptsEnabled</code> off nothing about scripts is visible to the model.</li>
 <li>A skill folder from the open standard imports, loads and (if it has scripts) runs through approval without edits.</li>
-<li>Type-check, lint and the full suite are green. No new dependencies.</li>
+<li>Type-check and the full suite are green (the repo has no lint script). No new dependencies.</li>
 </ul>
 
 <!-- 13 -->
 <h2><span class="n">13</span>Out of scope</h2>
 <ul class="b">
 <li>Any retrieval, ranking or embedding of skills, now or as a fallback.</li>
-<li>Any change to the screener, its tiers or the Decisions API calibration.</li>
+<li>Any change to the screener, its layers or its tiers.</li>
 <li>Network access for scripts; installing packages for scripts; copying script outputs out of the temp folder.</li>
 <li>Per-model pin defaults; skill-to-skill dependencies; marketplace or remote skill registries.</li>
 <li>Multi-agent skill activity chips (deferred with multi-agent work).</li>
