@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { join } from 'path'
-import { mkdtempSync, readFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync } from 'fs'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { tmpdir } from 'os'
 import { execSync } from 'child_process'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
@@ -120,19 +121,35 @@ describe('SrtBackend.run', () => {
   it('kills the whole process group when the wall-clock timeout expires (D6)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'srt-timeout-'))
     const pidFile = join(dir, 'grandchild.pid')
+    // The wall clock is faked so it expires only once the grandchild exists: with a real 400 ms clock a loaded machine
+    // could time out before the shell wrote the pid file (ENOENT). Only setTimeout/clearTimeout are faked; the wait
+    // below uses node:timers/promises, which the fake does not touch.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let result: Awaited<ReturnType<SrtBackend['run']>>
+    let grandchild = 0
     const started = Date.now()
-    const result = await makeBackend().run({
-      ...baseSpec,
-      // A backgrounded grandchild — killing only the shell would orphan it.
-      command: `sleep 30 & echo $! > ${pidFile}; wait`,
-      timeoutMs: 400,
-    })
-    expect(Date.now() - started).toBeLessThan(5_000)
+    try {
+      const pending = makeBackend().run({
+        ...baseSpec,
+        // A backgrounded grandchild — killing only the shell would orphan it.
+        command: `sleep 30 & echo $! > ${pidFile}.tmp && mv ${pidFile}.tmp ${pidFile}; wait`,
+        timeoutMs: 400,
+      })
+      while (!existsSync(pidFile)) {
+        if (Date.now() - started > 10_000) throw new Error('the grandchild never started')
+        await sleep(10)
+      }
+      grandchild = Number(readFileSync(pidFile, 'utf8'))
+      expect(isAlive(grandchild)).toBe(true)
+      vi.advanceTimersByTime(400)
+      result = await pending
+    } finally {
+      vi.useRealTimers()
+    }
     expect(result.exitCode).toBe(-1)
     expect(result.stderr).toContain('wall-clock timeout (400 ms)')
-    const grandchild = Number(readFileSync(pidFile, 'utf8'))
-    await new Promise((r) => setTimeout(r, 100))
-    expect(isAlive(grandchild)).toBe(false)
+    // SIGKILL is immediate, but the reparented orphan is reaped asynchronously: wait for it, bounded.
+    await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 5_000 })
   })
 
   it('kills a process tree that exceeds maxRssMb within one polling interval (D7)', async () => {
@@ -317,3 +334,27 @@ describe('SrtBackend.run envReplace (SKILLS_SPEC_V2 §09 prerequisite)', () => {
     expect(r.stdout + r.stderr).not.toContain('sk-fake')
   })
 })
+
+describe('SrtBackend.run abort signal (Stop)', () => {
+  it('aborting kills the whole process group at once', async () => {
+    const ac = new AbortController()
+    const started = Date.now()
+    const pending = makeBackend().run({ ...baseSpec, timeoutMs: 60_000, command: 'sleep 300 & echo "child=$!"; wait', signal: ac.signal })
+    setTimeout(() => ac.abort(), 300)
+    const r = await pending
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(r.exitCode).toBe(-1)
+    expect(r.stderr).toContain('[SrtBackend] killed: stopped')
+    const child = Number(/child=(\d+)/.exec(r.stdout)?.[1])
+    expect(child).toBeGreaterThan(0)
+    await vi.waitFor(() => expect(isAlive(child)).toBe(false))
+  })
+
+  it('an already aborted signal spawns nothing', async () => {
+    const ac = new AbortController()
+    ac.abort()
+    const r = await makeBackend().run({ ...baseSpec, command: 'echo ran', signal: ac.signal })
+    expect(r).toEqual({ stdout: '', stderr: '\n[SrtBackend] killed: stopped before start', exitCode: -1, backend: 'srt' })
+  })
+})
+

@@ -77,6 +77,11 @@ export interface SandboxRunSpec {
    * don't need to change — falls back to 'unknown'.
    */
   callerLabel?: string
+  /**
+   * run() only: aborting kills the whole process group at once (the user pressed Stop), like a timeout. Never sent
+   * to the policy host. Skill scripts pass the chat turn's signal.
+   */
+  signal?: AbortSignal
 }
 
 export interface SandboxRunResult {

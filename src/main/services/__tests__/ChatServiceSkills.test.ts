@@ -221,7 +221,7 @@ describe('run_skill_script offering (SKILLS_SPEC_V2 §05, §09)', () => {
     const b = bodies()
     expect(toolNames(b[0])).not.toContain('run_skill_script')
     expect(toolNames(b[1])).toContain('run_skill_script')
-    expect(box.scripts.run).toHaveBeenCalledWith('c1', { skill: 'pdf-tools', script: 'scripts/extract.py', args: ['a'] }, expect.anything(), expect.any(Set))
+    expect(box.scripts.run).toHaveBeenCalledWith('c1', { skill: 'pdf-tools', script: 'scripts/extract.py', args: ['a'] }, expect.anything(), expect.any(Set), expect.any(AbortSignal))
     expect(b[2].messages.filter((x: any) => x.role === 'tool').at(-1).content).toBe('[Skill script output: pdf-tools/scripts/extract.py. …]')
     expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE).map((d) => d.query)).toContain('pdf-tools/scripts/extract.py')
   })

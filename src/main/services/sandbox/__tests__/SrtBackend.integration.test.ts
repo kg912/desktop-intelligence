@@ -100,4 +100,16 @@ describe.skipIf(!ENABLED)('SrtBackend — real sandbox integration', () => {
     expect(inside.stdout.trim()).toBe('ok')
     expect(outside.exitCode).not.toBe(0)
   }, 30_000)
+
+  it('a fresh one-shot run reports its explicit denial, attributed to the caller (srt alone lost it behind the launch sysctl-read)', async () => {
+    const seen: Array<{ source: string; kind: string; target: string }> = []
+    const off = backend.subscribeToViolations((v) => seen.push(v))
+    try {
+      const result = await backend.run(spec({ command: `cat ${join(homedir(), '.gitconfig')}`, callerLabel: 'it-oneshot' }))
+      expect(result.exitCode).not.toBe(0)
+      await vi.waitFor(() => expect(seen.some((v) => v.kind === 'read' && v.target.endsWith('/.gitconfig'))).toBe(true), { timeout: 8_000 })
+      expect(seen.find((v) => v.target.endsWith('/.gitconfig'))!.source).toBe('it-oneshot')
+    } finally { off() }
+  }, 30_000)
 })
+

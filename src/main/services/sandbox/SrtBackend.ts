@@ -92,6 +92,14 @@
 //    buffering/ordering behavior in @anthropic-ai/sandbox-runtime@0.0.65's
 //    log-stream consumer, not something under our control).
 //
+//    CORRECTED 2026-11-21: the cause was srt's monitor, not macOS logging. It
+//    handles each `log stream` stdout chunk with lines.find() and reports only
+//    the first violation in it; the launch sysctl-read and the explicit denial
+//    arrive in the same chunk, so the explicit one was always dropped (and,
+//    with more batching under load, persistent-process denials too). The
+//    policy host now runs its own line-buffered parser (violationLog.ts), and
+//    a one-shot run's explicit denial is captured (integration test).
+//
 // ── ESM-only dependency (found 2026-07-14, real .dmg launch crash) ───────────
 // @anthropic-ai/sandbox-runtime's package.json has "type":"module" and no
 // CJS `exports` fallback (confirmed by reading node_modules/@anthropic-ai/
@@ -121,6 +129,7 @@ import type {
 } from './types'
 import { BASELINE_DENY_READ } from './BASELINE_DENY_READ'
 import { memoryWatch, wallClockWatch } from './ResourceGovernor'
+import { LOG_TAG_COMMAND_CHARS } from './violationLog'
 import type { SandboxViolationTraceEvent } from '../../../shared/types'
 
 /** A policy host with no leases is stopped after this long. */
@@ -385,6 +394,11 @@ export class SrtBackend implements SandboxExecutionBackend {
     // spawnPersistent() does, so no Electron variable (keys, tokens) reaches the child.
     const env = spec.envReplace ? { ...(spec.env ?? {}) } : { ...process.env, ...(spec.env ?? {}) }
 
+    if (spec.signal?.aborted) {
+      release()
+      return { stdout: '', stderr: '\n[SrtBackend] killed: stopped before start', exitCode: -1, backend: 'srt' }
+    }
+
     return new Promise<SandboxRunResult>((resolve) => {
       // detached → own process group, so a limit kills the whole tree
       // (shell wrapper, sandbox-exec, and whatever the command forked).
@@ -407,6 +421,8 @@ export class SrtBackend implements SandboxExecutionBackend {
       const stopClock = wallClockWatch(spec.timeoutMs, () =>
         killTree(`wall-clock timeout (${spec.timeoutMs} ms)`)
       )
+      const onAbort = (): void => killTree('stopped')
+      spec.signal?.addEventListener('abort', onAbort, { once: true })
       const stopMemory =
         spec.maxRssMb > 0 && child.pid
           ? memoryWatch(child.pid, spec.maxRssMb, () => killTree(`RSS exceeded ${spec.maxRssMb} MB`))
@@ -417,6 +433,7 @@ export class SrtBackend implements SandboxExecutionBackend {
         settled = true
         stopClock()
         stopMemory()
+        spec.signal?.removeEventListener('abort', onAbort)
         this.activeRuns.delete(child)
         release()
         resolve({
@@ -468,12 +485,25 @@ export class SrtBackend implements SandboxExecutionBackend {
     const parsed = parseViolationLine(raw.line)
     if (!parsed) return
     const event: SandboxViolationTraceEvent = {
-      source: (raw.command && this.commandLabels.get(raw.command)) || 'unknown',
+      source: (raw.command && this.labelFor(raw.command)) || 'unknown',
       kind: parsed.kind,
       target: parsed.target,
       timestamp: raw.timestamp,
     }
     for (const listener of this.violationListeners) listener(event)
+  }
+
+  /**
+   * The log tag carries only the first LOG_TAG_COMMAND_CHARS characters of the command, so longer commands (the MCP
+   * wrappers, the skill-script launcher) are matched on that prefix. ponytail: two callers sharing the prefix (every
+   * skill script uses the same launcher) get the most recent label; attribute by pid if that ever matters.
+   */
+  private labelFor(command: string): string | undefined {
+    const exact = this.commandLabels.get(command)
+    if (exact) return exact
+    let found: string | undefined
+    for (const [cmd, label] of this.commandLabels) if (cmd.slice(0, LOG_TAG_COMMAND_CHARS) === command) found = label
+    return found
   }
 
   /**

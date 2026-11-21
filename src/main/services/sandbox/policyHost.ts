@@ -24,7 +24,9 @@
 //   parent → host  { t: 'shutdown' }                → host resets and exits
 //   host   → parent { t: 'violation', line, command?, timestamp }
 
+import { spawn } from 'child_process'
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
+import { createViolationParser, sessionSuffixOf } from './violationLog'
 
 // fork() sets this so Electron's binary runs as plain Node; it must not leak
 // into anything this host reports back (the parent builds child envs itself).
@@ -41,10 +43,38 @@ const send = (msg: unknown): void => {
 
 let managerPromise: Promise<typeof import('@anthropic-ai/sandbox-runtime')['SandboxManager']> | null = null
 
+let stopLogMonitor: (() => void) | null = null
+
+/**
+ * macOS: our own line-buffered `log stream` (violationLog.ts) instead of srt's, which drops every violation after the
+ * first in a stdout chunk. Resolves once `log stream` printed its header, so a denial right after 'ready' is seen.
+ */
+async function startLogMonitor(suffix: string): Promise<void> {
+  const proc = spawn('log', ['stream', '--predicate', `(eventMessage ENDSWITH "${suffix}")`, '--style', 'compact'])
+  const parser = createViolationParser((v) => send({ t: 'violation', line: v.line, command: v.command, timestamp: Date.now() }))
+  stopLogMonitor = () => { parser.flush(); proc.kill('SIGTERM') }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(), 10_000) // never block init on it: violations are observability, not policy
+    proc.once('error', (err) => { clearTimeout(timer); reject(err) })
+    proc.stdout.on('data', (d: Buffer) => {
+      clearTimeout(timer)
+      resolve()
+      parser.push(d.toString())
+    })
+  })
+}
+
 async function init(config: SandboxRuntimeConfig): Promise<void> {
   // Dynamic import — sandbox-runtime is ESM-only (see SrtBackend.ts header).
   managerPromise = import('@anthropic-ai/sandbox-runtime').then((m) => m.SandboxManager)
   const SandboxManager = await managerPromise
+  if (process.platform === 'darwin') {
+    await SandboxManager.initialize(config, undefined, false)
+    const suffix = sessionSuffixOf(await SandboxManager.wrapWithSandbox('true'))
+    if (!suffix) throw new Error('sandbox log tag not found in a wrapped command')
+    await startLogMonitor(suffix)
+    return
+  }
   await SandboxManager.initialize(config, undefined, true)
 
   const store = SandboxManager.getSandboxViolationStore()
@@ -62,6 +92,7 @@ async function init(config: SandboxRuntimeConfig): Promise<void> {
 
 async function shutdown(): Promise<void> {
   try {
+    stopLogMonitor?.()
     if (managerPromise) await (await managerPromise).reset()
   } finally {
     process.exit(0)

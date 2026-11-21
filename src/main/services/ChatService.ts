@@ -2580,7 +2580,7 @@ export class ChatService {
                 send(IPC_CHANNELS.CHAT_STREAM_TOOL_START, { query: label, toolName });
                 this._obsCapture({ type: "tool_call", payload: { toolName, args: { skill: a.skill, script: a.script, args: a.args } }, ts: Date.now() });
                 const out = payload.chatId
-                  ? await skillScripts().run(payload.chatId, a, skillCtx, skillsThisTurn).catch((err: Error) => ({ content: `The script could not be run: ${err.message}`, ok: false, label }))
+                  ? await skillScripts().run(payload.chatId, a, skillCtx, skillsThisTurn, this.controller?.signal).catch((err: Error) => ({ content: `The script could not be run: ${err.message}`, ok: false, label }))
                   : { content: "Skill scripts need a saved chat. Nothing was run.", ok: false, label };
                 if (out.ok) send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: out.label, toolName, results: [], formattedContent: out.content });
                 else send(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR, { query: out.label, toolName, error: out.content.split("\n")[0] });

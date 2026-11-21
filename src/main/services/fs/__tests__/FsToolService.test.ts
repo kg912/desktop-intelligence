@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'fs'
 import { tmpdir } from 'os'
@@ -22,6 +22,8 @@ let settings: FsAccessSettings
 let ready: boolean
 let specs: SandboxRunSpec[]
 let children: ChildProcessWithoutNullStreams[]
+/** Per child: resolves once the worker printed its {"ready":true} line (listener attached at spawn, so none is missed). */
+let childReady: Array<Promise<void>>
 let grants: FsGrantStore
 let ledger: FsReadLedger
 let svc: FsToolService
@@ -31,6 +33,11 @@ async function fakeSpawn(spec: SandboxRunSpec): Promise<ChildProcessWithoutNullS
   specs.push(spec)
   const child = spawn(process.execPath, ['--import', 'tsx', WORKER], { cwd: REPO, env: { ...process.env, ...spec.env } })
   children.push(child)
+  childReady.push(new Promise((res) => {
+    let buf = ''
+    const onData = (d: Buffer): void => { buf += d.toString(); if (buf.includes('"ready":true')) { child.stdout.off('data', onData); res() } }
+    child.stdout.on('data', onData)
+  }))
   return child
 }
 
@@ -78,6 +85,7 @@ beforeEach(() => {
   ready = true
   specs = []
   children = []
+  childReady = []
   grants = new FsGrantStore()
   ledger = new FsReadLedger()
 })
@@ -220,7 +228,12 @@ describe('FsToolService — worker', () => {
     make({ grep: 30_000 })
     writeFileSync(join(root, 'evil.txt'), `${'a'.repeat(40)}!\n`)
     const p = svc.run('grep', { pattern: '(a+)+$', path: join(root, 'evil.txt') }, ctx)
-    setTimeout(() => children[0].kill('SIGKILL'), 300)
+    // Kill only once the worker is up and the service has handled its ready line in the same 'data' emit (so the grep
+    // is in flight): a fixed delay raced worker start-up under load and got "did not start" instead.
+    await vi.waitFor(() => expect(children).toHaveLength(1))
+    await childReady[0]
+    await new Promise((r) => setImmediate(r))
+    children[0].kill('SIGKILL')
     expect(await failMessage(p)).toBe('The file worker stopped unexpectedly. Try again.')
     expect((await svc.run('read', { path: join(root, 'a.txt') }, ctx)).text).toContain('alpha')
   }, 20_000)

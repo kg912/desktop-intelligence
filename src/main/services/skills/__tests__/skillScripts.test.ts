@@ -248,6 +248,18 @@ describe('the sandbox spec and the result', () => {
     expect(existsSync(t.specs[0].workspaceDir)).toBe(false)
   })
 
+  it('Stop: the turn signal reaches the sandbox; aborted before start runs nothing; killed by Stop is reported', async () => {
+    const ac = new AbortController()
+    const t = setup({ sandbox: async () => { ac.abort(); return { stdout: '', stderr: '\n[SrtBackend] killed: stopped', exitCode: -1, backend: 'srt' } } })
+    loadBody(t)
+    const r = await t.runner.run('chat-1', { skill: 'pdf-tools', script: 'scripts/extract.py' }, ctx, none, ac.signal)
+    expect(t.specs[0].signal).toBe(ac.signal)
+    expect(r.content).toContain('exit code: killed (stopped by the user)')
+    const again = await t.runner.run('chat-1', { skill: 'pdf-tools', script: 'scripts/extract.py' }, ctx, none, ac.signal)
+    expect(again.content).toBe('Stopped by the user before scripts/extract.py started. Nothing was run.')
+    expect(t.specs).toHaveLength(1)
+  })
+
   it('a timeout is reported as killed', async () => {
     const t = setup({ sandbox: async () => ({ stdout: '', stderr: '\n[SrtBackend] killed: wall-clock timeout (60000 ms)', exitCode: -1, backend: 'srt' }) })
     loadBody(t)

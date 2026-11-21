@@ -14,7 +14,8 @@ vi.mock('electron', () => ({
 
 import { SrtBackend } from '../../sandbox/SrtBackend'
 import { buildSkillScriptSpec, interpreterReadRoots } from '../skillScriptPolicy'
-import { findInterpreterOnPath } from '../SkillScriptRunner'
+import { findInterpreterOnPath, SkillScriptRunner } from '../SkillScriptRunner'
+import { makeService, builtinsOff } from './helpers'
 
 const ENABLED = (() => {
   if (process.platform !== 'darwin') return false
@@ -113,7 +114,26 @@ describe.skipIf(!ENABLED)('skill scripts — real sandbox', () => {
     expect(r.stderr).toContain('killed: wall-clock timeout')
     const child = Number(readFileSync(join(r.temp, 'child.pid'), 'utf8'))
     expect(child).toBeGreaterThan(0)
-    await new Promise((res) => setTimeout(res, 300))
-    expect(() => process.kill(child, 0)).toThrow()
+    await vi.waitFor(() => expect(() => process.kill(child, 0)).toThrow(), { timeout: 5_000 })
   }, 60_000)
+
+  it('Stop during a run kills the script and its children through the sandbox at once, not at the 60 s limit', async () => {
+    const t = makeService({ scriptsEnabled: true })
+    builtinsOff(t.svc)
+    const sk = t.add('sleeper', 'Run scripts/hang.sh.', { files: { 'scripts/hang.sh': 'sleep 300 & echo "child=$!"; wait\n' } })
+    t.svc.setTier(sk.id, sk.contentHash, 'low', 'rules')
+    t.svc.loadForModel('sleeper', 'chat-1', { provider: 'lmstudio' })
+    const runner = new SkillScriptRunner({ db: t.db, svc: t.svc, settings: () => t.settings, sandbox: backend, ask: async () => ({ decision: 'once' }) })
+    const ac = new AbortController()
+    const started = Date.now()
+    const pending = runner.run('chat-1', { skill: 'sleeper', script: 'scripts/hang.sh' }, { provider: 'lmstudio' }, new Set(), ac.signal)
+    setTimeout(() => ac.abort(), 1_500)
+    const r = await pending
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(r.ok).toBe(false)
+    expect(r.content).toContain('exit code: killed (stopped by the user)')
+    const child = Number(/child=(\d+)/.exec(r.content)?.[1])
+    expect(child).toBeGreaterThan(0)
+    await vi.waitFor(() => expect(() => process.kill(child, 0)).toThrow(), { timeout: 5_000 })
+  }, 30_000)
 })
