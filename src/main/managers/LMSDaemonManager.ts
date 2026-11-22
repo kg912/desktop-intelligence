@@ -18,6 +18,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import axios from 'axios'
 import type { DaemonState, DaemonPhase } from '../../shared/types'
+import { appendOutput, errorFromOutput, throttle } from './daemonOutput'
 
 const LMS_CANDIDATES = [
   join(homedir(), '.lmstudio', 'bin', 'lms'),  // default install location
@@ -58,8 +59,16 @@ export class LMSDaemonManager extends EventEmitter {
   private activeChildren: Set<ChildProcess> = new Set()
   private lmsBin: string | null = null
 
+  /** `lms load` prints a progress bar many times a second; the renderer only needs a few updates a second. */
+  private readonly emitOutput = throttle(() => this.emit('stateChange', this.getState()), 250)
+
   constructor() {
     super()
+  }
+
+  private onOutput(chunk: string): void {
+    this.state = { ...this.state, log: appendOutput(this.state.log ?? [], chunk) }
+    this.emitOutput()
   }
 
   // ----------------------------------------------------------------
@@ -76,6 +85,7 @@ export class LMSDaemonManager extends EventEmitter {
    * rely on ModelConnectionManager to detect whatever is already loaded.
    */
   async start(modelId?: string): Promise<void> {
+    this.state = { ...this.state, model: modelId ?? null, command: null, log: [] }
     this.lmsBin = findLmsBinary()
 
     if (!this.lmsBin) {
@@ -230,6 +240,9 @@ export class LMSDaemonManager extends EventEmitter {
       const fullArgs = [subcommand, ...args]
 
       console.log(`[LMSDaemon] Spawning: ${bin} ${fullArgs.join(' ')}`)
+      // One log across `server start` → `load`, each command introduced by its own line.
+      const command = `lms ${fullArgs.join(' ')}`
+      this.state = { ...this.state, command, log: appendOutput(this.state.log ?? [], `$ ${command}`) }
 
       const child = spawn(bin, fullArgs, {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -241,6 +254,7 @@ export class LMSDaemonManager extends EventEmitter {
       // ── stdout (informational)
       child.stdout?.on('data', (data: Buffer) => {
         console.log(`[LMSDaemon stdout] ${data.toString().trim()}`)
+        this.onOutput(data.toString())
       })
 
       // ── stderr: log and relay to renderer
@@ -248,7 +262,7 @@ export class LMSDaemonManager extends EventEmitter {
         const line = data.toString().trim()
         console.error(`[LMSDaemon stderr] ${line}`)
         this.state.stderr = line
-        this.emit('stateChange', this.getState())
+        this.onOutput(data.toString())
       })
 
       // ── spawn error (binary not found, permission denied, etc.)
@@ -273,7 +287,8 @@ export class LMSDaemonManager extends EventEmitter {
           // null = killed, which we treat as OK for server start (daemonizes)
           resolve()
         } else {
-          reject(new Error(`lms ${subcommand} exited with code ${code}. Check LM Studio logs.`))
+          const why = errorFromOutput(this.state.log ?? [])
+          reject(new Error(`lms ${subcommand} exited with code ${code}${why ? `: ${why}` : '. Check LM Studio logs.'}`))
         }
       })
     })
@@ -296,6 +311,7 @@ export class LMSDaemonManager extends EventEmitter {
 
   private transition(phase: DaemonPhase, error: string | null = null): void {
     this.state = {
+      ...this.state, // model / command / log survive every phase: the connecting screen shows the load as it happens
       phase,
       error: phase === 'error' ? error : null,
       stderr: phase === 'error' ? this.state.stderr : null

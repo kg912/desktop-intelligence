@@ -45,6 +45,7 @@ import { homedir } from 'os'
 import axios from 'axios'
 import type { DaemonState, DaemonPhase } from '../../shared/types'
 import { readSettings } from '../services/SettingsStore'
+import { appendOutput, errorFromOutput, mtplxModelFromOutput, throttle } from './daemonOutput'
 
 // A GUI-launched Electron app does NOT inherit the shell's PATH (it gets launchd's /usr/bin:/bin:/usr/sbin:/sbin), so
 // `which mtplx` only ever finds what is in those directories. MTPLX installed with pipx/uv/pip lives in ~/.local/bin or a
@@ -135,8 +136,18 @@ export class MTPLXDaemonManager extends EventEmitter {
    */
   private spawnError: string | null = null
 
+  /** Output can arrive in hundreds of chunks while a model loads; the renderer only needs a few updates a second. */
+  private readonly emitOutput = throttle(() => this.emit('stateChange', this.getState()), 250)
+
   constructor() {
     super()
+  }
+
+  /** Records a stdout/stderr chunk; the model name comes from the output, since `mtplx serve` picks it itself. */
+  private onOutput(chunk: string): void {
+    const log = appendOutput(this.state.log ?? [], chunk)
+    this.state = { ...this.state, log, model: mtplxModelFromOutput(log) ?? this.state.model ?? null }
+    this.emitOutput()
   }
 
   // ----------------------------------------------------------------
@@ -157,6 +168,10 @@ export class MTPLXDaemonManager extends EventEmitter {
    * There is no modelId parameter — DI does not drive MTPLX's model selection.
    */
   async start(): Promise<void> {
+    // Until the server prints which model it loads, show the one chat requests from it.
+    let saved: string | null = null
+    try { saved = readSettings().mtplxModel || null } catch { /* defaults */ }
+    this.state = { ...this.state, model: saved, command: null, log: [] }
     this.mtplxBin = this.findMtplxBinary()
 
     if (!this.mtplxBin) {
@@ -320,6 +335,7 @@ export class MTPLXDaemonManager extends EventEmitter {
     const args = ['serve', '--port', String(port), '--no-stats-footer']
 
     console.log(`[MTPLXDaemon] Spawning long-running server: ${bin} ${args.join(' ')}`)
+    this.state = { ...this.state, command: `${bin} ${args.join(' ')}` }
 
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -328,9 +344,10 @@ export class MTPLXDaemonManager extends EventEmitter {
 
     this.activeChildren.add(child)
 
-    // ── stdout (informational)
+    // ── stdout: MTPLX prints its banner (model, profile) and errors here
     child.stdout?.on('data', (data: Buffer) => {
       console.log(`[MTPLXDaemon stdout] ${data.toString().trim()}`)
+      this.onOutput(data.toString())
     })
 
     // ── stderr: log and relay to renderer
@@ -338,7 +355,7 @@ export class MTPLXDaemonManager extends EventEmitter {
       const line = data.toString().trim()
       console.error(`[MTPLXDaemon stderr] ${line}`)
       this.state.stderr = line
-      this.emit('stateChange', this.getState())
+      this.onOutput(data.toString())
     })
 
     // ── spawn error (binary not executable, permission denied, etc.)
@@ -355,7 +372,10 @@ export class MTPLXDaemonManager extends EventEmitter {
     child.on('close', (code) => {
       this.activeChildren.delete(child)
       if (code !== 0 && code !== null) {
-        this.spawnError = `\`mtplx serve\` exited with code ${code}. Check MTPLX logs.`
+        const why = errorFromOutput(this.state.log ?? [])
+        this.spawnError = why
+          ? `\`mtplx serve\` exited with code ${code}: ${why}`
+          : `\`mtplx serve\` exited with code ${code}. Check MTPLX logs.`
         console.error(`[MTPLXDaemon] ${this.spawnError}`)
       } else {
         console.log(`[MTPLXDaemon] mtplx serve exited (code=${code}).`)
@@ -380,6 +400,7 @@ export class MTPLXDaemonManager extends EventEmitter {
 
   private transition(phase: DaemonPhase, error: string | null = null): void {
     this.state = {
+      ...this.state, // model / command / log survive every phase: the connecting screen shows the load as it happens
       phase,
       error: phase === 'error' ? error : null,
       stderr: phase === 'error' ? this.state.stderr : null

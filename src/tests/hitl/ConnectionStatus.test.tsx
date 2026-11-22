@@ -273,3 +273,66 @@ describe('offline overlay — ways out', () => {
     expect(onContinue).toHaveBeenCalled()
   })
 })
+
+// ─── What the app tried: model, command, server output ───────────────────────
+
+describe('offline / connecting — model, command and server output', () => {
+  const api = (window as any).api
+  const mtplxDefault = api.getMtplxDaemonState
+  afterEach(() => {
+    api.getMtplxDaemonState = mtplxDefault
+    delete api.getDaemonState
+    delete api.onDaemonStateChange
+  })
+
+  it('MTPLX: shows the model it tried, the command and the output, with the daemon\'s reason', async () => {
+    api.getMtplxDaemonState = () => Promise.resolve({
+      phase: 'error', stderr: null,
+      error: '`mtplx serve` exited with code 1: model is not available locally',
+      model: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed',
+      command: '/Users/x/.mtplx/bin/mtplx serve --port 8000 --no-stats-footer',
+      log: ['error: model is not available locally', 'try: mtplx pull Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed'],
+    })
+    await renderOverlay('mtplx', 'offline')
+
+    await screen.findByText('Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed')
+    expect(screen.getByText('$ /Users/x/.mtplx/bin/mtplx serve --port 8000 --no-stats-footer')).toBeTruthy()
+    expect(screen.getByText('try: mtplx pull Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed')).toBeTruthy()
+    expect(screen.getByText(/exited with code 1: model is not available locally/)).toBeTruthy()
+    // The server's output replaces the generic steps.
+    expect(screen.queryByText('Open the MTPLX app')).toBeNull()
+  })
+
+  it('LM Studio: the same, from the lms daemon', async () => {
+    api.getDaemonState = () => Promise.resolve({
+      phase: 'error', stderr: null, error: 'lms load exited with code 1: Model not found',
+      model: 'bogus/model', command: 'lms load bogus/model',
+      log: ['$ lms load bogus/model', 'Error: Model not found'],
+    })
+    api.onDaemonStateChange = () => () => {}
+    await renderOverlay('lmstudio', 'offline')
+
+    await screen.findByText('bogus/model')
+    expect(screen.getByText('$ lms load bogus/model')).toBeTruthy()
+    expect(screen.getByText('Error: Model not found')).toBeTruthy()
+  })
+
+  it('connecting: streams the output while the server loads', async () => {
+    api.getMtplxDaemonState = () => Promise.resolve({
+      phase: 'starting-server', stderr: null, error: null, model: 'org/m',
+      command: 'mtplx serve --port 8000', log: ['Loading weights for org/m'],
+    })
+    await renderOverlay('mtplx', 'connecting')
+
+    await screen.findByText('Loading weights for org/m')
+    expect(screen.getByText('Connecting to MTPLX')).toBeTruthy()
+    expect(screen.getByText('org/m')).toBeTruthy()
+  })
+
+  it('no output yet: the steps stay, and the panel says so', async () => {
+    await renderOverlay('lmstudio', 'offline')
+    await screen.findByText('LM Studio Offline')
+    expect(screen.getByText('Open LM Studio')).toBeTruthy()
+    expect(screen.getByText('No output yet.')).toBeTruthy()
+  })
+})

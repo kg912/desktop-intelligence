@@ -27,6 +27,8 @@ const small =
 interface Props {
   provider: BackendProvider
   mtplxBaseUrl: string
+  /** The local server's daemon state, owned by ConnectionStatus (which also shows its error and output). */
+  daemon?: DaemonState | null
   onRetry: () => void
   /** Leave the overlay and use the app without a model (Settings stays reachable). */
   onContinue?: () => void
@@ -34,7 +36,7 @@ interface Props {
   onAdoptModel?: (model: string) => void
 }
 
-export function ConnectionRecovery({ provider, mtplxBaseUrl, onRetry, onContinue, onAdoptModel }: Props) {
+export function ConnectionRecovery({ provider, mtplxBaseUrl, daemon = null, onRetry, onContinue, onAdoptModel }: Props) {
   const [other, setOther] = useState<BackendProvider | ''>('')
   const [switching, setSwitching] = useState(false)
   const options = SELECTABLE_PROVIDERS.filter((p) => p !== provider)
@@ -51,8 +53,8 @@ export function ConnectionRecovery({ provider, mtplxBaseUrl, onRetry, onContinue
   }
 
   return (
-    <div className="w-full mt-5 flex flex-col gap-4 text-left">
-      {provider === 'mtplx' && <MtplxRecovery baseUrl={mtplxBaseUrl} onRetry={onRetry} onAdoptModel={onAdoptModel} />}
+    <div className="w-full flex flex-col gap-4 text-left">
+      {provider === 'mtplx' && <MtplxRecovery baseUrl={mtplxBaseUrl} daemon={daemon} onRetry={onRetry} onAdoptModel={onAdoptModel} />}
 
       <div className="flex flex-col gap-2 pt-4 border-t border-surface-border/60">
         <p className="text-xs text-content-tertiary">Use something else</p>
@@ -83,25 +85,14 @@ export function ConnectionRecovery({ provider, mtplxBaseUrl, onRetry, onContinue
   )
 }
 
-function MtplxRecovery({ baseUrl, onRetry, onAdoptModel }: { baseUrl: string; onRetry: () => void; onAdoptModel?: (m: string) => void }) {
+function MtplxRecovery({ baseUrl, daemon, onRetry, onAdoptModel }: { baseUrl: string; daemon: DaemonState | null; onRetry: () => void; onAdoptModel?: (m: string) => void }) {
   const [url, setUrl] = useState(baseUrl)
   const [found, setFound] = useState<FoundServer[] | null>(null)
   const [finding, setFinding] = useState(false)
-  const [daemon, setDaemon] = useState<DaemonState | null>(null)
   const [binPath, setBinPath] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => setUrl(baseUrl), [baseUrl])
-
-  // The daemon's own words ("the mtplx command was not found", "exited with code 1") beat a generic "not running".
-  useEffect(() => {
-    let off: (() => void) | undefined
-    try {
-      void Promise.resolve(window.api.getMtplxDaemonState?.()).then((s) => s && setDaemon(s)).catch(() => undefined)
-      off = window.api.onMtplxDaemonStateChange?.(setDaemon)
-    } catch { /* preload without the daemon API */ }
-    return () => off?.()
-  }, [])
 
   const find = useCallback(async (): Promise<void> => {
     setFinding(true)
@@ -139,10 +130,6 @@ function MtplxRecovery({ baseUrl, onRetry, onAdoptModel }: { baseUrl: string; on
 
   return (
     <div className="flex flex-col gap-3">
-      {daemon?.phase === 'error' && daemon.error && (
-        <p className="text-xs text-content-tertiary leading-relaxed">{daemon.error}</p>
-      )}
-
       <div className="flex flex-col gap-1.5">
         <p className="text-xs text-content-tertiary">Server address</p>
         <div className="flex items-center gap-2">

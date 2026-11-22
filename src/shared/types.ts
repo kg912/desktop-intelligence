@@ -40,6 +40,12 @@ export interface DaemonState {
   phase:  DaemonPhase
   error:  string | null
   stderr: string | null
+  /** The model the app asked for (lms load) or the server reported (mtplx serve). */
+  model?:   string | null
+  /** The last command the app ran, e.g. "mtplx serve --port 8000 --no-stats-footer". */
+  command?: string | null
+  /** Recent stdout+stderr lines (ANSI stripped, capped), shown on the offline / connecting screen. */
+  log?:     string[]
 }
 
 // --- Chat ---

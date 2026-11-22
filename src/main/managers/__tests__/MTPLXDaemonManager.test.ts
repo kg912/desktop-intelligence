@@ -591,6 +591,57 @@ describe('start() — spawn fails', () => {
     expect(mgr.getState().error).toContain('exited with code 1')
   })
 
+  it('a missing model: the error, model, command and output come from what mtplx printed (seen 2026-11-22)', async () => {
+    mockAxiosGet.mockRejectedValue(new Error('ECONNREFUSED'))
+    mockSpawn.mockImplementation(() => {
+      const child = makePersistentChild()
+      queueMicrotask(() => {
+        child.stdout.emit('data', Buffer.from(
+          '\x1b[1m│    Profile  turbo                                        │\x1b[0m\n' +
+          '│    Loading  Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed  │\n\n' +
+          'error: model is not available locally\n' +
+          'model: Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed\n' +
+          'try: mtplx pull Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed\n' +
+          'try: mtplx models\n',
+        ))
+        child.emit('close', 1)
+      })
+      return child
+    })
+
+    const mgr = new MTPLXDaemonManager()
+    await mgr.start()
+    const s = mgr.getState()
+
+    expect(s.phase).toBe('error')
+    expect(s.error).toBe(
+      '`mtplx serve` exited with code 1: model is not available locally. ' +
+      'Try: mtplx pull Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed or mtplx models',
+    )
+    expect(s.model).toBe('Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed')
+    expect(s.command).toBe('/opt/homebrew/bin/mtplx serve --port 8000 --no-stats-footer')
+    expect(s.log).toHaveLength(6)
+    expect(s.log!.join('\n')).not.toContain('\x1b')
+  })
+
+  it('shows the saved chat model until the server reports one, and a retry starts a fresh log', async () => {
+    mockReadSettings.mockReturnValue({ mtplxModel: 'qwen-27b' })
+    mockAxiosGet.mockRejectedValue(new Error('ECONNREFUSED'))
+    mockSpawn.mockImplementation(() => {
+      const child = makePersistentChild()
+      queueMicrotask(() => { child.stdout.emit('data', Buffer.from('booting\n')); child.emit('close', 1) })
+      return child
+    })
+
+    const mgr = new MTPLXDaemonManager()
+    await mgr.start()
+    expect(mgr.getState().model).toBe('qwen-27b')
+    expect(mgr.getState().log).toEqual(['booting'])
+
+    await mgr.retry()
+    expect(mgr.getState().log).toEqual(['booting'])
+  })
+
   it('leaves spawnedByUs false when the spawn itself failed', async () => {
     mockAxiosGet.mockRejectedValue(new Error('ECONNREFUSED'))
     mockSpawn.mockImplementation(() => makeFakeChild(1))
