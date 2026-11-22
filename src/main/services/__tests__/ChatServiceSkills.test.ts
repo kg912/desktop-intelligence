@@ -72,14 +72,14 @@ describe('index and load_skill offering', () => {
   it('no skills service: BASE then the date line; no eligible skills: CORE then the date line; never load_skill', async () => {
     await send()
     expect(toolNames(bodies()[0])).toEqual(['get_ticker_price', 'get_stock_chart'])
-    expect(bodies()[0].messages[0].content.startsWith(BASE_SYSTEM_PROMPT + '\n\nCurrent date and time:')).toBe(true)
+    expect(bodies()[0].messages[0].content.startsWith(BASE_SYSTEM_PROMPT + '\n\nCurrent date:')).toBe(true)
     box.svc = makeService().svc
     builtinsOff(box.svc) // built-ins are indexed by default since SKILLS_SPEC_V2
     mockFetch.mockClear()
     await send()
     const b = bodies()[0]
     expect(toolNames(b)).toEqual(['get_ticker_price', 'get_stock_chart'])
-    expect(b.messages[0].content.startsWith(CORE_SYSTEM_PROMPT + '\n\nCurrent date and time:')).toBe(true)
+    expect(b.messages[0].content.startsWith(CORE_SYSTEM_PROMPT + '\n\nCurrent date:')).toBe(true)
   })
 
   it('with a skill: load_skill is last in tools and the SKILLS block sits between the core and the date line', async () => {
@@ -90,7 +90,7 @@ describe('index and load_skill offering', () => {
     expect(b.tool_choice).toBe('auto')
     const sys: string = b.messages[0].content
     expect(sys.startsWith(`${CORE_SYSTEM_PROMPT}\n\nSKILLS\n`)).toBe(true)
-    expect(sys.indexOf('- weekly-report: Use when weekly-report is needed.')).toBeLessThan(sys.indexOf('Current date and time:'))
+    expect(sys.indexOf('- weekly-report: Use when weekly-report is needed.')).toBeLessThan(sys.indexOf('Current date:'))
   })
 
   it('default: CORE plus the built-ins in the index; master switch off or the dev monolith switch: BASE', async () => {
@@ -118,7 +118,7 @@ describe('index and load_skill offering', () => {
     await send()
     const sys: string = bodies()[0].messages[0].content
     expect(sys.indexOf('[Skill: weekly-report]\nGroup by project.')).toBeGreaterThan(sys.indexOf('- weekly-report: '))
-    expect(sys.indexOf('[Skill: weekly-report]')).toBeLessThan(sys.indexOf('Current date and time:'))
+    expect(sys.indexOf('[Skill: weekly-report]')).toBeLessThan(sys.indexOf('Current date:'))
   })
 })
 

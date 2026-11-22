@@ -41,19 +41,44 @@
 import { spawn, execFileSync, ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
 import { existsSync } from 'fs'
+import { homedir } from 'os'
 import axios from 'axios'
 import type { DaemonState, DaemonPhase } from '../../shared/types'
 import { readSettings } from '../services/SettingsStore'
 
-const MTPLX_CANDIDATES = [
-  '/opt/homebrew/bin/mtplx',  // Homebrew, Apple Silicon
-  '/usr/local/bin/mtplx',     // Homebrew, Intel
-  'mtplx',                    // PATH fallback
-]
+// A GUI-launched Electron app does NOT inherit the shell's PATH (it gets launchd's /usr/bin:/bin:/usr/sbin:/sbin), so
+// `which mtplx` only ever finds what is in those directories. MTPLX installed with pipx/uv/pip lives in ~/.local/bin or a
+// Python bin dir, which is why the daemon "stopped starting" for anyone who moved off Homebrew. Look in the usual places,
+// then ask the user's own login shell, and let Settings override all of it (mtplxBinaryPath).
+function mtplxCandidates(): string[] {
+  const home = homedir()
+  return [
+    '/opt/homebrew/bin/mtplx',                                   // Homebrew, Apple Silicon
+    '/usr/local/bin/mtplx',                                      // Homebrew, Intel
+    `${home}/.local/bin/mtplx`,                                  // pipx / uv tool / pip --user
+    `${home}/.mtplx/bin/mtplx`,                                  // MTPLX's own install directory
+    '/Applications/MTPLX.app/Contents/Resources/bin/mtplx',      // bundled with the app
+    '/Applications/MTPLX.app/Contents/MacOS/mtplx',
+    `${home}/Applications/MTPLX.app/Contents/Resources/bin/mtplx`,
+    'mtplx',                                                     // PATH (rarely useful from a GUI launch)
+  ]
+}
+
+/** PATH for the child: the app's own plus the places a Python/Homebrew install puts its helpers. */
+function childPath(): string {
+  const home = homedir()
+  return [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', `${home}/.local/bin`].filter(Boolean).join(':')
+}
 
 const MTPLX_DEFAULT_BASE_URL = 'http://localhost:8000'
 const MTPLX_DEFAULT_PORT     = 8000
 const PREFLIGHT_TIMEOUT_MS   = 4_000
+/**
+ * How long a cold `mtplx serve` may take to answer /health. It loads the model before it listens, and a 27B model with
+ * MTP weights takes well over the 10 s this used to allow — the daemon was reported as failed (and the offline screen
+ * shown) while MTPLX was still loading. Polling stops early if the process dies or cannot be spawned.
+ */
+export const MTPLX_READY_TIMEOUT_MS = 90_000
 
 /**
  * Parse the port out of the saved mtplxBaseUrl. Falls back to 8000 when the
@@ -135,10 +160,23 @@ export class MTPLXDaemonManager extends EventEmitter {
     this.mtplxBin = this.findMtplxBinary()
 
     if (!this.mtplxBin) {
-      // mtplx CLI not installed — that's fine, the MTPLX GUI app may already be
-      // running its server. Fall through to pure HTTP polling in
-      // mtplxConnectionManager.
-      console.log('[MTPLXDaemon] mtplx binary not found — skipping daemon management, relying on HTTP poll.')
+      // No CLI found. The MTPLX app may still be serving, so check that first: a server that is up is simply attached to
+      // (and never stopped by us). Only when nothing answers do we say so — loudly, with where we looked, instead of
+      // sitting in 'idle' forever with no explanation (what the offline screen used to do).
+      this.spawnError = null
+      this.transition('preflight')
+      const port = this.resolvePort()
+      if (await this.pingServer(port)) {
+        this.spawnedByUs = false
+        console.log(`[MTPLXDaemon] No mtplx binary, but a server is already answering on port ${port} — attaching.`)
+        this.transition('ready')
+        return
+      }
+      const msg =
+        `No MTPLX server is answering on port ${port} and the mtplx command was not found, so Desktop Intelligence cannot start it. ` +
+        'Start serving in the MTPLX app, or set the path to the mtplx command in Backend settings.'
+      console.warn(`[MTPLXDaemon] ${msg} Looked in: ${this.lookedIn().join(', ')}`)
+      this.transition('error', msg)
       return
     }
 
@@ -248,7 +286,7 @@ export class MTPLXDaemonManager extends EventEmitter {
     }
   }
 
-  private async waitForServerUp(port: number, maxAttempts = 20, intervalMs = 500): Promise<void> {
+  private async waitForServerUp(port: number, intervalMs = 500, maxAttempts = Math.ceil(MTPLX_READY_TIMEOUT_MS / intervalMs)): Promise<void> {
     for (let i = 0; i < maxAttempts; i++) {
       if (await this.pingServer(port)) return
       // The spawn failed outright or the server died — no point polling out the
@@ -285,7 +323,7 @@ export class MTPLXDaemonManager extends EventEmitter {
 
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env }
+      env: { ...process.env, PATH: childPath() }
     })
 
     this.activeChildren.add(child)
@@ -354,10 +392,28 @@ export class MTPLXDaemonManager extends EventEmitter {
   // Binary discovery
   // ----------------------------------------------------------------
 
+  /** Every place findMtplxBinary() looks, for the log and the error message. */
+  private lookedIn(): string[] {
+    return [this.savedBinaryPath(), ...mtplxCandidates().filter((c) => c !== 'mtplx'), 'PATH', 'login shell'].filter((x): x is string => !!x)
+  }
+
+  private savedBinaryPath(): string | null {
+    try {
+      const p = readSettings().mtplxBinaryPath
+      return typeof p === 'string' && p.trim() ? p.trim() : null
+    } catch {
+      return null
+    }
+  }
+
   private findMtplxBinary(): string | null {
-    for (const candidate of MTPLX_CANDIDATES) {
+    // 1. An explicit path from Settings wins. A saved path that no longer exists falls through rather than failing.
+    const saved = this.savedBinaryPath()
+    if (saved && existsSync(saved)) return saved
+
+    // 2. Known install locations, then PATH.
+    for (const candidate of mtplxCandidates()) {
       if (candidate === 'mtplx') {
-        // PATH lookup — try to locate via `which`
         try {
           const result = execFileSync('which', ['mtplx'], { encoding: 'utf8', timeout: 2000 })
           const path = result.trim()
@@ -367,6 +423,16 @@ export class MTPLXDaemonManager extends EventEmitter {
         return candidate
       }
     }
+
+    // 3. The user's own shell: it has the PATH their terminal has (pyenv, conda, uv, nvm...), which a GUI launch lacks.
+    //    -i makes zsh read .zshrc, where most of those are set up. Take the last absolute path it prints (rc files can
+    //    chatter), and only if it exists.
+    try {
+      const shell = process.env.SHELL || '/bin/zsh'
+      const out = execFileSync(shell, ['-ilc', 'command -v mtplx'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] })
+      const last = out.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('/')).pop()
+      if (last && existsSync(last)) return last
+    } catch { /* not found, or the shell timed out */ }
     return null
   }
 }

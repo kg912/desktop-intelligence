@@ -17,15 +17,24 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import { ConnectionStatus } from '../../renderer/src/components/ConnectionStatus'
 import type { BackendProvider, ModelStatus } from '../../shared/types'
 
 const mockGetBackendSettings = vi.fn()
+const mockSaveBackend = vi.fn().mockResolvedValue(undefined)
+const mockFindServers = vi.fn().mockResolvedValue([])
+const mockRestart = vi.fn().mockResolvedValue(undefined)
 
 if (typeof window !== 'undefined') {
   (window as any).api = {
     getBackendSettings: (...args: any[]) => mockGetBackendSettings(...args),
+    saveBackendSettings: (...a: any[]) => mockSaveBackend(...a),
+    findMtplxServers: (...a: any[]) => mockFindServers(...a),
+    retryMtplxDaemon: () => Promise.resolve(),
+    getMtplxDaemonState: () => Promise.resolve({ phase: 'error', error: 'No MTPLX server is answering on port 8000 and the mtplx command was not found.' }),
+    onMtplxDaemonStateChange: () => () => {},
+    restartApp: (...a: any[]) => mockRestart(...a),
   }
 }
 
@@ -183,5 +192,84 @@ describe('overlay visibility by provider', () => {
 
     // Falls back to the LM Studio default rather than blanking the overlay.
     await screen.findByText('Connecting to LM Studio')
+  })
+})
+
+
+// ─── Recovery panel: the overlay is no longer a dead end ─────────────────────
+
+describe('offline overlay — ways out', () => {
+  beforeEach(() => {
+    mockSaveBackend.mockClear(); mockFindServers.mockReset().mockResolvedValue([]); mockRestart.mockClear()
+  })
+
+  it('MTPLX: shows the daemon error and lets the user fix the address', async () => {
+    const onRetry = vi.fn()
+    mockGetBackendSettings.mockResolvedValue(backendSettings('mtplx', 'http://localhost:8000'))
+    render(<ConnectionStatus status="offline" error="x" onRetry={onRetry} />)
+    await screen.findByText(/mtplx command was not found/)
+    const input = await screen.findByLabelText('MTPLX server address')
+    fireEvent.change(input, { target: { value: 'http://127.0.0.1:8123' } })
+    fireEvent.click(screen.getByText('Save and retry'))
+    await waitFor(() => expect(mockSaveBackend).toHaveBeenCalledWith({ mtplxBaseUrl: 'http://127.0.0.1:8123' }))
+    await waitFor(() => expect(onRetry).toHaveBeenCalled())
+  })
+
+  it('MTPLX: finds a server on another port and adopts its address and model', async () => {
+    mockFindServers.mockResolvedValue([{ port: 8123, baseUrl: 'http://127.0.0.1:8123', models: ['qwen-27b'], command: 'mtplx', likelyMtplx: true, unsafePort: false }])
+    const onAdoptModel = vi.fn()
+    mockGetBackendSettings.mockResolvedValue(backendSettings('mtplx'))
+    render(<ConnectionStatus status="offline" error="x" onRetry={() => {}} onAdoptModel={onAdoptModel} />)
+    fireEvent.click(await screen.findByText('Use this'))
+    await waitFor(() => expect(mockSaveBackend).toHaveBeenCalledWith({ mtplxBaseUrl: 'http://127.0.0.1:8123', mtplxModel: 'qwen-27b' }))
+    await waitFor(() => expect(onAdoptModel).toHaveBeenCalledWith('qwen-27b'))
+  })
+
+  it('MTPLX: a server on a blocked port is explained, not offered', async () => {
+    mockFindServers.mockResolvedValue([{ port: 6000, baseUrl: 'http://127.0.0.1:6000', models: [], command: 'mtplx', likelyMtplx: true, unsafePort: true }])
+    mockGetBackendSettings.mockResolvedValue(backendSettings('mtplx'))
+    render(<ConnectionStatus status="offline" error="x" onRetry={() => {}} />)
+    await screen.findByText(/port 6000, but that port is blocked/)
+    expect(screen.queryByText('Use this')).toBeNull()
+  })
+
+  it('MTPLX: offers a path field when the mtplx command was not found', async () => {
+    mockGetBackendSettings.mockResolvedValue(backendSettings('mtplx'))
+    render(<ConnectionStatus status="offline" error="x" onRetry={() => {}} />)
+    const input = await screen.findByLabelText('Path to the mtplx command')
+    fireEvent.change(input, { target: { value: '/Users/x/.local/bin/mtplx' } })
+    fireEvent.click(screen.getByText('Save and start'))
+    await waitFor(() => expect(mockSaveBackend).toHaveBeenCalledWith({ mtplxBinaryPath: '/Users/x/.local/bin/mtplx' }))
+  })
+
+  it('any local backend: can switch to another provider and restart', async () => {
+    mockGetBackendSettings.mockResolvedValue(backendSettings('lmstudio'))
+    render(<ConnectionStatus status="offline" error="x" onRetry={() => {}} />)
+    const select = await screen.findByLabelText('Switch backend')
+    expect((select as HTMLSelectElement).querySelector('option[value="lmstudio"]')).toBeNull()
+    fireEvent.change(select, { target: { value: 'ollama' } })
+    fireEvent.click(screen.getByText('Switch and restart'))
+    await waitFor(() => expect(mockSaveBackend).toHaveBeenCalledWith({ provider: 'ollama' }))
+    await waitFor(() => expect(mockRestart).toHaveBeenCalled())
+  })
+
+  it('"Continue without a model" appears only when the host provides onContinue, and calls it', async () => {
+    mockGetBackendSettings.mockResolvedValue(backendSettings('lmstudio'))
+    const { unmount } = render(<ConnectionStatus status="offline" error="x" onRetry={() => {}} />)
+    await screen.findByLabelText('Switch backend')
+    expect(screen.queryByText('Continue without a model')).toBeNull()
+    unmount()
+    const onContinue = vi.fn()
+    render(<ConnectionStatus status="offline" error="x" onRetry={() => {}} onContinue={onContinue} />)
+    fireEvent.click(await screen.findByText('Continue without a model'))
+    expect(onContinue).toHaveBeenCalled()
+  })
+
+  it('the connecting screen also has the escape, so a slow cold start never traps the user', async () => {
+    mockGetBackendSettings.mockResolvedValue(backendSettings('mtplx'))
+    const onContinue = vi.fn()
+    render(<ConnectionStatus status="connecting" error={null} onRetry={() => {}} onContinue={onContinue} />)
+    fireEvent.click(await screen.findByText('Continue without a model'))
+    expect(onContinue).toHaveBeenCalled()
   })
 })

@@ -82,6 +82,9 @@ const api = {
   retryMtplxDaemon: (): Promise<DaemonState> =>
     ipcRenderer.invoke(IPC_CHANNELS.MTPLX_DAEMON_RETRY),
 
+  findMtplxServers: (): Promise<Array<{ port: number; baseUrl: string; models: string[]; command: string; likelyMtplx: boolean; unsafePort: boolean }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.MTPLX_FIND_SERVERS),
+
   onMtplxDaemonStateChange: (cb: (s: DaemonState) => void): (() => void) => {
     const h = (_: Electron.IpcRendererEvent, s: DaemonState): void => cb(s)
     ipcRenderer.on(IPC_CHANNELS.MTPLX_DAEMON_STATE_CHANGE, h)

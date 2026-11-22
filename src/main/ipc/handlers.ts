@@ -7,7 +7,8 @@ import { IPC_CHANNELS, providerToSave } from '../../shared/types'
 import { modelConnectionManager, mtplxConnectionManager } from '../managers/ModelConnectionManager'
 import { lmsDaemonManager, findLmsBinary } from '../managers/LMSDaemonManager'
 import { mtplxDaemonManager } from '../managers/MTPLXDaemonManager'
-import { describeUnsafePort } from '../../shared/unsafePorts'
+import { describeUnsafePort, portFromUrl } from '../../shared/unsafePorts'
+import { findLocalServers } from '../services/mtplxDiscovery'
 import { chatService } from '../services/ChatService'
 import { processFile } from '../services/FileProcessorService'
 
@@ -277,6 +278,12 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     }
     await mtplxDaemonManager.retry()
     return mtplxDaemonManager.getState()
+  })
+
+  // Where is MTPLX actually listening? Used by the offline screen when the saved address is wrong.
+  ipcMain.handle(IPC_CHANNELS.MTPLX_FIND_SERVERS, async () => {
+    const saved = readSettings().mtplxBaseUrl
+    return findLocalServers((saved ? portFromUrl(saved) : null) ?? undefined)
   })
 
   mtplxDaemonManager.on('stateChange', (state: DaemonState) =>
@@ -1100,12 +1107,13 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
       openrouterReasoningEffort:    s.openrouterReasoningEffort   ?? 'auto',
       mtplxBaseUrl:      s.mtplxBaseUrl     ?? 'http://localhost:8000',
       mtplxModel:        s.mtplxModel       ?? '',
+      mtplxBinaryPath:   s.mtplxBinaryPath  ?? '',
     }
   })
 
   ipcMain.handle(
     IPC_CHANNELS.SETTINGS_SAVE_BACKEND,
-    async (_, patch: { provider?: string; nvidiaApiKey?: string; nvidiaModel?: string; ollamaApiKey?: string; ollamaModel?: string; ollamaBaseUrl?: string; openrouterApiKey?: string; openrouterModel?: string; openrouterReasoningEffort?: string; mtplxBaseUrl?: string; mtplxModel?: string }) => {
+    async (_, patch: { provider?: string; nvidiaApiKey?: string; nvidiaModel?: string; ollamaApiKey?: string; ollamaModel?: string; ollamaBaseUrl?: string; openrouterApiKey?: string; openrouterModel?: string; openrouterReasoningEffort?: string; mtplxBaseUrl?: string; mtplxModel?: string; mtplxBinaryPath?: string }) => {
       // A hidden provider (DISABLED_PROVIDERS) is never saved as the selection; its key and model fields are kept.
       const chosen = providerToSave(patch.provider)
       if (chosen.rejected) console.warn(`[Settings] provider "${patch.provider}" is not available — selection unchanged`)
@@ -1121,6 +1129,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         openrouterReasoningEffort: patch.openrouterReasoningEffort,
         mtplxBaseUrl:              patch.mtplxBaseUrl,
         mtplxModel:                patch.mtplxModel,
+        mtplxBinaryPath:           patch.mtplxBinaryPath,
       }) as Parameters<typeof writeSettings>[0])
     },
   )

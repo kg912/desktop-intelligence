@@ -59,7 +59,7 @@ vi.mock('../../services/SettingsStore', () => ({
   readSettings: () => mockReadSettings(),
 }))
 
-import { MTPLXDaemonManager, resolveMtplxPort } from '../MTPLXDaemonManager'
+import { MTPLXDaemonManager, MTPLX_READY_TIMEOUT_MS, resolveMtplxPort } from '../MTPLXDaemonManager'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -395,9 +395,9 @@ describe('start() — server spawned but /health never answers', () => {
   /** Runs start() to completion by advancing past the whole /health poll window. */
   async function startBurningPollWindow(mgr: MTPLXDaemonManager): Promise<void> {
     const pending = mgr.start()
-    // 20 attempts × 500ms, plus slack. advanceTimersByTimeAsync flushes the
+    // 90 s of 500 ms attempts (MTPLX_READY_TIMEOUT_MS), plus slack. advanceTimersByTimeAsync flushes the
     // microtask queue between ticks so the awaited axios rejections settle.
-    await vi.advanceTimersByTimeAsync(11_000)
+    await vi.advanceTimersByTimeAsync(MTPLX_READY_TIMEOUT_MS + 1_000)
     await pending
   }
 
@@ -469,12 +469,31 @@ describe('start() — mtplx binary not installed', () => {
     mockExecFileSync.mockImplementation(() => { throw new Error('not found') })
   })
 
-  it('does not spawn anything and stays idle — HTTP polling takes over', async () => {
+  it('nothing answering: spawns nothing and reports an error that names the port and the Settings override', async () => {
+    mockAxiosGet.mockRejectedValue(new Error('ECONNREFUSED'))
+    mockReadSettings.mockReturnValue({ mtplxBaseUrl: 'http://localhost:8123' })
     const mgr = new MTPLXDaemonManager()
     await mgr.start()
 
     expect(mockSpawn).not.toHaveBeenCalled()
-    expect(mgr.getState().phase).toBe('idle')
+    expect(mgr.getState().phase).toBe('error')
+    expect(mgr.getState().error).toContain('port 8123')
+    expect(mgr.getState().error).toContain('mtplx command was not found')
+    expect(mgr.getState().error).toContain('Backend settings')
+    expect(mgr.didSpawnServer()).toBe(false)
+  })
+
+  it('a server already answering (the MTPLX app) is attached to: ready, nothing spawned, never stopped', async () => {
+    serverUp()
+    const mgr = new MTPLXDaemonManager()
+    await mgr.start()
+
+    expect(mockSpawn).not.toHaveBeenCalled()
+    expect(mgr.getState().phase).toBe('ready')
+    expect(mgr.didSpawnServer()).toBe(false)
+    mockExecFileSync.mockClear()
+    await mgr.shutdown()
+    expect(mockExecFileSync).not.toHaveBeenCalled()
   })
 
   it('shutdown() no-ops when the binary was never resolved', async () => {
@@ -484,6 +503,67 @@ describe('start() — mtplx binary not installed', () => {
 
     await expect(mgr.shutdown()).resolves.toBeUndefined()
     expect(mockExecFileSync).not.toHaveBeenCalled()
+  })
+})
+
+// ─── Binary discovery ─────────────────────────────────────────────────────────
+
+describe('binary discovery', () => {
+  const PYENV = '/Users/someone/.pyenv/shims/mtplx'
+  const spawnedBin = (): string => mockSpawn.mock.calls[0][0] as string
+
+  beforeEach(() => {
+    serverDownThenUp()
+    mockSpawn.mockImplementation(() => makePersistentChild())
+  })
+
+  it('a path saved in Settings wins over every default location', async () => {
+    mockReadSettings.mockReturnValue({ mtplxBinaryPath: '/custom/mtplx' })
+    mockExistsSync.mockImplementation((p: string) => p === '/custom/mtplx' || p === '/opt/homebrew/bin/mtplx')
+    await new MTPLXDaemonManager().start()
+    expect(spawnedBin()).toBe('/custom/mtplx')
+  })
+
+  it('a saved path that no longer exists falls through to the default locations', async () => {
+    mockReadSettings.mockReturnValue({ mtplxBinaryPath: '/gone/mtplx' })
+    await new MTPLXDaemonManager().start()
+    expect(spawnedBin()).toBe('/opt/homebrew/bin/mtplx')
+  })
+
+  it('finds a pipx / uv install in ~/.local/bin, which a GUI launch has no PATH entry for', async () => {
+    mockExistsSync.mockImplementation((p: string) => p.endsWith('/.local/bin/mtplx'))
+    await new MTPLXDaemonManager().start()
+    expect(spawnedBin().endsWith('/.local/bin/mtplx')).toBe(true)
+  })
+
+  it('asks the login shell last, takes the final absolute path it prints, and checks it exists', async () => {
+    mockExistsSync.mockImplementation((p: string) => p === PYENV)
+    mockExecFileSync.mockImplementation((cmd: string) => {
+      if (cmd === 'which') throw new Error('not found')
+      return `some rc file noise\n${PYENV}\n`
+    })
+    await new MTPLXDaemonManager().start()
+    expect(spawnedBin()).toBe(PYENV)
+    const shellCall = mockExecFileSync.mock.calls.find((c) => c[0] !== 'which')!
+    expect(shellCall[1]).toEqual(['-ilc', 'command -v mtplx'])
+  })
+
+  it('a shell answer that is not an existing file is ignored', async () => {
+    mockExistsSync.mockReturnValue(false)
+    mockExecFileSync.mockImplementation((cmd: string) => { if (cmd === 'which') throw new Error('x'); return 'mtplx not found\n/nonexistent/mtplx\n' })
+    mockAxiosGet.mockReset().mockRejectedValue(new Error('ECONNREFUSED'))
+    const mgr = new MTPLXDaemonManager()
+    await mgr.start()
+    expect(mockSpawn).not.toHaveBeenCalled()
+    expect(mgr.getState().phase).toBe('error')
+  })
+
+  it('the spawned server gets a PATH that includes Homebrew and ~/.local/bin', async () => {
+    await new MTPLXDaemonManager().start()
+    const env = (mockSpawn.mock.calls[0][2] as { env: Record<string, string> }).env
+    expect(env.PATH).toContain('/opt/homebrew/bin')
+    expect(env.PATH).toContain('/usr/local/bin')
+    expect(env.PATH).toContain('/.local/bin')
   })
 })
 

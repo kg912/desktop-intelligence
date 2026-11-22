@@ -83,6 +83,8 @@ export interface AppSettings {
   openrouterReasoningEffort?: string
   /** MTPLX base URL. Defaults to http://localhost:8000 — the port is user-configurable in MTPLX. */
   mtplxBaseUrl?: string
+  /** Absolute path to the `mtplx` command. Optional override for when it is installed somewhere the app cannot find. */
+  mtplxBinaryPath?: string
   /** MTPLX model identifier e.g. "Qwen3-30B-A3B-MLX-4bit" */
   mtplxModel?: string
   /** When true, full session logs are captured to disk. Default: false */
@@ -112,6 +114,11 @@ export interface AppSettings {
   fsAccess?: FsAccessSettings
   /** Project instructions and web_fetch (sanitizeAgentToolsSettings fills defaults: both on). */
   agentTools?: AgentToolsSettings
+  /**
+   * MCP tool deferral (toolDeferral.ts): 'auto' (default) sends only a name index plus load_tools when the MCP schemas
+   * would cost more than ~1,500 tokens; 'on' always defers; 'off' sends every schema every request (the old behaviour).
+   */
+  mcpToolDeferral?: 'auto' | 'on' | 'off'
   /** Agent Skills framework (sanitizeSkillsSettings fills defaults). */
   skills?: import('../../shared/skills').SkillsSettings
 }

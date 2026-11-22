@@ -141,7 +141,14 @@ BANNED: ASCII trees (├──, └──) — use \`\`\`mermaid mindmap instead
  * so models reason from today rather than their training cutoff. Uses the
  * process's local timezone — always call it in Electron, never in the sandbox.
  */
-export function currentDateTimeLine(now: Date = new Date()): string {
+export function currentDateTimeLine(now: Date = new Date(), opts: { time?: boolean } = {}): string {
+  // Date only (time: false) is what single chats send: the system message is the start of the prompt, so a line that
+  // changes every minute made every request after the first minute a prefix-cache miss (a local server re-reads the whole
+  // prompt, a cloud provider bills it uncached). A date-only line changes once a day.
+  if (opts.time === false) {
+    const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(now).find((p) => p.type === "timeZoneName")?.value;
+    return `Current date: ${now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}${zone ? ` (${zone})` : ""}.`;
+  }
   return `Current date and time: ${now.toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",

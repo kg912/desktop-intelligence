@@ -23,6 +23,8 @@ function MainApp() {
   const { setSelectedModel } = useModelStore()
 
   const [appVisible,  setAppVisible]  = useState(false)
+  // "Continue without a model" on the connection screen: the user chose to enter the app with the backend down.
+  const [skipOverlay, setSkipOverlay] = useState(false)
   const [firstLaunch, setFirstLaunch] = useState<boolean | null>(null)
   const [daemonState, setDaemonState] = useState<DaemonState>({
     phase: 'idle', error: null, stderr: null
@@ -78,12 +80,12 @@ function MainApp() {
 
   // Show app shell once model is ready
   useEffect(() => {
-    if (status === 'ready' && !appVisible) {
-      const t = setTimeout(() => setAppVisible(true), 300)
+    if ((status === 'ready' || skipOverlay) && !appVisible) {
+      const t = setTimeout(() => setAppVisible(true), skipOverlay ? 0 : 300)
       return () => clearTimeout(t)
     }
     return undefined
-  }, [status, appVisible])
+  }, [status, appVisible, skipOverlay])
 
   // Daemon error banner state
   useEffect(() => {
@@ -113,7 +115,13 @@ function MainApp() {
         <FirstLaunchModal onComplete={handleFirstLaunchComplete} />
       ) : (
         /* ── Connection overlay (returning users only) ── */
-        <ConnectionStatus status={status} error={error} onRetry={retry} />
+        <ConnectionStatus
+          status={skipOverlay ? 'ready' : status}
+          error={error}
+          onRetry={retry}
+          onContinue={() => setSkipOverlay(true)}
+          onAdoptModel={setSelectedModel}
+        />
       )}
 
       {/* ── Daemon error banner — disabled (P1 OPEN: never clears after recovery) ── */}

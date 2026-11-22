@@ -40,6 +40,10 @@ import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedT
 import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine, monolithPrompt } from "./SystemPromptService";
 import { sanitizeSkillsSettings } from "../../shared/skills";
 import { LOAD_SKILL_TOOL, LOAD_SKILL_TOOL_NAME, type TurnContext } from "./skills/SkillService";
+import {
+  LOAD_TOOLS_TOOL, LOAD_TOOLS_TOOL_NAME, activeMcpTools, buildNotLoadedMessage, buildToolIndex, getLoadedTools,
+  loadResultText, loadedFromHistory, markToolsLoaded, resolveLoadRequest, sanitizeToolDeferralMode, shouldDefer,
+} from "./toolDeferral";
 import { withSkills, skillDrafts, skillScripts } from "./skills/skillServiceInstance";
 import { RUN_SKILL_SCRIPT_TOOL, RUN_SKILL_SCRIPT_TOOL_NAME } from "./skills/SkillScriptRunner";
 import { SAVE_SKILL_DRAFT_TOOL, SAVE_SKILL_DRAFT_TOOL_NAME } from "./skills/SkillDrafts";
@@ -1508,7 +1512,22 @@ export class ChatService {
     const skillsThisTurn = new Set([...(payload.skillContext ?? "").matchAll(/\[Skill: ([a-z0-9-]+)\]/g)].map((m) => m[1]));
     // The builder's one tool (SKILLS §08): offered only on turns where the skill-builder skill is loaded.
     let builderActive = !!payload.skillContext?.includes("[Skill: skill-builder]");
-    const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext, skillIndex);
+    // MCP tool deferral (toolDeferral.ts): above a token threshold the MCP schemas are not sent; the system prompt gets a
+    // name-only index and the model loads what it needs with load_tools. Decided once per request, from the servers' schemas.
+    const mcpAtStart = mcpServerManager.getToolSchemas();
+    const deferMcp = shouldDefer(
+      sanitizeToolDeferralMode(appSettings.mcpToolDeferral),
+      mcpAtStart.length,
+      mcpAtStart.length ? countTokens(JSON.stringify(mcpAtStart)) : 0,
+    );
+    const mcpToolIndex = deferMcp ? buildToolIndex(mcpAtStart) : null;
+    // Tools loaded so far in this chat, plus any the conversation already called (restores state after a restart).
+    const loadedMcpNow = (): Set<string> => {
+      const set = getLoadedTools(payload.chatId);
+      for (const n of loadedFromHistory(payload.messages as Array<{ role?: string; tool_calls?: Array<{ function?: { name?: string } }> }>, mcpServerManager.getToolSchemas())) set.add(n);
+      return set;
+    };
+    const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext, skillIndex, mcpToolIndex);
     const builtMessages = applyThinkingPrefix(
       _rawBuilt,
       payload.thinkingMode,
@@ -1680,7 +1699,8 @@ export class ChatService {
             TICKER_TOOL,
             STOCK_CHART_TOOL,
             ...fsToolService.getToolSchemas(payload.chatId ?? ""),
-            ...mcpTools,
+            ...activeMcpTools(mcpTools, deferMcp, deferMcp ? loadedMcpNow() : new Set<string>()),
+            ...(deferMcp ? [LOAD_TOOLS_TOOL] : []),
             ...(skillIndex ? [LOAD_SKILL_TOOL] : []),
             // SKILLS_SPEC_V2 §05/§09: only with scripts on and a loaded skill in this chat that bundles a script.
             ...(skillIndex && sanitizeSkillsSettings(appSettings.skills).scriptsEnabled && withSkills(false, (s) => s.hasLoadedScripts(payload.chatId, skillCtx, skillsThisTurn)) ? [RUN_SKILL_SCRIPT_TOOL] : []),
@@ -1694,7 +1714,11 @@ export class ChatService {
               skillIndex: skillIndex ? countTokens(skillIndex) : 0,
               skillBodies: payload.skillContext ? countTokens(payload.skillContext) : 0,
               tools: allTools.length ? countTokens(JSON.stringify(allTools)) : 0,
+              // What the MCP servers would have cost if sent in full, and whether they were deferred (0 saved = not deferred).
+              mcpFull: mcpTools.length ? countTokens(JSON.stringify(mcpTools)) : 0,
+              mcpDeferred: deferMcp ? 1 : 0,
             };
+            console.log(`[ChatService] prompt breakdown (tokens, approx): ${JSON.stringify(breakdown)}`);
             this._obsCapture({ type: "prompt_breakdown", payload: breakdown, ts: Date.now() });
             withSkills(null, (s) => s.noteBreakdown(breakdown));
           }
@@ -2515,7 +2539,10 @@ export class ChatService {
               //     understands it must not retry the same unregistered call
               //   - preserve wire-format validity (every tool_call_id gets a tool result)
               if (!validToolNames.has(toolName)) {
-                const correction = buildUnregisteredToolMessage(toolName, validToolNames)
+                // A tool that is listed under MCP TOOLS but not loaded yet gets a pointed hint, not the registered-tools list.
+                const correction = deferMcp && mcpServerManager.getToolSchemas().some((t) => t.function.name === toolName)
+                  ? buildNotLoadedMessage(toolName)
+                  : buildUnregisteredToolMessage(toolName, validToolNames)
                 console.warn(
                   `[ChatService] ⛔ Tool registry screen blocked "${toolName}" — not in session schema. Correction fed back to model.`,
                 )
@@ -2549,6 +2576,20 @@ export class ChatService {
                 const draftToModel = toModelToolContent(result, getToolResultLimit());
                 this._obsCapture({ type: "tool_result", payload: { toolName, result: draftToModel.content }, ts: Date.now() });
                 currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: draftToModel.content } as { role: string; content: string }];
+                continue;
+              }
+
+              // ── load_tools (toolDeferral.ts): makes listed MCP tools callable from the next request. Internal bookkeeping:
+              // no pill, no search round. The schemas arrive through toolsPayload on the next loop iteration.
+              if (toolName === LOAD_TOOLS_TOOL_NAME) {
+                const a = ((): Record<string, unknown> => { try { return JSON.parse(argsRaw || "{}"); } catch { return {}; } })();
+                const resolution = resolveLoadRequest(mcpServerManager.getToolSchemas(), a);
+                const before = loadedMcpNow();
+                markToolsLoaded(payload.chatId, resolution.matched.map((t) => t.function.name));
+                this._obsCapture({ type: "tool_call", payload: { toolName, args: a }, ts: Date.now() });
+                const loadText = loadResultText(resolution, before);
+                this._obsCapture({ type: "tool_result", payload: { toolName, result: loadText }, ts: Date.now() });
+                currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: loadText } as { role: string; content: string }];
                 continue;
               }
 
@@ -3045,6 +3086,7 @@ export class ChatService {
     isCloud = false,
     projectContext: string | null = null,
     skillIndex: string | null = null,
+    mcpToolIndex: string | null = null,
   ): Array<{ role: string; content: string | ContentPart[] }> {
     const msgs: Array<{ role: string; content: string | ContentPart[] }> = [];
 
@@ -3055,14 +3097,15 @@ export class ChatService {
 
     // Inject current date so models use the right year in search queries and
     // time-sensitive reasoning — training cutoff is no longer the reference.
-    const DATE_INJECTION = currentDateTimeLine();
+    const DATE_INJECTION = currentDateTimeLine(undefined, { time: false });
 
     // Skills (SKILLS_SPEC_V2 §04): CORE plus the SKILLS block by default. BASE (the monolith) only with skills off, the
     // skills service unavailable (skillIndex null), or the dev switch for the §10 evaluation. The block sits right
     // after the core, before the date line, so it stays in the cached prefix (the date line changes every minute).
     const skillsCfg = sanitizeSkillsSettings(appSettings.skills);
     const corePrompt = skillsCfg.enabled && skillIndex !== null && !monolithPrompt() ? CORE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT;
-    const systemParts: string[] = skillIndex ? [corePrompt, skillIndex, DATE_INJECTION] : [corePrompt, DATE_INJECTION];
+    // Stable parts first, in the cached prefix: core, skills index, MCP tool index. The date line changes once a day.
+    const systemParts: string[] = [corePrompt, ...(skillIndex ? [skillIndex] : []), ...(mcpToolIndex ? [mcpToolIndex] : []), DATE_INJECTION];
     // FILE ACCESS rules only when file tools are offered (chats without pay nothing).
     const fsChatId = payload.chatId ?? "";
     if (fsToolService.getToolSchemas(fsChatId).length > 0) {

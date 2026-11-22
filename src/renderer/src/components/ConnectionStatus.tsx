@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Wifi, WifiOff, RefreshCw, AlertCircle } from 'lucide-react'
 import type { ModelStatus, BackendProvider } from '../../../shared/types'
+import { ConnectionRecovery } from './ConnectionRecovery'
 
 // Cloud backends never poll a local server — the main process returns a
 // synthetic 'ready' state for them, so the overlay must never appear.
@@ -75,10 +76,12 @@ function LoadingView() {
 
 function ConnectingView({
   label,
-  hostDisplay
+  hostDisplay,
+  onContinue
 }: {
   label:       string
   hostDisplay: string
+  onContinue?: () => void
 }) {
   return (
     <div className="flex flex-col items-center gap-6">
@@ -118,6 +121,15 @@ function ConnectingView({
             />
           ))}
         </motion.div>
+        {/* A cold start can take a minute (the model loads before the server listens): never trap the user behind it. */}
+        {onContinue && (
+          <button
+            onClick={onContinue}
+            className="mt-4 text-xs text-content-tertiary hover:text-content-secondary underline underline-offset-2"
+          >
+            Continue without a model
+          </button>
+        )}
       </div>
     </div>
   )
@@ -128,12 +140,18 @@ function OfflineView({
   error,
   onRetry,
   provider,
-  label
+  label,
+  mtplxBaseUrl,
+  onContinue,
+  onAdoptModel
 }: {
   error:    string | null
   onRetry:  () => void
   provider: BackendProvider
   label:    string
+  mtplxBaseUrl: string
+  onContinue?: () => void
+  onAdoptModel?: (model: string) => void
 }) {
   return (
     <div className="flex flex-col items-center gap-6">
@@ -191,6 +209,14 @@ function OfflineView({
         <RefreshCw className="w-4 h-4" />
         Retry Connection
       </button>
+
+      <ConnectionRecovery
+        provider={provider}
+        mtplxBaseUrl={mtplxBaseUrl}
+        onRetry={onRetry}
+        onContinue={onContinue}
+        onAdoptModel={onAdoptModel}
+      />
     </div>
   )
 }
@@ -206,12 +232,18 @@ interface ConnectionStatusProps {
   status:    ModelStatus
   error:     string | null
   onRetry:   () => void
+  /** Leave the overlay and use the app without a model. Omitted = no escape link (tests, print view). */
+  onContinue?:   () => void
+  /** A found server brought its own model name; let the app show it. */
+  onAdoptModel?: (model: string) => void
 }
 
 export function ConnectionStatus({
   status,
   error,
-  onRetry
+  onRetry,
+  onContinue,
+  onAdoptModel
 }: ConnectionStatusProps) {
   const [provider, setProvider]         = useState<BackendProvider>('lmstudio')
   const [mtplxBaseUrl, setMtplxBaseUrl] = useState(MTPLX_DEFAULT_BASE_URL)
@@ -269,9 +301,12 @@ export function ConnectionStatus({
               style={{ boxShadow: '0 24px 64px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03)' }}
             >
               {status === 'loading'    && <LoadingView />}
-              {status === 'connecting' && <ConnectingView label={label} hostDisplay={hostDisplay} />}
+              {status === 'connecting' && <ConnectingView label={label} hostDisplay={hostDisplay} onContinue={onContinue} />}
               {status === 'offline'    && (
-                <OfflineView error={error} onRetry={onRetry} provider={provider} label={label} />
+                <OfflineView
+                  error={error} onRetry={onRetry} provider={provider} label={label}
+                  mtplxBaseUrl={mtplxBaseUrl} onContinue={onContinue} onAdoptModel={onAdoptModel}
+                />
               )}
             </motion.div>
           </AnimatePresence>
