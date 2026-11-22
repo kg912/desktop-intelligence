@@ -72,6 +72,7 @@ import { randomUUID } from 'crypto'
 import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
+import { normalizeMtplxBaseUrl } from '../services/providerEndpoint'
 import { mcpServerManager } from '../services/McpServerManager'
 
 // ── Settings helpers (module-level, used by the two Settings handlers) ──────
@@ -285,6 +286,11 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     const saved = readSettings().mtplxBaseUrl
     return findLocalServers((saved ? portFromUrl(saved) : null) ?? undefined)
   })
+
+  ipcMain.handle(IPC_CHANNELS.MTPLX_LIST_MODELS, async () => ({
+    ...(await mtplxDaemonManager.listInstalledModels()),
+    selected: readSettings().mtplxServeModel || null,
+  }))
 
   mtplxDaemonManager.on('stateChange', (state: DaemonState) =>
     send(IPC_CHANNELS.MTPLX_DAEMON_STATE_CHANGE, state)
@@ -1108,12 +1114,13 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
       mtplxBaseUrl:      s.mtplxBaseUrl     ?? 'http://localhost:8000',
       mtplxModel:        s.mtplxModel       ?? '',
       mtplxBinaryPath:   s.mtplxBinaryPath  ?? '',
+      mtplxServeModel:   s.mtplxServeModel  ?? '',
     }
   })
 
   ipcMain.handle(
     IPC_CHANNELS.SETTINGS_SAVE_BACKEND,
-    async (_, patch: { provider?: string; nvidiaApiKey?: string; nvidiaModel?: string; ollamaApiKey?: string; ollamaModel?: string; ollamaBaseUrl?: string; openrouterApiKey?: string; openrouterModel?: string; openrouterReasoningEffort?: string; mtplxBaseUrl?: string; mtplxModel?: string; mtplxBinaryPath?: string }) => {
+    async (_, patch: { provider?: string; nvidiaApiKey?: string; nvidiaModel?: string; ollamaApiKey?: string; ollamaModel?: string; ollamaBaseUrl?: string; openrouterApiKey?: string; openrouterModel?: string; openrouterReasoningEffort?: string; mtplxBaseUrl?: string; mtplxModel?: string; mtplxBinaryPath?: string; mtplxServeModel?: string }) => {
       // A hidden provider (DISABLED_PROVIDERS) is never saved as the selection; its key and model fields are kept.
       const chosen = providerToSave(patch.provider)
       if (chosen.rejected) console.warn(`[Settings] provider "${patch.provider}" is not available — selection unchanged`)
@@ -1127,9 +1134,10 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         openrouterApiKey:          patch.openrouterApiKey,
         openrouterModel:           patch.openrouterModel,
         openrouterReasoningEffort: patch.openrouterReasoningEffort,
-        mtplxBaseUrl:              patch.mtplxBaseUrl,
+        mtplxBaseUrl:              patch.mtplxBaseUrl === undefined ? undefined : normalizeMtplxBaseUrl(patch.mtplxBaseUrl),
         mtplxModel:                patch.mtplxModel,
         mtplxBinaryPath:           patch.mtplxBinaryPath,
+        mtplxServeModel:           patch.mtplxServeModel,
       }) as Parameters<typeof writeSettings>[0])
     },
   )
@@ -1156,7 +1164,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_MTPLX_MODELS, async (_, baseUrl?: string) => {
     const s = readSettings()
-    const url = (baseUrl ?? s.mtplxBaseUrl ?? 'http://localhost:8000').replace(/\/$/, '')
+    const url = normalizeMtplxBaseUrl(baseUrl ?? s.mtplxBaseUrl)
 
     // Checked before the request: fetch refuses blocked ports outright, and its
     // failure ("fetch failed" / cause "bad port") gives the user nothing to act

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Search, Play, Check } from 'lucide-react'
-import { SELECTABLE_PROVIDERS, type BackendProvider, type DaemonState } from '../../../shared/types'
+import { SELECTABLE_PROVIDERS, type BackendProvider, type DaemonState, type MtplxInstalledModel } from '../../../shared/types'
 
 /**
  * Ways out of the offline screen. It used to be a dead end: a full-screen overlay with one Retry button, no hint which
@@ -106,6 +106,41 @@ function MtplxRecovery({ baseUrl, daemon, onRetry, onAdoptModel }: { baseUrl: st
   }, [])
   useEffect(() => { void find() }, [find])
 
+  // Model packs on disk: the way out when MTPLX's default model is not downloaded.
+  const [installed, setInstalled] = useState<{ models: MtplxInstalledModel[]; selected: string | null; error: string | null } | null>(null)
+  const [pick, setPick] = useState('')
+  useEffect(() => {
+    void Promise.resolve(window.api.listMtplxModels?.())
+      .then((r) => r && setInstalled(r))
+      .catch(() => setInstalled({ models: [], selected: null, error: 'Could not list the downloaded models.' }))
+  }, [])
+  const packs = installed?.models ?? []
+  const has = (id: string | null | undefined): id is string => !!id && packs.some((m) => m.repoId === id)
+  // Saved choice, else the model it just tried (when that one is on disk), else the first downloaded one.
+  const chosen = pick || (has(installed?.selected) ? installed!.selected! : has(daemon?.model) ? daemon!.model! : packs[0]?.repoId ?? '')
+  const triedMissing = !!daemon?.model && installed !== null && !has(daemon.model) && /not available locally|not cached/i.test(daemon.error ?? '')
+
+  /** Start `mtplx serve --model <chosen>`, then point chat at whatever the new server serves. */
+  const loadModel = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      // The old chat id belongs to the old model; cleared, the app adopts the new server's id here or at next launch.
+      await window.api.saveBackendSettings({ mtplxServeModel: chosen, mtplxModel: '' })
+      // Resolves once the server answers (or fails) — a 27B model can take a minute.
+      const s = await window.api.retryMtplxDaemon?.().catch(() => undefined)
+      if (s?.phase === 'ready') {
+        const served = (await window.api.getMtplxModels(url.trim() || baseUrl).catch(() => null))?.models?.[0]
+        if (served) {
+          await window.api.saveBackendSettings({ mtplxModel: served })
+          onAdoptModel?.(served)
+        }
+      }
+      onRetry()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const apply = async (patch: { mtplxBaseUrl?: string; mtplxModel?: string; mtplxBinaryPath?: string }): Promise<void> => {
     setBusy(true)
     try {
@@ -130,6 +165,35 @@ function MtplxRecovery({ baseUrl, daemon, onRetry, onAdoptModel }: { baseUrl: st
 
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <p className="text-xs text-content-tertiary">Model to load</p>
+        {packs.length > 0 ? (
+          <div className="flex items-center gap-2">
+            <select aria-label="MTPLX model to load" value={chosen} onChange={(e) => setPick(e.target.value)} className={field}>
+              {packs.map((m) => (
+                <option key={m.repoId} value={m.repoId}>
+                  {m.repoId.split('/').pop()}{m.sizeGb ? ` · ${Math.round(m.sizeGb)} GB` : ''}
+                </option>
+              ))}
+            </select>
+            <button className={`${small} flex items-center gap-1.5`} disabled={busy || !chosen} onClick={() => void loadModel()}>
+              <Play className="w-3 h-3" />
+              {busy ? 'Starting…' : 'Load and start'}
+            </button>
+          </div>
+        ) : installed !== null && (
+          <p className="text-xs text-content-muted leading-relaxed">
+            {installed.error ?? 'No MTPLX models are downloaded yet.'} Download one in the MTPLX app, or run{' '}
+            <span className="font-mono text-content-secondary">mtplx pull {daemon?.model ?? '<org/repo>'}</span>.
+          </p>
+        )}
+        {triedMissing && packs.length > 0 && (
+          <p className="text-xs text-content-muted leading-relaxed">
+            {daemon!.model!.split('/').pop()} is not downloaded. Pick a model you have, or download it in the MTPLX app.
+          </p>
+        )}
+      </div>
+
       <div className="flex flex-col gap-1.5">
         <p className="text-xs text-content-tertiary">Server address</p>
         <div className="flex items-center gap-2">

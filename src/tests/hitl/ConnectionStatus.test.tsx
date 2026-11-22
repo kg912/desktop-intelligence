@@ -336,3 +336,48 @@ describe('offline / connecting — model, command and server output', () => {
     expect(screen.getByText('No output yet.')).toBeTruthy()
   })
 })
+
+// ─── Model picker: recover from a model that is not downloaded ───────────────
+
+describe('offline overlay — pick a downloaded model and start it', () => {
+  const api = (window as any).api
+  const saved = { ...api }
+  afterEach(() => { Object.assign(api, saved); delete api.listMtplxModels; delete api.getMtplxModels })
+
+  it('preselects a downloaded model when the one it tried is missing, starts it, and adopts the served id', async () => {
+    api.getMtplxDaemonState = () => Promise.resolve({
+      phase: 'error', stderr: null, error: '`mtplx serve` exited with code 1: model is not available locally',
+      model: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed', command: 'mtplx serve', log: ['error: model is not available locally'],
+    })
+    api.listMtplxModels = () => Promise.resolve({
+      models: [{ repoId: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality', sizeGb: 29.97 }], selected: null, error: null,
+    })
+    const retry = vi.fn().mockResolvedValue({ phase: 'ready', error: null, stderr: null })
+    api.retryMtplxDaemon = retry
+    api.getMtplxModels = vi.fn().mockResolvedValue({ models: ['mtplx-qwen38-27b-optimized-quality'], error: null })
+    const onAdoptModel = vi.fn()
+    const onRetry = vi.fn()
+    mockGetBackendSettings.mockResolvedValue(backendSettings('mtplx'))
+    render(<ConnectionStatus status="offline" error={null} onRetry={onRetry} onAdoptModel={onAdoptModel} />)
+
+    const select = await screen.findByLabelText('MTPLX model to load') as HTMLSelectElement
+    expect(select.value).toBe('Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality')
+    expect(screen.getByText(/Qwen3.8-27B-MTPLX-Optimized-Speed is not downloaded/)).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Load and start'))
+    await waitFor(() => expect(mockSaveBackend).toHaveBeenCalledWith({ mtplxServeModel: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality', mtplxModel: '' }))
+    await waitFor(() => expect(onAdoptModel).toHaveBeenCalledWith('mtplx-qwen38-27b-optimized-quality'))
+    expect(retry).toHaveBeenCalled()
+    expect(mockSaveBackend).toHaveBeenCalledWith({ mtplxModel: 'mtplx-qwen38-27b-optimized-quality' })
+    expect(onRetry).toHaveBeenCalled()
+  })
+
+  it('nothing downloaded: says so and gives the pull command', async () => {
+    api.getMtplxDaemonState = () => Promise.resolve({ phase: 'error', stderr: null, error: 'x', model: 'org/m', command: null, log: [] })
+    api.listMtplxModels = () => Promise.resolve({ models: [], selected: null, error: null })
+    await renderOverlay('mtplx', 'offline')
+    await screen.findByText(/No MTPLX models are downloaded yet/)
+    expect(screen.getByText('mtplx pull org/m')).toBeTruthy()
+    expect(screen.queryByLabelText('MTPLX model to load')).toBeNull()
+  })
+})

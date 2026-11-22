@@ -39,6 +39,7 @@ import { EventEmitter } from 'events'
 const mockAxiosGet    = vi.fn()
 const mockSpawn       = vi.fn()
 const mockExecFileSync = vi.fn()
+const mockExecFile    = vi.fn()
 const mockExistsSync  = vi.fn()
 const mockReadSettings = vi.fn()
 
@@ -49,6 +50,7 @@ vi.mock('axios', () => ({
 vi.mock('child_process', () => ({
   spawn:        (...args: unknown[]) => mockSpawn(...args),
   execFileSync: (...args: unknown[]) => mockExecFileSync(...args),
+  execFile:     (...args: unknown[]) => mockExecFile(...args),
 }))
 
 vi.mock('fs', () => ({
@@ -664,5 +666,49 @@ describe('start() — spawn fails', () => {
     await mgr.shutdown()
 
     expect(mockExecFileSync).not.toHaveBeenCalled()
+  })
+})
+
+// ─── Model picker: which model `mtplx serve` loads ────────────────────────────
+
+describe('model selection', () => {
+  it('passes --model when a model was picked, and shows it before the server prints anything', async () => {
+    mockReadSettings.mockReturnValue({ mtplxServeModel: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality', mtplxModel: 'old-id' })
+    serverDownThenUp()
+    mockSpawn.mockImplementation(() => makePersistentChild())
+    const mgr = new MTPLXDaemonManager()
+    await mgr.start()
+
+    expect(mockSpawn.mock.calls[0][1]).toEqual(
+      ['serve', '--port', '8000', '--no-stats-footer', '--model', 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality'])
+    expect(mgr.getState().model).toBe('Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality')
+  })
+
+  it('no pick: MTPLX chooses (no --model)', async () => {
+    serverDownThenUp()
+    mockSpawn.mockImplementation(() => makePersistentChild())
+    await new MTPLXDaemonManager().start()
+    expect(mockSpawn.mock.calls[0][1]).not.toContain('--model')
+  })
+
+  it('listInstalledModels reads `mtplx models --json` (shape seen with MTPLX 2.13.0)', async () => {
+    mockExecFile.mockImplementation((_bin: string, args: string[], _o: unknown, cb: (e: Error | null, out: string) => void) => {
+      expect(args).toEqual(['models', '--json'])
+      cb(null, JSON.stringify({ cache_dir: '/x', models: [
+        { repo_id: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality', size_gb: 29.973, path: '/x/a' },
+        { path: '/x/broken' },
+      ] }))
+    })
+    expect(await new MTPLXDaemonManager().listInstalledModels()).toEqual({
+      models: [{ repoId: 'Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality', sizeGb: 29.973 }], error: null,
+    })
+  })
+
+  it('listInstalledModels reports a failure or a missing binary instead of throwing', async () => {
+    mockExecFile.mockImplementation((_b: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) => cb(new Error('boom'), ''))
+    expect((await new MTPLXDaemonManager().listInstalledModels()).error).toContain('boom')
+    mockExistsSync.mockReturnValue(false)
+    mockExecFileSync.mockImplementation(() => { throw new Error('not found') })
+    expect(await new MTPLXDaemonManager().listInstalledModels()).toMatchObject({ models: [] })
   })
 })

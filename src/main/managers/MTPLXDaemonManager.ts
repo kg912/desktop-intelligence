@@ -38,12 +38,12 @@
  *   4. Cleanup    → on quit, `mtplx stop` — but ONLY if we started the server
  */
 
-import { spawn, execFileSync, ChildProcess } from 'child_process'
+import { spawn, execFile, execFileSync, ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import axios from 'axios'
-import type { DaemonState, DaemonPhase } from '../../shared/types'
+import type { DaemonState, DaemonPhase, MtplxInstalledModel } from '../../shared/types'
 import { readSettings } from '../services/SettingsStore'
 import { appendOutput, errorFromOutput, mtplxModelFromOutput, throttle } from './daemonOutput'
 
@@ -158,6 +158,27 @@ export class MTPLXDaemonManager extends EventEmitter {
     return { ...this.state }
   }
 
+  /**
+   * Model packs MTPLX has on disk, for the offline screen's model picker. Never throws: a missing binary or a failing
+   * `mtplx models` comes back as `error` so the screen can say why the list is empty.
+   */
+  async listInstalledModels(): Promise<{ models: MtplxInstalledModel[]; error: string | null }> {
+    const bin = this.mtplxBin ?? this.findMtplxBinary()
+    if (!bin) return { models: [], error: 'The mtplx command was not found.' }
+    try {
+      const out = await new Promise<string>((resolve, reject) =>
+        execFile(bin, ['models', '--json'], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PATH: childPath() } },
+          (err, stdout) => (err ? reject(err) : resolve(String(stdout)))))
+      const parsed = JSON.parse(out) as { models?: Array<{ repo_id?: unknown; size_gb?: unknown }> }
+      const models = (parsed.models ?? [])
+        .filter((m): m is { repo_id: string; size_gb?: unknown } => typeof m.repo_id === 'string')
+        .map((m) => ({ repoId: m.repo_id, sizeGb: typeof m.size_gb === 'number' ? m.size_gb : null }))
+      return { models, error: null }
+    } catch (e) {
+      return { models: [], error: `\`mtplx models\` failed: ${e instanceof Error ? e.message : String(e)}` }
+    }
+  }
+
   /** Exposed for tests and diagnostics — did this instance start the server? */
   didSpawnServer(): boolean {
     return this.spawnedByUs
@@ -168,9 +189,9 @@ export class MTPLXDaemonManager extends EventEmitter {
    * There is no modelId parameter — DI does not drive MTPLX's model selection.
    */
   async start(): Promise<void> {
-    // Until the server prints which model it loads, show the one chat requests from it.
+    // Until the server prints which model it loads, show the one we start it with, else the one chat requests from it.
     let saved: string | null = null
-    try { saved = readSettings().mtplxModel || null } catch { /* defaults */ }
+    try { const s = readSettings(); saved = s.mtplxServeModel || s.mtplxModel || null } catch { /* defaults */ }
     this.state = { ...this.state, model: saved, command: null, log: [] }
     this.mtplxBin = this.findMtplxBinary()
 
@@ -333,6 +354,10 @@ export class MTPLXDaemonManager extends EventEmitter {
     // --no-stats-footer suppresses MTPLX's live-updating terminal dashboard,
     // which would otherwise flood the piped stdout with redraw sequences.
     const args = ['serve', '--port', String(port), '--no-stats-footer']
+    // The model picked on the offline screen; without it MTPLX loads its own default, which may not be downloaded.
+    let serveModel = ''
+    try { serveModel = readSettings().mtplxServeModel ?? '' } catch { /* defaults */ }
+    if (serveModel) args.push('--model', serveModel)
 
     console.log(`[MTPLXDaemon] Spawning long-running server: ${bin} ${args.join(' ')}`)
     this.state = { ...this.state, command: `${bin} ${args.join(' ')}` }

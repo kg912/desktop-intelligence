@@ -398,6 +398,8 @@ export const IPC_CHANNELS = {
   MTPLX_DAEMON_RETRY:        'mtplxDaemon:retry',
   /** Look for a running MTPLX (or other OpenAI-compatible) server on this machine when the saved address is wrong. */
   MTPLX_FIND_SERVERS:        'mtplx:findServers',
+  /** Model packs MTPLX has on disk, and which one the app starts it with. */
+  MTPLX_LIST_MODELS:         'mtplx:listModels',
 
   CHAT_SEND:              'chat:send',
   CHAT_STREAM_CHUNK:      'chat:streamChunk',
@@ -1386,6 +1388,14 @@ export interface BackendSettings {
   mtplxBinaryPath?:           string
   /** MTPLX model identifier as reported by GET /v1/models (Qwen3-family only). */
   mtplxModel:                 string
+  /** Model pack the app starts `mtplx serve` with (repo id from `mtplx models`); '' = MTPLX's default. */
+  mtplxServeModel?:           string
+}
+
+/** A model pack MTPLX has on disk (`mtplx models --json`). */
+export interface MtplxInstalledModel {
+  repoId: string
+  sizeGb: number | null
 }
 
 // --- Model selection & first-launch onboarding ---

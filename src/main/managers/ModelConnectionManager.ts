@@ -10,6 +10,7 @@ import type {
 // resolve in the packaged build, see progress.md row 89. SettingsStore imports only
 // electron/path/fs, so there is no import cycle back into this module.
 import { readSettings } from '../services/SettingsStore'
+import { normalizeMtplxBaseUrl } from '../services/providerEndpoint'
 // Safe direction: MTPLXDaemonManager imports SettingsStore/axios/child_process
 // only — it never imports this module, so there is no cycle.
 import { mtplxDaemonManager } from './MTPLXDaemonManager'
@@ -17,8 +18,6 @@ import { mtplxDaemonManager } from './MTPLXDaemonManager'
 /** LM Studio health-check endpoint. */
 const LMS_HEALTH_URL = 'http://localhost:1234/v1/models'
 
-/** MTPLX default base URL — overridden by the user-configurable mtplxBaseUrl setting. */
-const MTPLX_DEFAULT_BASE_URL = 'http://localhost:8000'
 
 // Poll aggressively when offline, back off when connected
 const POLL_INTERVAL_OFFLINE_MS  = 3_000   // 3s — quick reconnect detection
@@ -244,8 +243,7 @@ export const modelConnectionManager = new ModelConnectionManager(
 export const mtplxConnectionManager = new ModelConnectionManager(
   () => {
     // Re-read on every poll — the user can change the MTPLX port at runtime.
-    const base = readSettings().mtplxBaseUrl ?? MTPLX_DEFAULT_BASE_URL
-    return `${base.replace(/\/$/, '')}/v1/models`
+    return `${normalizeMtplxBaseUrl(readSettings().mtplxBaseUrl)}/v1/models`
   },
   'MTPLX',
   // Read the daemon's phase on demand rather than subscribing to 'stateChange':

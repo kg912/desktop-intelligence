@@ -27,12 +27,20 @@ export interface ProviderSettings {
   openrouterApiKey?: string
 }
 
+/**
+ * The MTPLX server origin+prefix without a trailing slash or `/v1`. The MTPLX app tells users to copy
+ * "http://127.0.0.1:8000/v1", and every caller appends `/v1/...` itself, so a saved `/v1` made every request a 404.
+ */
+export function normalizeMtplxBaseUrl(url: string | undefined | null): string {
+  return (url || MTPLX_DEFAULT_BASE_URL).trim().replace(/\/+$/, '').replace(/\/v1$/i, '') || MTPLX_DEFAULT_BASE_URL
+}
+
 /** The base URL the provider is reached at (what locality is computed from). */
 export function providerBaseUrl(provider: BackendProvider, s: ProviderSettings): string {
   if (provider === 'nvidia') return new URL(NVIDIA_ENDPOINT).origin
   if (provider === 'openrouter') return new URL(OPENROUTER_ENDPOINT).origin
   if (provider === 'ollama') return (s.ollamaBaseUrl || OLLAMA_DEFAULT_BASE_URL).replace(/\/$/, '')
-  if (provider === 'mtplx') return (s.mtplxBaseUrl || MTPLX_DEFAULT_BASE_URL).replace(/\/$/, '')
+  if (provider === 'mtplx') return normalizeMtplxBaseUrl(s.mtplxBaseUrl)
   return new URL(LMS_ENDPOINT).origin
 }
 

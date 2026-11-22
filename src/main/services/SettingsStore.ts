@@ -87,6 +87,8 @@ export interface AppSettings {
   mtplxBinaryPath?: string
   /** MTPLX model identifier e.g. "Qwen3-30B-A3B-MLX-4bit" */
   mtplxModel?: string
+  /** Model pack `mtplx serve --model` loads (a repo id from `mtplx models`). Unset = MTPLX's own default. */
+  mtplxServeModel?: string
   /** When true, full session logs are captured to disk. Default: false */
   observabilityEnabled?: boolean
   /** When true, rendered charts/images are embedded in log folders. Default: false */

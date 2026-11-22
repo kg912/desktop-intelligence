@@ -12,6 +12,7 @@ import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, Ski
 import type {
   ConnectionState,
   DaemonState,
+  MtplxInstalledModel,
   ChatSendPayload,
   GenerationStats,
   AttachmentFilePayload,
@@ -84,6 +85,10 @@ const api = {
 
   findMtplxServers: (): Promise<Array<{ port: number; baseUrl: string; models: string[]; command: string; likelyMtplx: boolean; unsafePort: boolean }>> =>
     ipcRenderer.invoke(IPC_CHANNELS.MTPLX_FIND_SERVERS),
+
+  /** Model packs on disk (`mtplx models --json`), and the one the app starts `mtplx serve` with. */
+  listMtplxModels: (): Promise<{ models: MtplxInstalledModel[]; selected: string | null; error: string | null }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.MTPLX_LIST_MODELS),
 
   onMtplxDaemonStateChange: (cb: (s: DaemonState) => void): (() => void) => {
     const h = (_: Electron.IpcRendererEvent, s: DaemonState): void => cb(s)
