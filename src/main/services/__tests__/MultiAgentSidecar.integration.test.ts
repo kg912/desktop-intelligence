@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   app: { getPath: (name: string) => (name === 'userData' ? '/tmp/di-sidecar-it-userdata' : '/tmp') },
 }))
 
-import { MultiAgentSidecarManager } from '../MultiAgentSidecarManager'
+import { MultiAgentSidecarManager, findFreePort } from '../MultiAgentSidecarManager'
 import { MultiAgentRunCoordinator } from '../MultiAgentRunCoordinator'
 import { McpDeniedError, McpServerManager } from '../McpServerManager'
 import { MultiAgentRunLogger, readRun, verifyRunDir } from '../MultiAgentRunLogger'
@@ -259,7 +259,7 @@ describe.skipIf(!ENABLED)('multi-agent sidecar — real process, real sandbox, f
 
   beforeAll(async () => {
     fake = await startFakeOpenRouter(scenario)
-    mgr = new MultiAgentSidecarManager({ healthIntervalMs: 60_000 })
+    mgr = new MultiAgentSidecarManager({ healthIntervalMs: 60_000, findPort: () => findFreePort(0) /* parallel suites race for 7823 */ })
     mgr.configure({
       scriptPath: SCRIPT,
       workspaceDir: mkdtempSync(join(tmpdir(), 'di-sidecar-it-')),
@@ -1162,7 +1162,7 @@ describe.skipIf(!ENABLED)('observability: sidecar call records (spec Phase 1)', 
 
   beforeAll(async () => {
     fake = await startFakeOpenRouter(scenario)
-    mgr = new MultiAgentSidecarManager({ healthIntervalMs: 60_000 })
+    mgr = new MultiAgentSidecarManager({ healthIntervalMs: 60_000, findPort: () => findFreePort(0) /* parallel suites race for 7823 */ })
     mgr.configure({ scriptPath: SCRIPT, workspaceDir: mkdtempSync(join(tmpdir(), 'di-sidecar-obs-')), pythonPath: PYTHON, openRouterBaseUrl: fake.url })
     mgr.on('obsRecord', ({ record }: { record: ObsRecord }) => records.push(record))
     await mgr.start()

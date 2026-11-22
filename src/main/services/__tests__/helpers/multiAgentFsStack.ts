@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import type { AgentEvent, MultiAgentConfig, McpToolPermissionRequest } from '../../../../shared/types'
-import { MultiAgentSidecarManager } from '../../MultiAgentSidecarManager'
+import { MultiAgentSidecarManager, findFreePort } from '../../MultiAgentSidecarManager'
 import { MultiAgentRunCoordinator, type CoordinatorDeps } from '../../MultiAgentRunCoordinator'
 import { McpServerManager } from '../../McpServerManager'
 import { srtBackend } from '../../sandbox/sandboxServiceInstance'
@@ -130,7 +130,7 @@ export async function startStack(o: {
   })
   const bridge = createWorkerFsBridge({ service: svc, authorize: (ctx) => mcp.authorizeWorkerFs(ctx) })
   const fake = await fakeOpenRouter(o.route)
-  const mgr = new MultiAgentSidecarManager({ healthIntervalMs: 60_000, spawnSidecar: async (spec) => (sidecarSpecs.push(spec), srtBackend.spawnPersistent(spec)) })
+  const mgr = new MultiAgentSidecarManager({ healthIntervalMs: 60_000, findPort: () => findFreePort(0) /* parallel suites race for 7823 */, spawnSidecar: async (spec) => (sidecarSpecs.push(spec), srtBackend.spawnPersistent(spec)) })
   mgr.configure({ scriptPath: SCRIPT, workspaceDir: mkdtempSync(join(tmpdir(), 'di-mafs-it-')), pythonPath: PYTHON, openRouterBaseUrl: fake.url })
   await mgr.start()
   const events: AgentEvent[] = []
