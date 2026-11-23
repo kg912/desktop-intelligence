@@ -132,14 +132,19 @@ describe('screen 1: all three layers', () => {
     expect(open).toHaveBeenCalledWith('scripts/fetch.py', 16)
   })
 
-  it('raw drawer: collapsed; opening it reads each model layer and shows the exact request and response', async () => {
+  it('raw drawer: collapsed; opening it lists each request as one line; a request expands to its exact request and response', async () => {
     await show()
     expect(api.skillsScanRaw).not.toHaveBeenCalled()
     const d = q('[data-raw]') as HTMLDetailsElement
     act(() => { d.open = true; fireEvent(d, new Event('toggle')) })
-    await waitFor(() => expect(d.textContent).toContain('{"answers":{}}'))
+    await waitFor(() => expect(d.querySelectorAll('[data-raw-row]')).toHaveLength(2))
     expect(api.skillsScanRaw.mock.calls).toEqual([['report-builder', 'jev'], ['report-builder', 'llm']])
-    expect(d.textContent).toContain('{"questions":{}}')
+    expect([...d.querySelectorAll('[data-raw-row] summary')].map((s) => s.textContent)).toEqual(['request 1 · SKILL.md', 'request 1 · SKILL.md'])
+    expect(d.textContent).not.toContain('{"answers":{}}') // bodies stay closed
+    const row = d.querySelector('[data-raw-row]') as HTMLDetailsElement
+    act(() => { row.open = true; fireEvent(row, new Event('toggle')) })
+    expect(row.textContent).toContain('{"questions":{}}')
+    expect(row.textContent).toContain('{"answers":{}}')
   })
 })
 

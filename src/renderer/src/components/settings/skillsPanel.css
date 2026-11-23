@@ -258,7 +258,8 @@
 .skp-disc { border: 0.5px solid rgba(255, 255, 255, 0.09); border-radius: 10px; background: #0c0c0c; margin-top: 12px; }
 .skp-dh { padding: 10px 13px; font: 11.5px ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.4); display: flex; justify-content: space-between; gap: 10px; cursor: pointer; }
 .skp-raw-layer { padding: 0 13px 13px; }
-.skp-raw-row { margin-top: 10px; }
+.skp-raw-row { margin-top: 6px; }
+.skp-raw-sum { cursor: pointer; }
 .skp-raw-h { display: flex; gap: 10px; align-items: center; font: 10px ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.28); margin-top: 6px; }
 .skp-raw { margin: 4px 0 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 10.5px/1.55 ui-monospace, Menlo, monospace; color: rgba(255, 255, 255, 0.5); background: #080808; border: 0.5px solid rgba(255, 255, 255, 0.06); border-radius: 6px; padding: 8px; }
 /* Scan with LLM (screens 3–5). */
