@@ -113,16 +113,37 @@ export class DecisionsClient {
   }
 }
 
-/** Splits text into ≤ max-byte chunks on line boundaries (a single over-long line is cut). */
+/** s in consecutive pieces of at most max UTF-8 bytes, never cut inside a character. */
+function byteSlices(s: string, max: number): string[] {
+  const out: string[] = []
+  let cur = '', n = 0
+  for (const ch of s) {
+    const b = Buffer.byteLength(ch)
+    if (n + b > max) { out.push(cur); cur = ''; n = 0 }
+    cur += ch; n += b
+  }
+  out.push(cur)
+  return out
+}
+
+/**
+ * Splits text into ≤ max-byte chunks on line boundaries. A single line longer than max (minified code, an encoded blob)
+ * becomes consecutive chunks of its own, so every byte is sent; it used to be cut to max bytes and the rest dropped.
+ */
 export function chunkText(text: string, max = CHUNK_BYTES): Array<{ text: string; startLine: number }> {
   const out: Array<{ text: string; startLine: number }> = []
   let cur = ''
   let start = 1
   let line = 1
   for (const l of text.split('\n')) {
-    const piece = Buffer.byteLength(l) > max ? Buffer.from(l).subarray(0, max - 1).toString() : l
-    if (cur && Buffer.byteLength(cur) + Buffer.byteLength(piece) + 1 > max) { out.push({ text: cur, startLine: start }); cur = ''; start = line }
-    cur = cur ? `${cur}\n${piece}` : piece
+    if (Buffer.byteLength(l) > max) {
+      if (cur) out.push({ text: cur, startLine: start })
+      for (const p of byteSlices(l, max)) out.push({ text: p, startLine: line })
+      cur = ''; start = ++line
+      continue
+    }
+    if (cur && Buffer.byteLength(cur) + Buffer.byteLength(l) + 1 > max) { out.push({ text: cur, startLine: start }); cur = ''; start = line }
+    cur = cur ? `${cur}\n${l}` : l
     line++
   }
   if (cur || !out.length) out.push({ text: cur, startLine: start })

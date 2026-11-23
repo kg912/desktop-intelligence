@@ -75,6 +75,18 @@ describe('layer 2 helpers', () => {
     expect(s.at(-1)!.endLine).toBe(200)
   })
 
+  it('a single line longer than a chunk is split, never truncated: every byte is sent, no character is cut', () => {
+    // A minified script or encoded blob on one line: whatever sat past the first 28 KB was dropped and never scanned.
+    const long = 'é'.repeat(20_000) + 'PAYLOAD_AT_THE_END'
+    const text = ['first line', long, 'last line'].join('\n')
+    const c = chunkText(text)
+    expect(c.every((x) => Buffer.byteLength(x.text) <= CHUNK_BYTES)).toBe(true)
+    expect(c.some((x) => x.text.includes('PAYLOAD_AT_THE_END'))).toBe(true)
+    expect(c.map((x) => x.text).join('')).toBe(text.replace(/\n/g, ''))
+    expect(c.some((x) => x.text.includes('\uFFFD'))).toBe(false)
+    expect(c.map((x) => x.startLine)).toEqual([1, 2, 2, 3])
+  })
+
   it('layerTier: high for two serious flags; elevated for one; review on unreadable or partial; other flags moderate; no weights', () => {
     const cell = (check: string, p: number) => ({ layer: 'jev' as const, file: 'a', check, status: 'scored' as const, p })
     expect(layerTier([cell('exfiltration', 0.9), cell('remote_code', 0.8)], false)).toBe('high')
