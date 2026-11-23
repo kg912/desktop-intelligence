@@ -170,7 +170,7 @@ export function SearchSelector({ multiAgent, locked = false, onOpenSettings }: {
         aria-label={face.name}
         title={locked ? RUN_LOCK_TOOLTIP : face.name}
         className={cn(
-          'flex items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap text-[10px] font-medium border',
+          'ib-srch flex flex-none items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap text-[10px] font-medium border',
           'transition-all duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-700/60',
           TONE[face.tone],
           locked ? 'opacity-40 cursor-not-allowed' : 'hover:brightness-125',

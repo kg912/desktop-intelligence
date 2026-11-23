@@ -59,13 +59,13 @@ describe('availability (ChatService offers the tool when scripts are on and this
     expect(t.svc.hasLoadedScripts('chat-2', ctx, none)).toBe(false)
   })
 
-  it('a loaded skill without scripts, or one turned off for the chat, does not count', () => {
+  it('a loaded skill without scripts, or one turned off, does not count', () => {
     const t = setup({ files: { 'notes.md': 'notes' } })
     loadBody(t)
     expect(t.svc.hasLoadedScripts('chat-1', ctx, none)).toBe(false)
     const u = setup()
     loadBody(u)
-    u.svc.setChatDisabled('chat-1', 'pdf-tools', true)
+    u.svc.setEnabled('pdf-tools', false)
     expect(u.svc.hasLoadedScripts('chat-1', ctx, none)).toBe(false)
   })
 })

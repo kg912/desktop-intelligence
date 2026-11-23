@@ -1,4 +1,4 @@
-import type { LlmPreflight, SkillScanProgress } from '../../../../shared/skills'
+import { REVIEWER_NOTE_FILE, type LlmPreflight, type SkillScanProgress } from '../../../../shared/skills'
 import { kb } from './screenerUi'
 import { LocalityChip } from './LayerCards'
 import { whereSentence } from './LlmScanDialog'
@@ -11,8 +11,9 @@ import { whereSentence } from './LlmScanDialog'
 export type LlmRows = Record<string, { state: NonNullable<SkillScanProgress['state']>; error?: string }>
 
 export function LlmScanProgress({ pf, rows, queued, contended, onCancel, onShowRaw }: { pf: LlmPreflight; rows: LlmRows; queued: boolean; contended: boolean; onCancel: () => void; onShowRaw: () => void }) {
-  const files = [...pf.textFiles.map((f) => ({ path: f.path, bytes: f.bytes, binary: false })), { path: '(bundle)', bytes: 0, binary: false }, ...pf.skippedFiles.map((f) => ({ path: f.path, bytes: 0, binary: true }))]
-  const bad = Object.entries(rows).filter(([, r]) => r.state === 'unreadable')
+  const files = [...pf.textFiles.map((f) => ({ path: f.path, bytes: f.bytes, binary: false })), { path: '(bundle)', bytes: 0, binary: false }, { path: REVIEWER_NOTE_FILE, bytes: 0, binary: false }, ...pf.skippedFiles.map((f) => ({ path: f.path, bytes: 0, binary: true }))]
+  // The note never fails the scan, so its failure is not a file that "could not be scanned".
+  const bad = Object.entries(rows).filter(([f, r]) => r.state === 'unreadable' && f !== REVIEWER_NOTE_FILE)
   return (
     <div className="skp-prog-wrap" data-llm-progress="" role="status" aria-live="polite">
       <div className="skp-ct">
@@ -29,9 +30,10 @@ export function LlmScanProgress({ pf, rows, queued, contended, onCancel, onShowR
           return (
             <div key={f.path} className="skp-pr" data-file={f.path} data-state={st}>
               <span className={`skp-cv ${st === 'done' ? 'skp-cv-y' : st === 'unreadable' ? 'skp-cv-bad' : 'skp-cv-n'}`}>{st === 'done' ? '✓' : st === 'unreadable' ? '!' : '–'}</span>
-              <span className="skp-mono">{f.path === '(bundle)' ? '(bundle) whole-skill pass' : f.path}</span>
+              <span className="skp-mono">{f.path === '(bundle)' ? '(bundle) whole-skill pass' : f.path === REVIEWER_NOTE_FILE ? "Writing reviewer's note" : f.path}</span>
               <span className={`skp-pr-s${st === 'unreadable' ? ' skp-err' : ''}`}>
-                {st === 'skipped' ? 'binary · never sent'
+                {f.path === REVIEWER_NOTE_FILE ? (st === 'running' ? <span className="skp-shim">writing…</span> : st === 'done' ? 'written' : st === 'unreadable' ? `unavailable · ${r?.error ?? 'no reply'} · the scan is kept` : 'waiting')
+                  : st === 'skipped' ? 'binary · never sent'
                   : st === 'unreadable' ? `${r?.error ?? 'not scanned'} · not scanned`
                     : st === 'running' ? <span className="skp-shim">reading…{f.bytes ? ` ${kb(f.bytes)}` : ''}</span>
                       : st === 'done' ? `${f.bytes ? `${kb(f.bytes)} · ` : ''}13 checks read` : 'waiting'}

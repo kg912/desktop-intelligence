@@ -93,6 +93,8 @@ export type UnreadableReason = 'missing' | 'not-a-number' | 'out-of-range' | 're
 
 /** The one line that decides whether a check counts as flagged. No weights, no per-check thresholds. */
 export const FLAG_LINE = 0.5
+/** Scan with LLM progress row and raw-drawer label of the reviewer's note request. */
+export const REVIEWER_NOTE_FILE = '(reviewer note)'
 
 /** The 13 checks with their plain-English labels (Appendix C). The first 7 are the serious ones. */
 export const CHECK_LABELS: Record<string, string> = {
@@ -207,6 +209,10 @@ export interface SkillScanView {
   legacy?: boolean
   /** A Jev scan is queued until Jev is reachable. */
   queued?: boolean
+  /** Scan with LLM's reviewer's note for the current version: advisory, never part of the rating. Absent on older scans. */
+  summary?: { v: 's-1'; note: string; wording: Array<{ quote: string; file: string; why: string; line: number }>; model: string }
+  /** The note request failed; the scan result is kept without a note. */
+  summaryError?: string
 }
 
 /** skills:scan-progress (main → renderer). state, model and locality arrive with Scan with LLM. */
@@ -272,6 +278,11 @@ export interface SkillBlock {
   tier:        RiskTier
   trigger:     SkillTrigger
   phase:       'loading' | 'done' | 'blocked' | 'error'
+  /**
+   * What the row is about: the skill itself, or one bundled file of a skill that is already loaded
+   * (load_skill with `file`). Absent on rows stored before this field existed: read as 'skill'.
+   */
+  kind?:       'skill' | 'file'
   /** blocked / error: the reason in words. */
   reason?:     string
   contentHash: string

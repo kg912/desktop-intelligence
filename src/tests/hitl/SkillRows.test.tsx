@@ -6,7 +6,7 @@ import { render, fireEvent, act, cleanup, waitFor } from '@testing-library/react
 import { MessageBubble, type Message } from '../../renderer/src/components/chat/MessageBubble'
 import NULL_PROVIDER, { registerSkillIndexProvider } from '../../renderer/src/lib/skillIndex'
 import type { SkillBlock } from '../../shared/skills'
-import { OPEN_SKILLS_EVENT, SKILL_CHAT_EVENT } from '../../renderer/src/lib/skillHistory'
+import { OPEN_SKILLS_EVENT } from '../../renderer/src/lib/skillHistory'
 
 const base = { stats: null, isThinking: false, isStreaming: false, isSearching: false, error: null }
 const sk = (slug: string, o: Partial<SkillBlock> = {}): SkillBlock => ({
@@ -36,15 +36,15 @@ describe('single rows', () => {
   })
 
   it('trigger tags: via /name; old auto rows read auto-loaded with no score (SKILLS_SPEC_V2 §06)', () => {
-    render(<MessageBubble message={msg([sk('weekly-report', { trigger: 'slash', origin: 'created', tier: 'low' }), sk('x', { phase: 'blocked', reason: 'Turned off for this chat' }), sk('diagrams-mermaid', { trigger: 'auto', score: 0.741 } as Partial<SkillBlock>), ans])} />)
+    render(<MessageBubble message={msg([sk('weekly-report', { trigger: 'slash', origin: 'created', tier: 'low' }), sk('x', { phase: 'blocked', reason: 'Turned off in the Skills browser' }), sk('diagrams-mermaid', { trigger: 'auto', score: 0.741 } as Partial<SkillBlock>), ans])} />)
     const r = rows()
     expect(r[0]).toBe('done|Readweekly-reportskillcreated1.4k tokvia /weekly-report')
     expect(r[2]).toBe('done|Readdiagrams-mermaidskillbuilt-in1.4k tokauto-loaded')
   })
 
   it('expanded: why, about, files, preview loaded on demand, and the actions', async () => {
-    const opened = vi.fn(); const acted = vi.fn()
-    window.addEventListener(OPEN_SKILLS_EVENT, opened); window.addEventListener(SKILL_CHAT_EVENT, acted)
+    const opened = vi.fn()
+    window.addEventListener(OPEN_SKILLS_EVENT, opened)
     render(<MessageBubble message={msg([sk('diagrams-mermaid', { trigger: 'auto' }), ans])} />)
     act(() => { fireEvent.click(document.querySelector('[data-skill-row] button')!) })
     const body = document.querySelector('.skr-body')!.textContent!
@@ -55,11 +55,24 @@ describe('single rows', () => {
     act(() => { fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Preview SKILL.md')!) })
     await waitFor(() => expect(document.querySelector('.skr-pv')!.textContent).toBe('---\nname: x\n---\nBody'))
     const links = [...document.querySelectorAll('.skr-lnk')].map((b) => b.textContent)
-    expect(links).toEqual(['Open in Skills browser', "Don't use in this chat"])
-    act(() => { (document.querySelectorAll('.skr-lnk')[0] as HTMLElement).click(); (document.querySelectorAll('.skr-lnk')[1] as HTMLElement).click() })
+    expect(links).toEqual(['Open in Skills browser'])
+    act(() => { (document.querySelectorAll('.skr-lnk')[0] as HTMLElement).click() })
     expect(opened.mock.calls[0][0].detail).toEqual({ slug: 'diagrams-mermaid', tab: 'overview' })
-    expect(acted.mock.calls.map((c) => c[0].detail)).toEqual([{ kind: 'disable', slug: 'diagrams-mermaid' }])
-    window.removeEventListener(OPEN_SKILLS_EVENT, opened); window.removeEventListener(SKILL_CHAT_EVENT, acted)
+    window.removeEventListener(OPEN_SKILLS_EVENT, opened)
+  })
+
+  it('a file failure on a loaded skill: "Couldn\'t read file X of Y", "The skill is loaded; this file was not.", no "not loaded"', () => {
+    const reason = 'No file named references/api.md. The model was given the list of files that exist.'
+    render(<MessageBubble message={msg([sk('pdf-tools', { id: 'f1', kind: 'file', phase: 'error', origin: 'imported', tier: 'unscanned', reason, files: [{ path: 'references/api.md', tokens: 0 }] }), ans])} />)
+    const row = document.querySelector('[data-skill-row="file-failed"]')!
+    expect(row.querySelector('.skr-hd')!.textContent).toContain("Couldn't readfilereferences/api.mdofpdf-tools")
+    expect(row.querySelector('.skr-callout')!.textContent).toBe(`The skill is loaded; this file was not. ${reason}`)
+    expect(document.body.textContent).not.toContain('This skill was not loaded')
+  })
+
+  it('a skill that genuinely failed to load keeps "This skill was not loaded"', () => {
+    render(<MessageBubble message={msg([sk('aa', { phase: 'blocked', reason: 'Turned off in the Skills browser' }), ans])} />)
+    expect(document.querySelector('.skr-callout')!.textContent).toContain('This skill was not loaded.')
   })
 
   it('loading: one shimmer phrase, no Working beside it', () => {

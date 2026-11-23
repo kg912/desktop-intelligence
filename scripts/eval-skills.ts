@@ -18,7 +18,7 @@ import {
   BASE_SYSTEM_PROMPT, BUILTIN_PROMPT_SKILLS, CORE_SYSTEM_PROMPT, SKILLS_INDEX_HEADER, currentDateTimeLine,
 } from '../src/main/services/SystemPromptService'
 import { EXTRA_BUILTINS } from '../src/main/services/skills/extraBuiltins'
-import { LOAD_SKILL_TOOL, LOAD_SKILL_TOOL_NAME, wrapBody } from '../src/main/services/skills/SkillService'
+import { LOAD_SKILL_TOOL_NAME, loadSkillTool, wrapBody } from '../src/main/services/skills/SkillService'
 import { chatEndpoint, chatHeaders } from '../src/main/services/providerEndpoint'
 
 export type Arm = 'A' | 'B'
@@ -62,7 +62,7 @@ type Tool = { type: 'function'; function: { name: string; description: string; p
 export function appTools(): Tool[] {
   const src = chatSrc()
   const obj = (name: string): Tool => new Function(`return (${literal(src, new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n\\}) as const;`))})`)() as Tool
-  return [obj('TICKER_TOOL'), obj('STOCK_CHART_TOOL'), LOAD_SKILL_TOOL as Tool]
+  return [obj('TICKER_TOOL'), obj('STOCK_CHART_TOOL'), loadSkillTool(false) as Tool]
 }
 export const webOffAddendum = (): string => literal(chatSrc(), /const WEB_SEARCH_DISABLED_ADDENDUM = `([\s\S]*?)`/)
 

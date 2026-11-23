@@ -52,7 +52,7 @@ export function ProviderChip({ provider = 'brave', mode, label: given, className
     <span
       data-testid="provider-chip"
       data-provider={provider}
-      className={cn('inline-flex items-center gap-1.5 font-mono text-[11px] font-medium leading-none rounded-[5px] px-[7px] py-[3px]',
+      className={cn('inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 font-mono text-[11px] font-medium leading-none rounded-[5px] px-[7px] py-[3px]',
         'border-[0.5px] border-white/[0.09] text-white/60 bg-white/[0.02]', className)}
     >
       <i className="block w-1.5 h-1.5 rounded-full" style={{ background: PROVIDER_DOT[provider] }} />

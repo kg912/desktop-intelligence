@@ -14,7 +14,7 @@ import { isSelectableProvider, type BackendProvider } from '../../../shared/type
 import { providerBaseUrl, type ProviderSettings } from '../providerEndpoint'
 import { classifyEndpoint, PROVIDER_LABEL } from './locality'
 import { ScanModelClient } from './scanModel'
-import { llmScan, planLlmScan, llmMemory, LLM_CHUNK_CHARS, LLM_PROMPT_VERSION, SYSTEM_MESSAGE, userMessage } from './llmScan'
+import { llmScan, planLlmScan, llmMemory, LLM_CHUNK_CHARS, LLM_PROMPT_VERSION, SYSTEM_MESSAGE, SUMMARY_SYSTEM_MESSAGE, summaryUserMessage, userMessage, type ReviewerNote } from './llmScan'
 import type { SkillService } from './SkillService'
 import {
   runRules, rulesTier, jevScan, layerTier, compose, newScanId, DecisionsClient, QUESTIONS_VERSION, RULES_VERSION,
@@ -53,6 +53,10 @@ interface StoredV2 {
   hosts: string[]
   coverage: Record<string, LayerCoverage>
   partial?: boolean
+  /** Scan with LLM's reviewer's note (UI_POLISH_AND_SKILLS_FIXES_SPEC §4); absent on older rows and other layers. */
+  summary?: ReviewerNote
+  /** Why the note request failed (the scan itself is kept). */
+  summaryError?: string
 }
 interface ScanRow { id: string; content_hash: string; model: string | null; questions_version: string; status: string; layer: ScanLayer; finished_at: number | null; started_at: number; result_json: string }
 
@@ -238,13 +242,15 @@ export class SkillScreener {
       return b ? { cells: b.cells, findings: b.findings, coverage: b.coverage, partial: !!b.partial } : undefined
     }
     const jev = model('jev'), llm = model('llm')
+    const llmRow = current('llm')
+    const note = llmRow?.summary ? { summary: llmRow.summary } : llmRow?.summaryError ? { summaryError: llmRow.summaryError } : {}
     if (!rules && !jev && !llm) {
       // The skill changed since every stored result: all layers are stale and the tier is the skill's (unscanned).
       return { contentHash: s.contentHash, tier: s.tier, label: 'rules', layers, cells: [], files: [], findings: [], hosts: [], reasons: [], riskSignal: null, ...(queued ? { queued } : {}) }
     }
     const files = s.origin === 'builtin' ? [] : this.d.svc.files(s.id).map((f) => ({ path: f.path, kind: f.kind, bytes: f.bytes }))
     const c = compose({ files, rules: rules ? { findings: rules.findings, hosts: rules.hosts } : undefined, jev, llm })
-    return { contentHash: s.contentHash, layers, ...c, ...(queued ? { queued } : {}) }
+    return { contentHash: s.contentHash, layers, ...c, ...note, ...(queued ? { queued } : {}) }
   }
 
   // ── Scan with LLM (§06) ────────────────────────────────────────────────────────────────────────────────────
@@ -273,12 +279,14 @@ export class SkillScreener {
     const { provider, where, chunkChars } = this.llmTarget(sel)
     const files = this.files(slug)
     const plan = planLlmScan(files, runRules(files).findings, chunkChars)
+    // The reviewer's note is one more request, estimated the same way (characters / 4); its input is the files, as sent.
     const chars = plan.jobs.reduce((n, j) => n + SYSTEM_MESSAGE.length + userMessage(j, '0000000000000000').length, 0)
+      + SUMMARY_SYSTEM_MESSAGE.length + summaryUserMessage(files, [], chunkChars).length
     const st = this.d.settings()
     return {
       provider, providerLabel: PROVIDER_LABEL[provider] ?? provider, model: sel.model, locality: where.locality, destination: where.destination,
       ...(where.host ? { host: where.host } : {}),
-      textFiles: plan.textFiles, skippedFiles: plan.skipped, tokensIn: Math.round(chars / 4), requests: plan.jobs.length,
+      textFiles: plan.textFiles, skippedFiles: plan.skipped, tokensIn: Math.round(chars / 4), requests: plan.jobs.length + 1,
       askRequired: where.locality === 'this-machine' ? !st.llmScanThisMachineConfirmed : st.askBeforeSendingOffMachine !== false,
       parsing: llmMemory.rung.get(`${provider}\0${sel.model}`) ?? 'unknown',
     }
@@ -326,7 +334,10 @@ export class SkillScreener {
       this.d.trace?.({ type: 'skill_scan', event: r.cancelled ? 'cancelled' : 'end', layer: 'llm', slug, provider, model: sel.model, locality: where.locality, requests: r.requests, status, ms: this.now() - t0, ts: this.now() })
       if (r.cancelled && r.finished === 0) return this.view(slug, sel) // nothing finished: nothing is stored
       const run: LayerRun = { ...base, status: r.cancelled ? 'cancelled' : status, startedAt: t0, finishedAt: this.now(), requests: r.requests, ...(r.parsing ? { parsing: r.parsing } : {}), tokensIn: r.tokensIn, tokensOut: r.tokensOut, ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}), ...(Object.keys(r.fileErrors).length ? { error: Object.entries(r.fileErrors).map(([f, e]) => `${f}: ${e}`).join('; ') } : {}) }
-      const id = this.store(s.id, s.contentHash, 'llm', key, status, layerTier(r.cells, r.partial), t0, { v: 2, run, cells: r.cells, findings: r.findings, hosts: [], coverage: r.coverage, partial: r.partial })
+      const id = this.store(s.id, s.contentHash, 'llm', key, status, layerTier(r.cells, r.partial), t0, {
+        v: 2, run, cells: r.cells, findings: r.findings, hosts: [], coverage: r.coverage, partial: r.partial,
+        ...(r.summary ? 'note' in r.summary ? { summary: r.summary.note } : { summaryError: r.summary.error } : {}),
+      })
       this.storeRaw(s.id, id, r.raw)
     } catch (err) {
       const msg = (err as Error).message

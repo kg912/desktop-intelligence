@@ -1,9 +1,11 @@
 // SKILLS spec §03–§05, §11, §16: the store, eligibility, index, slash, load_skill, overrides and history records.
 import { describe, it, expect } from 'vitest'
-import { writeFileSync, existsSync } from 'fs'
+import { writeFileSync, existsSync, mkdtempSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
 import { builtinsOff, makeService, tok } from './helpers'
-import { classifyFile, folderHash, needsOverride, wrapBody, SLASH_BODY_BUDGET } from '../SkillService'
+import { SkillService, classifyFile, folderHash, needsOverride, wrapBody, SLASH_BODY_BUDGET } from '../SkillService'
+import { defaultSkillsSettings } from '../../../../shared/skills'
 import { BASE_SYSTEM_PROMPT, BUILTIN_PROMPT_SKILLS, CORE_SYSTEM_PROMPT, SKILLS_INDEX_HEADER } from '../../SystemPromptService'
 import { applySkillsMigration } from '../skillsSchema'
 import Database from 'better-sqlite3'
@@ -25,14 +27,14 @@ describe('built-in skills', () => {
   it('no enabled skill: the index is empty (no SKILLS block, no load_skill)', () => {
     const { svc } = makeService()
     builtinsOff(svc) // built-ins are indexed by default since SKILLS_SPEC_V2
-    expect(svc.buildIndex('c', ctx)).toBe('')
+    expect(svc.buildIndex(ctx)).toBe('')
   })
 
   it('built-ins are indexed by default (built-in before alphabetical); stock-tools only with its tools', () => {
     const { svc } = makeService()
-    expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'skill-builder', 'stock-tools'])
-    expect(svc.indexEntries('c', { provider: 'lmstudio', toolNames: new Set(['get_ticker_price']) }).map((e) => e.slug)).not.toContain('stock-tools')
-    const idx = svc.buildIndex('c', ctx)
+    expect(svc.indexEntries(ctx).map((e) => e.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'skill-builder', 'stock-tools'])
+    expect(svc.indexEntries({ provider: 'lmstudio', toolNames: new Set(['get_ticker_price']) }).map((e) => e.slug)).not.toContain('stock-tools')
+    const idx = svc.buildIndex(ctx)
     expect(idx.split('\n').slice(SKILLS_INDEX_HEADER.split('\n').length).filter((l) => !l.startsWith('- skill-builder:'))).toEqual(BUILTIN_PROMPT_SKILLS.map((b) => `- ${b.slug}: ${b.description}`).sort())
   })
 
@@ -57,9 +59,9 @@ describe('folder skills', () => {
     expect(s.tier).toBe('unscanned')
     expect(s.lockReason).toBeUndefined()
     expect(svc.files('weekly-report').map((f) => [f.path, f.kind])).toEqual([['SKILL.md', 'instructions'], ['img.bin', 'binary'], ['resources/tpl.md', 'resource'], ['scripts/run.sh', 'script']])
-    expect(svc.buildIndex('c', ctx)).toBe(`${SKILLS_INDEX_HEADER}\n- weekly-report: Use when weekly-report is needed.`)
+    expect(svc.buildIndex(ctx)).toBe(`${SKILLS_INDEX_HEADER}\n- weekly-report [files]: Use when weekly-report is needed.`)
     settings.enabled = false
-    expect(svc.buildIndex('c', ctx)).toBe('')
+    expect(svc.buildIndex(ctx)).toBe('')
     expect(svc.resolveSlash('/weekly-report go', 'c', ctx)).toEqual({ text: '/weekly-report go', context: '', blocks: [] })
   })
 
@@ -68,7 +70,7 @@ describe('folder skills', () => {
     builtinsOff(svc)
     add('pdf-extract', 'x', { origin: 'imported', enabled: false })
     expect(svc.get('pdf-extract')!.lockReason).toBe('Turned off in the Skills browser')
-    expect(svc.buildIndex('c', ctx)).toBe('')
+    expect(svc.buildIndex(ctx)).toBe('')
   })
 
   it('a duplicate name is refused', () => {
@@ -180,16 +182,6 @@ describe('slash (§05, §16 per turn)', () => {
     expect(r.blocks.map((b) => [b.slug, b.phase, b.reason])).toEqual([['small', 'done', undefined], ['big', 'blocked', "Over this turn's skill budget (4,000 tokens)"]])
   })
 
-  it("'Don't use in this chat' blocks it in that chat only", () => {
-    const { svc, add } = makeService()
-    add('aa')
-    svc.setChatDisabled('c1', 'aa', true)
-    expect(svc.resolveSlash('/aa x', 'c1', ctx).blocks[0].reason).toBe('Turned off for this chat')
-    expect(svc.resolveSlash('/aa x', 'c2', ctx).blocks[0].phase).toBe('done')
-    svc.setChatDisabled('c1', 'aa', false)
-    expect(svc.resolveSlash('/aa x', 'c1', ctx).blocks[0].phase).toBe('done')
-  })
-
   it('every activation is recorded in chat_skills with status, hash and files', () => {
     const { svc, add, db } = makeService()
     const s = add('aa')
@@ -254,14 +246,14 @@ describe('history (§05 reopened chats)', () => {
     builtinsOff(svc)
     add('aa'); add('zz')
     svc.loadForModel('zz', 'c', ctx)
-    expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['zz', 'aa'])
+    expect(svc.indexEntries(ctx).map((e) => e.slug)).toEqual(['zz', 'aa'])
   })
 
   it('the index respects entry and token caps', () => {
     const { svc, add } = makeService({ indexMaxEntries: 2 })
     builtinsOff(svc)
     add('a1'); add('a2'); add('a3')
-    expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['a1', 'a2'])
+    expect(svc.indexEntries(ctx).map((e) => e.slug)).toEqual(['a1', 'a2'])
   })
 })
 
@@ -296,26 +288,26 @@ describe('pinned skills (§04)', () => {
     add('aa', 'Body A'); add('bb', 'Body B')
     expect(svc.setPinned('bb', true).pinned).toBe(true)
     // Pinned skills sort with the built-ins, ahead of the rest (the overflow rule keeps them first).
-    expect(svc.buildIndex('c', ctx)).toBe(`${SKILLS_INDEX_HEADER}\n- bb: Use when bb is needed.\n- aa: Use when aa is needed.\n\n${wrapBody('bb', 'Body B')}`)
+    expect(svc.buildIndex(ctx)).toBe(`${SKILLS_INDEX_HEADER}\n- bb: Use when bb is needed.\n- aa: Use when aa is needed.\n\n${wrapBody('bb', 'Body B')}`)
     expect(svc.setPinned('bb', false).pinned).toBeUndefined()
-    expect(svc.buildIndex('c', ctx)).not.toContain('Body B')
+    expect(svc.buildIndex(ctx)).not.toContain('Body B')
   })
 
   it('built-ins are not pinned by default; a pinned built-in inlines its verbatim body', () => {
     const { svc } = makeService()
     expect(svc.list().some((s) => s.pinned)).toBe(false)
     svc.setPinned('graphics-svg', true)
-    expect(svc.buildIndex('c', ctx).endsWith(svc.body('graphics-svg').text)).toBe(true)
+    expect(svc.buildIndex(ctx).endsWith(svc.body('graphics-svg').text)).toBe(true)
   })
 
-  it('a pinned skill that is locked (disabled, or off for this chat) is neither indexed nor inlined', () => {
+  it('a pinned skill that is locked (disabled) is neither indexed nor inlined', () => {
     const { svc, add } = makeService()
     builtinsOff(svc)
     add('aa', 'Body A')
     svc.setPinned('aa', true)
-    svc.setChatDisabled('c1', 'aa', true)
-    expect(svc.buildIndex('c1', ctx)).toBe('')
-    expect(svc.buildIndex('c2', ctx)).toContain('Body A')
+    expect(svc.buildIndex(ctx)).toContain('Body A')
+    svc.setEnabled('aa', false)
+    expect(svc.buildIndex(ctx)).toBe('')
   })
 
   it('load_skill on a pinned skill returns a short note, not a second copy, and no row', () => {
@@ -333,6 +325,15 @@ describe('pinned skills (§04)', () => {
     expect((db.prepare('PRAGMA table_info(skills)').all() as Array<{ name: string }>).map((c) => c.name)).toContain('pinned')
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'skill_embeddings'").get()).toBeUndefined()
   })
+
+  it('a database that still has the old per-chat disable table opens, and the table is dropped', () => {
+    const db = new Database(':memory:')
+    db.exec("CREATE TABLE chat_skill_disabled (chat_id TEXT NOT NULL, skill_id TEXT NOT NULL, PRIMARY KEY (chat_id, skill_id)); INSERT INTO chat_skill_disabled VALUES ('c1', 'builtin:graphics-svg')")
+    applySkillsMigration(db)
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'chat_skill_disabled'").get()).toBeUndefined()
+    const svc = new SkillService({ db, dir: mkdtempSync(join(tmpdir(), 'di-skills-')), settings: defaultSkillsSettings, countTokens: (t) => t.length, onChanged: () => {} })
+    expect(svc.buildIndex(ctx)).toContain('- graphics-svg:')
+  })
 })
 
 describe('index overflow (§04)', () => {
@@ -342,8 +343,8 @@ describe('index overflow (§04)', () => {
     svc.setPinned('zz', true)
     svc.loadForModel('bb', 'c', ctx)
     settings.indexMaxEntries = 8 // 6 built-ins + zz (pinned) + bb (recent); aa and cc are omitted
-    expect(svc.indexEntries('c', ctx).map((e) => e.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'skill-builder', 'stock-tools', 'zz', 'bb'])
-    const lines = svc.buildIndex('c', ctx).split('\n')
+    expect(svc.indexEntries(ctx).map((e) => e.slug)).toEqual(['charts-echarts', 'charts-matplotlib', 'diagrams-mermaid', 'graphics-svg', 'skill-builder', 'stock-tools', 'zz', 'bb'])
+    const lines = svc.buildIndex(ctx).split('\n')
     expect(lines).toContain('(2 more skills not listed; the user can load one with /name.)')
     expect(lines.indexOf('(2 more skills not listed; the user can load one with /name.)')).toBe(lines.indexOf('- bb: Use when bb is needed.') + 1)
   })

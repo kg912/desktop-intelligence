@@ -42,7 +42,7 @@ export function ChecksGrid({ scan }: { scan: SkillScanView }) {
               const un = cols.map((c) => cell(q, c)).find((x) => x?.status === 'unreadable')
               return (
                 <tr key={q} data-check={q}>
-                  <td className="skp-lbl" title={CHECK_LABELS[q] ? undefined : q}>{label(q)}<small>{q}{SERIOUS_CHECKS.has(q) ? ' · serious' : ''}</small></td>
+                  <td className="skp-lbl">{label(q)}{SERIOUS_CHECKS.has(q) && <small>serious</small>}</td>
                   {cols.map((c, i) => {
                     const x = cell(q, c)
                     const llm = c.l === 'llm' ? ' skp-c-llm' : ''

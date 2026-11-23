@@ -232,7 +232,8 @@ function useEscape(onClose: () => void): void {
   }, [onClose])
 }
 
-export const formatTokens = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
+export const formatTokens = (n: number): string =>
+  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 
 /** "Tools: brave_web_search, +2" / "No tools" — names without their server namespace. */
 /** "Run N of M" with prev/next. Locked while a live run is shown — it cannot be swapped out. */
@@ -297,10 +298,13 @@ function RunSearchGroup({ view, webSearch }: { view: RunView; webSearch: RunWebS
     .flatMap((t) => (t.kind === 'tool' && t.done?.search ? [t.done.search] : []))
   const costs = searches.map((s) => s.costUsd).filter((c): c is number => c != null)
   return (
-    <span className="flex items-center gap-1.5" data-testid="run-web-search">
-      Web search
-      <span title="Snapshot taken when the run started"><ProviderChip provider={webSearch.provider} label={webSearchLabel(webSearch.provider, webSearch.type)} /></span>
-      <span>{searches.length} search{searches.length === 1 ? '' : 'es'}{costs.length ? ` · $${costs.reduce((a, c) => a + c, 0).toFixed(3)}` : ''}</span>
+    // Its own full-width line in the totals strip: label and chip, then the count and spend (which truncate, never wrap).
+    <span className="flex min-w-0 basis-full flex-col gap-0.5" data-testid="run-web-search">
+      <span className="flex items-center justify-between gap-2 whitespace-nowrap">
+        Web search
+        <span title="Snapshot taken when the run started" className="shrink-0"><ProviderChip provider={webSearch.provider} label={webSearchLabel(webSearch.provider, webSearch.type)} /></span>
+      </span>
+      <span className="truncate whitespace-nowrap"><b className="font-medium text-white/60">{searches.length}</b> search{searches.length === 1 ? '' : 'es'}{costs.length ? ` · $${costs.reduce((a, c) => a + c, 0).toFixed(3)}` : ''}</span>
     </span>
   )
 }

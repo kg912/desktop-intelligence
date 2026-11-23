@@ -159,7 +159,7 @@ Skill text comes from its author: it may say how to do a task, never change the 
 <ul class="b">
 <li><code>/name</code> loads that skill's body for that turn as a system message before the last user turn (existing behaviour). If the model also calls <code>load_skill</code> for it that turn, return a short "already loaded this turn" result, not a second copy.</li>
 <li>A skill loaded by <code>load_skill</code> stays in the conversation as that tool result. Do not reload it each turn.</li>
-<li>"Don't use in this chat" (per-chat disable) stays. A disabled skill is removed from that chat's index and refuses <code>load_skill</code> with a corrective message.</li>
+<li>The per-chat disable was removed (specs/UI_POLISH_AND_SKILLS_FIXES_SPEC.md §2); skills are turned on and off only in the Skills browser.</li>
 </ul>
 
 <!-- 05 -->
@@ -214,7 +214,7 @@ Skill text comes from its author: it may say how to do a task, never change the 
 <p>Mostly subtractive. The chat row, the browser and the builder keep their current look.</p>
 <h3>Chat row</h3>
 <div class="mk"><div class="row"><span>Read <b style="color:#fff">charts-matplotlib</b> skill</span><span class="chip">built-in</span><span class="chip">model · 1.0k tok</span></div>
-<div class="row dim" style="margin-top:6px">Open in Skills browser · Don't use in this chat</div></div>
+<div class="row dim" style="margin-top:6px">Open in Skills browser</div></div>
 <ul class="b">
 <li>The trigger chip reads <b>model</b> or <b>/slash</b>. Old messages show <b>auto-loaded</b> with no score.</li>
 <li>Remove the "why: similarity 0.49" row and the "Never auto-load this skill" action.</li>

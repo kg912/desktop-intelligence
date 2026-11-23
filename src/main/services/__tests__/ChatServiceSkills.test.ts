@@ -185,6 +185,27 @@ describe('load_skill with file (SKILLS_SPEC_V2 §05 level 3)', () => {
   })
 })
 
+describe('a file of a skill with no files (UI_POLISH_AND_SKILLS_FIXES_SPEC §1)', () => {
+  it('screenshot 1: load charts-matplotlib, then file "none" → one row, no failure, and a success note to the model', async () => {
+    const m = makeService(); box.svc = m.svc
+    queue.push(sse(toolCall('t1', 'load_skill', { name: 'charts-matplotlib' })), sse(toolCall('t2', 'load_skill', { name: 'charts-matplotlib', file: 'none' })))
+    await send()
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_SKILL).map((r) => [r.slug, r.phase])).toEqual([['charts-matplotlib', 'loading'], ['charts-matplotlib', 'done']])
+    const tools = bodies()[2].messages.filter((x: any) => x.role === 'tool').map((x: any) => x.content)
+    expect(tools[1]).toBe('The skill "charts-matplotlib" has no bundled files. Its full instructions are already in the conversation. Continue from them.')
+  })
+
+  it('built-ins only: load_skill has no file parameter; a skill with files adds it back', async () => {
+    box.svc = makeService().svc
+    await send()
+    const ls = (b: any) => b.tools.find((t: any) => t.function.name === 'load_skill').function.parameters.properties
+    expect(Object.keys(ls(bodies()[0]))).toEqual(['name'])
+    const m = makeService(); m.add('pdf-tools', 'Read ref.md.', { files: { 'ref.md': 'Table B.' } }); box.svc = m.svc
+    await send()
+    expect(Object.keys(ls(bodies()[1]))).toEqual(['name', 'file'])
+  })
+})
+
 describe('slash bodies (skillContext)', () => {
   it('are a system message right before the last user turn, never in the first system message', async () => {
     box.svc = makeService().svc

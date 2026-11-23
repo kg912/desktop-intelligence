@@ -1,5 +1,5 @@
 import type { SnippetAttachment } from '../../../../shared/snippets'
-import { OPEN_SKILLS_EVENT, SKILL_CHAT_EVENT, type SkillsBrowserTab } from '../../lib/skillHistory'
+import { OPEN_SKILLS_EVENT, type SkillsBrowserTab } from '../../lib/skillHistory'
 import { pendingSkillSelection } from '../settings/SkillsSettingsPanel'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { AnimatePresence } from 'framer-motion'
@@ -82,23 +82,18 @@ export function Layout() {
   const [chats,        setChats]        = useState<Chat[]>([])
   const [activeChatId, setActiveChatId] = useState<string | null>(null)
 
-  // ── Skills: chat rows open the browser and act on this chat (lib/skillHistory events) ──
+  // ── Skills: chat rows open the browser (lib/skillHistory event) ──
   useEffect(() => {
     const open = (e: Event): void => {
       pendingSkillSelection.value = (e as CustomEvent<{ slug?: string; tab?: SkillsBrowserTab }>).detail ?? null
       setSettingsTab('skills')
       setSettingsOpen(true)
     }
-    const act = (e: Event): void => {
-      const d = (e as CustomEvent<{ kind: 'disable'; slug: string }>).detail
-      if (activeChatId) void window.api.skillsChatDisable(activeChatId, d.slug, true)
-    }
     const close = (): void => setSettingsOpen(false)
     window.addEventListener(OPEN_SKILLS_EVENT, open)
-    window.addEventListener(SKILL_CHAT_EVENT, act)
     window.addEventListener('di:close-settings', close)
-    return () => { window.removeEventListener(OPEN_SKILLS_EVENT, open); window.removeEventListener(SKILL_CHAT_EVENT, act); window.removeEventListener('di:close-settings', close) }
-  }, [activeChatId])
+    return () => { window.removeEventListener(OPEN_SKILLS_EVENT, open); window.removeEventListener('di:close-settings', close) }
+  }, [])
 
   // Load chat list on mount
   useEffect(() => {

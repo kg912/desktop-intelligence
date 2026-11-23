@@ -69,13 +69,10 @@ export function applySkillsMigration(db: Database.Database): void {
       files_json    TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_chat_skills_chat ON chat_skills(chat_id, activated_at);
-    CREATE TABLE IF NOT EXISTS chat_skill_disabled (
-      chat_id  TEXT NOT NULL,
-      skill_id TEXT NOT NULL,
-      PRIMARY KEY (chat_id, skill_id)
-    );
     -- Auto-select is gone (SKILLS_SPEC_V2 §06): its vectors go; triggers_json and no_auto above are no longer read or written.
     DROP TABLE IF EXISTS skill_embeddings;
+    -- The per-chat skill switch is gone (UI_POLISH_AND_SKILLS_FIXES_SPEC §2): its list goes with it.
+    DROP TABLE IF EXISTS chat_skill_disabled;
     -- "Always allow this version" for a skill script (SKILLS_SPEC_V2 §09): pinned to the file's SHA-256, so a changed
     -- file asks again. "Run once" stores nothing.
     CREATE TABLE IF NOT EXISTS skill_script_approvals (

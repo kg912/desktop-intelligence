@@ -81,7 +81,7 @@ export function BypassPermissionsButton({
         : 'Permissions required — click to bypass'
       }
       className={cn(
-        'flex items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap',
+        'ib-perm flex flex-none items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap',
         'text-[10px] font-medium transition-all duration-150',
         'focus:outline-none',
         active
@@ -127,7 +127,7 @@ export function MultiAgentModeButton({
         : 'Multi-agent mode off — click to enable'
       }
       className={cn(
-        'flex items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap',
+        'ib-ma flex flex-none items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap',
         'text-[10px] font-medium transition-all duration-150',
         'focus:outline-none',
         on
@@ -241,8 +241,26 @@ export const InputBar = memo(function InputBar({
       /* The helper row adapts to the input bar's own width, not the window's:
          the multi-agent panel narrows the chat column without resizing the window. */
       .ib-cq { container-type: inline-size; }
-      @container (max-width: 600px) {
-        .ib-hint { display: none; }
+      /* Staged collapse of the helper row (UI_POLISH_AND_SKILLS_FIXES_SPEC §6). As the bar narrows it sheds, in order:
+         the shortcut hint, then the labels of Permissions, Thinking/Fast and Multi-Agent, then the search label and
+         caret, so the search provider stays readable longest. Each threshold is the container (inner) width the row
+         needs at the previous stage, measured from the built buttons with the worst-case labels (Thinking, Bypass
+         Permissions, Multi-Agent, Exa · key needed; the widest of every search state), plus a few px:
+         Measured (inputBarNeeds in src/renderer/src/gallery/geometryGallery.tsx), inner width needed, worst case
+         Exa · key needed + Thinking (Bypass on or off within 1 px): all shown 678 → hint hidden 494 → Permissions
+         icon-only 389 → Thinking icon-only 341 → Multi-Agent icon-only 276 → all icon-only 173. Each threshold is the
+         previous stage's need + 4 px. The old 600 / 420 px pair left 600–678 and 420–494 overflowing.
+         Re-measure with the geometry test (src/tests/geometry) after changing a label, font or padding.
+         A collapsed label stays in the DOM, visually hidden, as the button's accessible name; its title names the
+         control and its state. */
+      .ib-srch .ib-label { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; } /* safety net only */
+      @container (max-width: 682px) { .ib-hint { display: none; } }
+      @container (max-width: 498px) { .ib-perm .ib-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+      @container (max-width: 393px) { .ib-think .ib-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+      @container (max-width: 345px) { .ib-ma .ib-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+      @container (max-width: 280px) {
+        .ib-srch .ib-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+        .ib-srch .ib-caret { display: none; }
       }
       /* Pasted-text cards (spec §6, §9): one row that scrolls sideways, never wraps. */
       .ib-snip { width: 176px; }
@@ -252,12 +270,6 @@ export const InputBar = memo(function InputBar({
       .ib-tray > * { scroll-snap-align: start; }
       @container (max-width: 420px) {
         .ib-snip { width: 140px; }
-        /* Icon-only toggles; the label stays as the accessible name. */
-        .ib-label {
-          position: absolute; width: 1px; height: 1px; overflow: hidden;
-          clip: rect(0 0 0 0); white-space: nowrap;
-        }
-        .ib-caret { display: none; }
       }
       .ma-pulse {
         animation: ma-pulse-kf 1.8s ease-in-out infinite alternate;
@@ -608,13 +620,13 @@ export const InputBar = memo(function InputBar({
       <TestDraftChip />
 
       {/* Helper row */}
-      <div className="pl-3.5 pr-3 pb-2.5 flex items-center justify-between gap-2">
+      <div data-helper-row="" className="pl-3.5 pr-3 pb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             onClick={() => setThinkingMode(thinkingMode === 'thinking' ? 'fast' : 'thinking')}
             title={thinkingMode === 'thinking' ? 'Thinking mode — click to switch to Fast' : 'Fast mode — click to switch to Thinking'}
             className={cn(
-              'flex items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap text-[10px] font-medium transition-all duration-150 focus:outline-none',
+              'ib-think flex flex-none items-center gap-1.5 px-2 py-0.5 rounded-md whitespace-nowrap text-[10px] font-medium transition-all duration-150 focus:outline-none',
               thinkingMode === 'thinking'
                 ? 'bg-accent-950/70 text-accent-400 border border-accent-800/50'
                 : 'text-content-muted hover:text-content-secondary'
@@ -640,7 +652,7 @@ export const InputBar = memo(function InputBar({
               {mcpActivity.serverName} · {mcpActivity.toolName}
             </span>
           )}
-          <p className="ib-hint whitespace-nowrap text-[10px] text-content-muted">
+          <p className="ib-hint flex-none whitespace-nowrap text-[10px] text-content-muted">
             <kbd className="font-mono">⏎</kbd> send &nbsp;·&nbsp;
             <kbd className="font-mono">⇧⏎</kbd> newline &nbsp;·&nbsp;
             <kbd className="font-mono">⌘⇧V</kbd> paste inline

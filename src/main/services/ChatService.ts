@@ -39,7 +39,7 @@ import type { WebSearchMeta } from "../../shared/webSearch";
 import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedToolMessage } from "./McpServerManager";
 import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine, monolithPrompt } from "./SystemPromptService";
 import { sanitizeSkillsSettings } from "../../shared/skills";
-import { LOAD_SKILL_TOOL, LOAD_SKILL_TOOL_NAME, type TurnContext } from "./skills/SkillService";
+import { LOAD_SKILL_TOOL_NAME, loadSkillTool, type TurnContext } from "./skills/SkillService";
 import {
   LOAD_TOOLS_TOOL, LOAD_TOOLS_TOOL_NAME, activeMcpTools, buildNotLoadedMessage, buildToolIndex, getLoadedTools,
   loadResultText, loadedFromHistory, markToolsLoaded, resolveLoadRequest, sanitizeToolDeferralMode, shouldDefer,
@@ -1507,7 +1507,7 @@ export class ChatService {
       ]),
     };
     // null = the skills service is unavailable (buildMessages then falls back to the monolith, so rules are not lost).
-    const skillIndex = withSkills<string | null>(null, (s) => s.buildIndex(payload.chatId, skillCtx));
+    const skillIndex = withSkills<string | null>(null, (s) => s.buildIndex(skillCtx));
     // Bodies the model already has this turn: /name loads (SKILLS_SPEC_V2 §04), plus load_skill results below.
     const skillsThisTurn = new Set([...(payload.skillContext ?? "").matchAll(/\[Skill: ([a-z0-9-]+)\]/g)].map((m) => m[1]));
     // The builder's one tool (SKILLS §08): offered only on turns where the skill-builder skill is loaded.
@@ -1701,7 +1701,7 @@ export class ChatService {
             ...fsToolService.getToolSchemas(payload.chatId ?? ""),
             ...activeMcpTools(mcpTools, deferMcp, deferMcp ? loadedMcpNow() : new Set<string>()),
             ...(deferMcp ? [LOAD_TOOLS_TOOL] : []),
-            ...(skillIndex ? [LOAD_SKILL_TOOL] : []),
+            ...(skillIndex ? [loadSkillTool(!!withSkills(false, (s) => s.indexHasFiles(skillCtx)))] : []),
             // SKILLS_SPEC_V2 §05/§09: only with scripts on and a loaded skill in this chat that bundles a script.
             ...(skillIndex && sanitizeSkillsSettings(appSettings.skills).scriptsEnabled && withSkills(false, (s) => s.hasLoadedScripts(payload.chatId, skillCtx, skillsThisTurn)) ? [RUN_SKILL_SCRIPT_TOOL] : []),
             ...(builderActive ? [SAVE_SKILL_DRAFT_TOOL] : []),
@@ -2606,7 +2606,7 @@ export class ChatService {
                   if (loading) send(IPC_CHANNELS.CHAT_STREAM_SKILL, loading);
                   send(IPC_CHANNELS.CHAT_STREAM_SKILL, { ...loaded.block, id: loading?.id ?? loaded.block.id });
                 }
-                if (loaded?.block?.phase === "done" && !skillFile) skillsThisTurn.add(loaded.block.slug);
+                if (loaded?.block?.phase === "done" && loaded.block.kind !== "file") skillsThisTurn.add(loaded.block.slug);
                 if (loaded?.block?.slug === "skill-builder" && loaded.block.phase === "done") builderActive = true;
                 const skillToModel = toModelToolContent(loaded ? loaded.content : "Skills are unavailable. Answer without a skill.", getToolResultLimit());
                 this._obsCapture({ type: "tool_result", payload: { toolName, result: skillToModel.content, ...(skillToModel.truncated ? { truncated: skillToModel.truncated } : {}) }, ts: Date.now() });

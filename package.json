@@ -1,6 +1,6 @@
 {
   "name": "desktop-intelligence",
-  "version": "3.4.52",
+  "version": "3.4.53",
   "description": "Electron orchestration layer for local and cloud LLMs via LM Studio, Ollama, MTPLX and OpenRouter",
   "main": "out/main/index.js",
   "author": "Karan Grover",
@@ -14,6 +14,7 @@
     "test": "npm rebuild better-sqlite3 && vitest run",
     "test:watch": "npm rebuild better-sqlite3 && vitest",
     "test:coverage": "npm rebuild better-sqlite3 && vitest run --coverage",
+    "test:geometry": "vitest run --config vitest.geometry.config.ts",
     "spike:vec": "tsx scripts/spike-sqlite-vec.ts",
     "spike:sandbox-yf-hosts": "tsx scripts/spike-sandbox-yf-hosts.ts",
     "bench:microsandbox": "tsx scripts/bench-microsandbox.ts",

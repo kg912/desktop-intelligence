@@ -250,18 +250,22 @@ describe('search selector: multi-agent mode and the run lock', () => {
 })
 
 describe('search selector in the input bar (responsive)', () => {
-  it('sits right after the Multi-Agent button; the 420 px container rule hides its label and chevron; title and aria-label keep the text', async () => {
+  it('sits right after the Multi-Agent button; the last collapse stage hides its label and chevron; title and aria-label keep the text', async () => {
     render(<ModelStoreProvider><InputBar /></ModelStoreProvider>)
     const sel = await screen.findByTestId('search-selector')
     await waitFor(() => expect(screen.getByText('Multi-Agent')).toBeTruthy())
     expect(screen.getByText('Multi-Agent').closest('button')?.nextElementSibling).toBe(sel)
     expect(sel.querySelector('.ib-label')?.textContent).toBe('Exa · balanced')
     expect(sel.title).toBe('Web search: Exa, Balanced')
+    expect(sel.getAttribute('aria-label')).toBe('Web search: Exa, Balanced')
     const css = document.querySelector('[data-inputbar-styles]')?.textContent ?? ''
-    const narrow = css.slice(css.indexOf('@container (max-width: 420px)'))
-    // jsdom does not evaluate container queries: check the rule itself (no new breakpoint was added).
-    expect(narrow).toMatch(/^@container \(max-width: 420px\) \{[\s\S]*\.ib-label \{[\s\S]*clip: rect\(0 0 0 0\)[\s\S]*\.ib-caret \{ display: none; \}\s*\}/)
-    expect(css.match(/@container/g)).toHaveLength(2)
+    // jsdom does not evaluate container queries: check the staged rules themselves (UI_POLISH_AND_SKILLS_FIXES_SPEC §6;
+    // the widths are checked in real layout by src/tests/geometry). Order: hint, Permissions, Thinking, Multi-Agent, search.
+    const stages = [...css.matchAll(/@container \(max-width: (\d+)px\) \{\s*([^@]*)/g)].map((m) => [Number(m[1]), m[2]] as const).filter(([w]) => w !== 420)
+    expect(stages.map(([, body]) => body.match(/\.ib-(hint|perm|think|ma|srch)/)![1])).toEqual(['hint', 'perm', 'think', 'ma', 'srch'])
+    expect(stages.map(([w]) => w)).toEqual([...stages.map(([w]) => w)].sort((x, y) => y - x)) // narrower stage, smaller width
+    expect(stages[4][1]).toMatch(/\.ib-srch \.ib-label \{[^}]*clip: rect\(0 0 0 0\)[\s\S]*\.ib-srch \.ib-caret \{ display: none; \}/)
+    expect(css).toMatch(/\.ib-srch \.ib-label \{ max-width: 15ch; overflow: hidden; text-overflow: ellipsis; \}/)
     expect(sel.querySelector('svg.ib-caret')).toBeTruthy()
   })
 })

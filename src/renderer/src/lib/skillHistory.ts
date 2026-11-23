@@ -1,8 +1,8 @@
 /**
  * Skill rows in history (SKILLS spec §05 "Reopened chats"): whether the hash that loaded is still the installed
  * version, an earlier one, or the skill was removed. One IPC per distinct (slug, hash), cached until skills:changed.
- * Also the two actions a row can take, sent as window events that Layout owns (it knows the active chat and opens
- * Settings), so chat rows import nothing from the settings or layout code.
+ * Also "Open in Skills browser", sent as a window event that Layout owns (it opens Settings), so chat rows import
+ * nothing from the settings or layout code.
  */
 import { useEffect, useState } from 'react'
 import type { SkillBlock } from '../../../shared/skills'
@@ -39,15 +39,9 @@ export function useSkillVersion(b: SkillBlock): VersionState {
 
 export type SkillsBrowserTab = 'overview' | 'files' | 'impact' | 'security' | 'source'
 export const OPEN_SKILLS_EVENT = 'di:open-skills'
-export const SKILL_CHAT_EVENT = 'di:skill-chat'
 
 export function openSkillsBrowser(slug?: string, tab: SkillsBrowserTab = 'overview'): void {
   window.dispatchEvent(new CustomEvent(OPEN_SKILLS_EVENT, { detail: { slug, tab } }))
-}
-
-/** 'disable' = "Don't use in this chat" (the only sticky state, §16). */
-export function skillChatAction(kind: 'disable', slug: string): void {
-  window.dispatchEvent(new CustomEvent(SKILL_CHAT_EVENT, { detail: { kind, slug } }))
 }
 
 /** Version state of every loaded skill block in a message, by block id (for grouping: only current rows merge). */

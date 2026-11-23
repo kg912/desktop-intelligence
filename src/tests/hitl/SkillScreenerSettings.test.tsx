@@ -94,7 +94,7 @@ describe('import review (§08 other places)', () => {
     act(() => { fireEvent.click(btn('Check')) })
     await waitFor(() => expect(document.querySelector('[data-import-review]')).not.toBeNull())
     const r = document.querySelector('[data-import-review]')!
-    expect(r.querySelector('[data-risk-bar]')!.textContent).toContain('no model result yet')
+    expect(r.querySelector('[data-risk-bar]')!.textContent).toContain('no model has looked at this skill yet')
     const rows = [...r.querySelectorAll('[data-coverage] tbody tr')]
     expect(rows.map((x) => x.getAttribute('data-file'))).toEqual(['SKILL.md', 'logo.png'])
     expect([...rows[0].querySelectorAll('.skp-cv')].map((c) => c.getAttribute('title'))).toEqual(['scanned', 'not run', 'not run'])

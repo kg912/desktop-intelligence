@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react'
 import { LAYER_NAME, tierLabel, type LlmPreflight, type ScreenerStatus, type SkillScanView, type SkillSummary } from '../../../../shared/skills'
 import { WhyThisRating } from './WhyThisRating'
 import { RiskBar } from './RiskBar'
+import { ReviewerNote } from './ReviewerNote'
 import { LayerCards } from './LayerCards'
 import { CoverageTable } from './CoverageTable'
 import { ChecksGrid } from './ChecksGrid'
@@ -173,6 +174,7 @@ export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; 
         <>
           <H3 right="highest check score across all layers and files">Risk signal</H3>
           <RiskBar scan={scan} />
+          <ReviewerNote scan={scan} onScan={scanLlm} scanDisabled={busy || !!llm || !llmStatus?.available || !sel} onShowRaw={() => setRawOpen(true)} />
           <H3>Layers</H3>
           <LayerCards scan={scan} status={status} />
           <H3 right="every file in the skill">Coverage</H3>

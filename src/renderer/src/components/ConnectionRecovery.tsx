@@ -20,8 +20,9 @@ type FoundServer = { port: number; baseUrl: string; models: string[]; command: s
 const field =
   'flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-surface-DEFAULT border border-surface-border text-xs font-mono text-content-secondary ' +
   'placeholder:text-content-muted focus:outline-none focus:border-accent-700/60'
+// One-line actions: an action label never wraps or shrinks; the free text beside it (a field, an address) gives way.
 const small =
-  'px-2.5 py-1.5 rounded-md text-xs border border-surface-border text-content-secondary hover:text-content-primary ' +
+  'whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-md text-xs border border-surface-border text-content-secondary hover:text-content-primary ' +
   'hover:border-accent-800/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors'
 
 interface Props {
@@ -233,10 +234,10 @@ function MtplxRecovery({ baseUrl, daemon, onRetry, onAdoptModel }: { baseUrl: st
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-accent-800/50 bg-accent-900/20 hover:bg-accent-900/40 text-left transition-colors"
           >
             <Check className="w-3 h-3 text-accent-400 shrink-0" />
-            <span className="text-xs font-mono text-content-secondary truncate">
+            <span className="min-w-0 truncate text-xs font-mono text-content-secondary" title={`127.0.0.1:${s.port}${s.models[0] ? ` · ${s.models[0]}` : ''}`}>
               127.0.0.1:{s.port}{s.models[0] ? ` · ${s.models[0]}` : ''}
             </span>
-            <span className="ml-auto text-xs text-accent-400">Use this</span>
+            <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-accent-400">Use this</span>
           </button>
         ))}
         {blocked.map((s) => (

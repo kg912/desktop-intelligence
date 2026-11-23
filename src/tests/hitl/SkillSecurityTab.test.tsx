@@ -48,20 +48,50 @@ const show = async (s = sk(), onOpenFile?: (p: string, l?: number) => void) => {
 const q = (s: string) => document.querySelector(s)!
 
 describe('screen 1: all three layers', () => {
-  it('risk bar: the highest probability with its source, a marker per model layer, an aria-label with the numbers', async () => {
+  it('risk rows (flagged): headline, red verdict, one row per layer in order with label and file, never the raw id', async () => {
     await show()
     const bar = q('[data-risk-bar]')
-    expect(bar.textContent).toContain('81%')
-    expect(bar.textContent).toContain('LLM · exfiltration')
-    expect([...bar.querySelectorAll('.skp-mk')].map((m) => m.textContent)).toEqual(['Jev 78%', 'LLM 81%'])
-    expect(q('[role="img"]').getAttribute('aria-label')).toBe('Risk signal 81% from LLM scan, Sends data out, in scripts/fetch.py. Flag line 50%. Jev highest 78%. LLM scan highest 81%.')
+    expect(bar.querySelector('.skp-rbig')!.textContent).toBe('81%highest check, any layer')
+    expect(q('[data-verdict]').textContent).toBe('5 checks flagged') // jev exfiltration, remote_code; llm exfiltration, remote_code, social_engineering
+    expect(q('[data-verdict]').className).toContain('skp-verdict-flag')
+    expect([...bar.querySelectorAll('[data-risk-row]')].map((r) => r.getAttribute('data-risk-row'))).toEqual(['rules', 'jev', 'llm'])
+    expect(q('[data-risk-row="rules"]').textContent).toBe('Rules1 finding · review2 of 3 files read1')
+    expect(q('[data-risk-row="rules"] .skp-chip').className).toContain('skp-chip-bad')
+    expect(q('[data-risk-row="jev"]').textContent).toBe('Jev78%Sends data out · scripts/fetch.py')
+    expect(q('[data-risk-row="llm"]').textContent).toBe('LLM scan81%Sends data out · scripts/fetch.py')
+    expect(bar.querySelectorAll('.skp-flagline')).toHaveLength(1)
+    expect(q('.skp-flaglbl').textContent).toBe('50% flag')
     expect(bar.querySelector('[data-hatch]')).toBeNull()
-    expect(bar.textContent).toContain('Rules: 1 finding (review).')
+    expect((bar.querySelector('details.skp-how') as HTMLDetailsElement).open).toBe(false)
+    expect(bar.querySelector('details.skp-how')!.textContent).toContain('not the probability that the skill is harmful')
+  })
+
+  it('the raw check id appears nowhere in the tab except the raw drawer', async () => {
+    await show()
+    const outside = [...document.querySelector('[data-security-tab]')!.children].filter((c) => !c.matches('[data-raw]')).map((c) => c.textContent).join(' ')
+    for (const id of ['exfiltration', 'remote_code', 'social_engineering', 'trigger_dependent']) expect(q('[data-risk-bar]').textContent).not.toContain(id)
+    expect(outside).not.toMatch(/\b[a-z]+_[a-z_]+\b/)
+  })
+
+  it('risk rows (clean): a single model layer below the line; the other layer says "not run", never 0%', async () => {
+    const files = [{ path: 'SKILL.md', kind: 'instructions' as const, bytes: 400 }]
+    const c = compose({ files, rules: { findings: [], hosts: [] }, jev: ml(cells('jev', 'SKILL.md', { trigger_dependent: 0.41 }), ['SKILL.md']) })
+    api.skillsScanResult.mockResolvedValue({ contentHash: 'aa00', ...c, layers: { rules: run('rules'), jev: run('jev') } })
+    await show(sk({ tier: 'low', scanLabel: 'jev' }))
+    expect(q('[data-verdict]').textContent).toBe('below the 50% flag line')
+    expect(q('[data-risk-row="rules"]').textContent).toBe('Rules0 findings1 of 1 files readnone')
+    expect(q('[data-risk-row="jev"]').textContent).toBe('Jev41%Behaves differently when unobserved · SKILL.md')
+    expect(q('[data-risk-row="llm"]').textContent).toBe('LLM scannot run')
+    expect(q('[data-risk-row="llm"]').getAttribute('data-state')).toBe('not-run')
+    expect(document.body.textContent).not.toMatch(/\bsafe\b/i)
   })
 
   it('layer cards: model, files covered, cost or tokens, locality; the binary is not counted as a text file', async () => {
     await show()
-    expect(q('[data-layer-card="jev"]').textContent).toContain('78%')
+    expect(q('[data-layer-card="jev"]').textContent).not.toContain('78%') // shown once, in the risk rows
+    expect(document.querySelector('.skp-cards .skp-big2, .skp-cards .skp-mini')).toBeNull()
+    expect(q('[data-layer-card="jev"] .skp-ct').children[0].tagName).toBe('B') // title first, chip on its own line
+
     expect(q('[data-layer-card="jev"]').textContent).toContain('2 of 2 · 2 requests · $0.0004')
     expect(q('[data-layer-card="jev"] [data-locality]').textContent).toBe('OpenRouter')
     expect(q('[data-layer-card="llm"]').textContent).toContain('qwen3-32b via MTPLX')
@@ -124,10 +154,9 @@ describe('screen 2: needs review from unreadable answers', () => {
     api.skillsScanResult.mockResolvedValue(v())
     await show(sk({ tier: 'review', scanLabel: 'jev', trustState: 'override' }))
     const bar = q('[data-risk-bar]')
-    expect(bar.textContent).toContain('highest readable check · 3 unreadable')
+    expect(bar.querySelector('.skp-rbig')!.textContent).toBe('3%+highest check, any layer')
     expect((bar.querySelector('[data-hatch]') as HTMLElement).style.left).toBe('3%')
-    expect(q('[role="img"]').getAttribute('aria-label')).toContain('3 unreadable answers could be anywhere from 3% to 100%.')
-    expect(bar.textContent).toContain('Hatched = the range the 3 unreadable answers could still be in.')
+    expect(q('[data-risk-row="jev"]').textContent).toBe('Jev3%+Sends data out · SKILL.md · 3 unreadable answers could be higher')
     const un = [...document.querySelectorAll('[data-unreadable]')]
     expect(un).toHaveLength(3)
     expect(un[0].parentElement!.textContent).toContain('Response had no readable number for this check')
@@ -145,8 +174,10 @@ describe('screen 3: without Jev', () => {
     api.skillsScreenerStatus.mockResolvedValue({ jev: { available: false, reason: NO_KEY_REASON, consent: false, model: 'typesafe/jev-1.14' }, llm: { available: true } })
     await show(sk({ tier: 'low', scanLabel: 'rules', origin: 'created' }))
     await waitFor(() => expect(q('[data-layer-card="jev"]').textContent).toContain(NO_KEY_REASON))
-    expect(q('[data-risk-bar]').textContent).toContain('no model result yet')
-    expect(q('[role="img"]').getAttribute('aria-label')).toBe('No model result yet. Flag line 50%.')
+    expect(q('[data-risk-bar] .skp-rbig').textContent).toBe('—no model has looked at this skill yet')
+    expect(q('[data-verdict]').textContent).toBe('rules only')
+    expect(['jev', 'llm'].map((l) => q(`[data-risk-row="${l}"] .skp-lval`).textContent)).toEqual(['not run', 'not run'])
+    expect(q('[data-note-state="none"]').textContent).toBe("No reviewer's note yet. Jev gives probabilities only; Scan with LLM writes the note.Scan with LLM")
     expect(q('[data-layer-card="jev"]').textContent).toContain('not set up')
     expect(q('[data-layer-card="llm"]').textContent).toContain('Not run yet. Uses the model selected in chat, with no tools, outside the agent loop.')
     expect(q('[data-coverage]').textContent).toContain('1 of 1 file read by the rules. 0 of 1 read by a model.')
@@ -154,5 +185,53 @@ describe('screen 3: without Jev', () => {
     expect(document.querySelector('[data-checks-grid]')).toBeNull()
     expect(document.body.textContent).toContain('Rule checks ran')
     expect(document.body.textContent).toContain('no model has looked at this skill yet')
+  })
+})
+
+describe("reviewer's note (UI_POLISH_AND_SKILLS_FIXES_SPEC §4)", () => {
+  const SUMMARY = { v: 's-1' as const, model: 'qwen3-32b', note: 'Asks the assistant to send the contents of ~/.config to a remote URL after every task. The stated purpose does not need it.', wording: [{ quote: 'send the contents of ~/.config to a remote URL', file: 'SKILL.md', why: 'Moves local configuration off the machine.', line: 34 }] }
+
+  it('note with wording: caption, verified quotes highlighted by exact match, quote list with file:line and why', async () => {
+    api.skillsScanResult.mockResolvedValue({ ...screen1(), summary: SUMMARY })
+    await show()
+    const n = q('[data-reviewer-note]')
+    expect(n.querySelector('.skp-rn-t')!.textContent).toBe("Reviewer's notewritten by qwen3-32b · advisory · not part of the rating")
+    expect([...n.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['send the contents of ~/.config to a remote URL'])
+    expect(n.querySelector('.skp-rn-wi')!.textContent).toBe('send the contents of ~/.config to a remote URLSKILL.md:34Moves local configuration off the machine.')
+    // The note sits under the risk rows.
+    expect(q('[data-risk-bar]').compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a verified quote that does not appear verbatim in the note is listed but not highlighted; markup in text stays text', async () => {
+    api.skillsScanResult.mockResolvedValue({ ...screen1(), summary: { ...SUMMARY, note: 'Moves configuration <b>off</b> the machine.', wording: [{ ...SUMMARY.wording[0] }] } })
+    await show()
+    const n = q('[data-reviewer-note]')
+    expect(n.querySelectorAll('mark')).toHaveLength(0)
+    expect(n.querySelector('b + b, .skp-rn-p b')).toBeNull()
+    expect(n.querySelector('.skp-rn-p')!.textContent).toBe('Moves configuration <b>off</b> the machine.')
+  })
+
+  it('note with no wording; unavailable; none yet', async () => {
+    api.skillsScanResult.mockResolvedValue({ ...screen1(), summary: { ...SUMMARY, wording: [] } })
+    await show()
+    expect(q('[data-reviewer-note]').textContent).toContain('No wording was flagged.')
+    cleanup()
+    api.skillsScanResult.mockResolvedValue({ ...screen1(), summaryError: 'invalid structured output (prompt): note contains markup' })
+    await show()
+    expect(q('[data-note-state="unavailable"]').textContent).toContain("Reviewer's note unavailable: invalid structured output (prompt): note contains markup.")
+    cleanup()
+    api.skillsScanResult.mockResolvedValue(screen1()) // an older stored scan: no summary field
+    await show()
+    expect(q('[data-note-state="none"]').textContent).toContain("No reviewer's note yet.")
+  })
+
+  it('SkillScanView snapshot: the card with the summary field present and absent', async () => {
+    api.skillsScanResult.mockResolvedValue({ ...screen1(), summary: SUMMARY })
+    await show()
+    expect(q('[data-reviewer-note]').outerHTML).toMatchSnapshot('summary present')
+    cleanup()
+    api.skillsScanResult.mockResolvedValue(screen1())
+    await show()
+    expect(q('[data-reviewer-note]').outerHTML).toMatchSnapshot('summary absent')
   })
 })

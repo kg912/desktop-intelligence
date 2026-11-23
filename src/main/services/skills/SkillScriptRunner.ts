@@ -1,6 +1,6 @@
 // SkillScriptRunner — run_skill_script (SKILLS_SPEC_V2 §09). The only code path that executes a skill file.
 //
-// Order: scripts setting → the skill (unlocked, body in this chat, file at its recorded hash) → tier → interpreter →
+// Order: scripts setting → the skill (unlocked, body in the chat, file at its recorded hash) → tier → interpreter →
 // arguments → one at a time per chat → approval pinned to (skill, path, SHA-256), asked even in bypass-all mode →
 // sandbox (skillScriptPolicy) → capped, framed result. The temp folder is removed after the result is built.
 

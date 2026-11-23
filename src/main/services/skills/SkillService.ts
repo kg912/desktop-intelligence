@@ -22,20 +22,28 @@ import { parseSkillMd, type SkillMeta } from './skillFormat'
 import { EXTRA_BUILTINS } from './extraBuiltins'
 
 export const LOAD_SKILL_TOOL_NAME = 'load_skill'
-export const LOAD_SKILL_TOOL = {
-  type: 'function' as const,
-  function: {
-    name: LOAD_SKILL_TOOL_NAME,
-    description: 'Load the instructions of a skill listed under SKILLS in the system prompt. Call it before a task the skill covers.',
-    parameters: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: 'The skill name exactly as listed, e.g. charts-matplotlib.' },
-        file: { type: 'string', description: 'Optional. One bundled file named in the loaded skill, path relative to the skill folder. Load the skill without file first.' },
+/** Index marker on a skill that bundles text files the model may read with load_skill(name, file). */
+export const SKILL_FILES_MARKER = '[files]'
+/**
+ * The load_skill schema. `file` is offered only when a skill in the chat's index has bundled files (withFile): a
+ * model shown an optional `file` on skills that have none filled it with a placeholder ("none") and got a failure.
+ */
+export function loadSkillTool(withFile: boolean) {
+  return {
+    type: 'function' as const,
+    function: {
+      name: LOAD_SKILL_TOOL_NAME,
+      description: 'Load the instructions of a skill listed under SKILLS in the system prompt. Call it before a task the skill covers.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'The skill name exactly as listed, e.g. charts-matplotlib.' },
+          ...(withFile ? { file: { type: 'string', description: `Optional, only for skills marked ${SKILL_FILES_MARKER}: one bundled file named in the loaded skill, path relative to the skill folder. Omit it to load the skill itself.` } } : {}),
+        },
+        required: ['name'],
       },
-      required: ['name'],
     },
-  },
+  }
 }
 
 const EOS_RE = /<\|(?:endoftext|im_end|eot_id|end)\|>/gi
@@ -167,10 +175,6 @@ export class SkillService {
     return !!this.d.db.prepare('SELECT 1 FROM skill_overrides WHERE skill_id = ? AND content_hash = ?').get(r.id, r.content_hash)
   }
 
-  private isChatDisabled(chatId: string | undefined, skillId: string): boolean {
-    return !!chatId && !!this.d.db.prepare('SELECT 1 FROM chat_skill_disabled WHERE chat_id = ? AND skill_id = ?').get(chatId, skillId)
-  }
-
   /** Only under the dev monolith switch (§10 Arm A) are built-in rules inside the base prompt instead of skills. */
   private inBase(r: Row): boolean {
     return r.origin === 'builtin' && !!this.builtins.get(r.slug)?.inBase && monolithPrompt()
@@ -189,9 +193,9 @@ export class SkillService {
 
   /**
    * Why the skill will not load right now, or null when it loads. Order matters: the first reason is the one shown.
-   * chatId adds the per-chat "Don't use in this chat" list; ctx.toolNames adds requires-tools; ctx.provider the scope.
+   * ctx.toolNames adds requires-tools; ctx.provider the scope.
    */
-  lockReason(r: Row, chatId?: string, ctx?: TurnContext): string | null {
+  lockReason(r: Row, ctx?: TurnContext): string | null {
     if (!this.d.settings().enabled) return 'Skills are turned off in Settings'
     if (this.inBase(r)) return 'Already part of the base prompt'
     if (!r.enabled) return 'Turned off in the Skills browser'
@@ -199,7 +203,6 @@ export class SkillService {
     if (needsOverride(r.tier) && !this.hasOverride(r)) {
       return r.tier === 'review' ? 'Needs review: open the findings and decide' : `Needs override (rated ${r.tier})`
     }
-    if (this.isChatDisabled(chatId, r.id)) return 'Turned off for this chat'
     const m = this.meta(r)
     if (!m) return 'SKILL.md is missing or invalid'
     if (ctx?.toolNames) {
@@ -332,7 +335,6 @@ export class SkillService {
     const r = this.row(slugOrId)
     if (!r || r.origin === 'builtin') throw new Error('Built-in skills cannot be removed')
     this.d.db.prepare('DELETE FROM skills WHERE id = ?').run(r.id)
-    this.d.db.prepare('DELETE FROM chat_skill_disabled WHERE skill_id = ?').run(r.id)
     rmSync(this.folderOf(r.id), { recursive: true, force: true })
     this.changed()
   }
@@ -372,13 +374,6 @@ export class SkillService {
     this.d.db.prepare('UPDATE skills SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, r.id)
     this.changed()
     return this.get(r.id)!
-  }
-
-  setChatDisabled(chatId: string, slugOrId: string, disabled: boolean): void {
-    const r = this.row(slugOrId)
-    if (!r) return
-    if (disabled) this.d.db.prepare('INSERT OR IGNORE INTO chat_skill_disabled (chat_id, skill_id) VALUES (?, ?)').run(chatId, r.id)
-    else this.d.db.prepare('DELETE FROM chat_skill_disabled WHERE chat_id = ? AND skill_id = ?').run(chatId, r.id)
   }
 
   // ── Bodies ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -426,11 +421,11 @@ export class SkillService {
    * Skills eligible for the index this turn, capped by indexMaxEntries / indexMaxTokens. On overflow built-ins and
    * pinned skills are kept first, then the most recently used, then alphabetical (§04). `omitted` counts the rest.
    */
-  private indexSelection(chatId: string | undefined, ctx: TurnContext): { rows: Row[]; omitted: number } {
+  private indexSelection(ctx: TurnContext): { rows: Row[]; omitted: number } {
     const s = this.d.settings()
     if (!s.enabled) return { rows: [], omitted: 0 }
     const use = this.lastUse()
-    const ok = this.rows().filter((r) => !this.lockReason(r, chatId, ctx) && this.meta(r)?.promptFragment !== false)
+    const ok = this.rows().filter((r) => !this.lockReason(r, ctx) && this.meta(r)?.promptFragment !== false)
     const kept = (r: Row): number => Number(r.origin === 'builtin' || !!r.pinned)
     ok.sort((a, b) => kept(b) - kept(a) || (use.get(b.id)?.at ?? 0) - (use.get(a.id)?.at ?? 0) || a.slug.localeCompare(b.slug))
     const rows: Row[] = []
@@ -443,19 +438,29 @@ export class SkillService {
     return { rows, omitted: ok.length - rows.length }
   }
 
-  indexEntries(chatId: string | undefined, ctx: TurnContext): SkillSummary[] {
+  /** Whether any skill in this turn's index bundles files (load_skill then offers `file`). */
+  indexHasFiles(ctx: TurnContext): boolean {
+    return this.indexSelection(ctx).rows.some((r) => this.hasFiles(r))
+  }
+
+  /** The skill bundles text files besides SKILL.md: the files its loaded body lists. Built-ins never do. */
+  private hasFiles(r: Row): boolean {
+    return r.origin !== 'builtin' && !!this.d.db.prepare(`SELECT 1 FROM skill_files WHERE skill_id = ? AND path != 'SKILL.md' AND kind != 'binary'`).get(r.id)
+  }
+
+  indexEntries(ctx: TurnContext): SkillSummary[] {
     const use = this.lastUse()
-    return this.indexSelection(chatId, ctx).rows.map((r) => this.summary(r, use.get(r.id)))
+    return this.indexSelection(ctx).rows.map((r) => this.summary(r, use.get(r.id)))
   }
 
   /**
    * The SKILLS block for the system prompt: header, index, an omitted count on overflow, then the bodies of pinned
    * skills. '' when nothing is indexed (then there is no block and no load_skill tool).
    */
-  buildIndex(chatId: string | undefined, ctx: TurnContext): string {
-    const { rows, omitted } = this.indexSelection(chatId, ctx)
+  buildIndex(ctx: TurnContext): string {
+    const { rows, omitted } = this.indexSelection(ctx)
     if (!rows.length) { this.lastBreakdown = { ...this.lastBreakdown, index: 0, indexEntries: 0, pinned: 0 }; return '' }
-    const lines = rows.map((r) => `- ${r.slug}: ${r.description}`)
+    const lines = rows.map((r) => `- ${r.slug}${this.hasFiles(r) ? ` ${SKILL_FILES_MARKER}` : ''}: ${r.description}`)
     if (omitted) lines.push(`(${omitted} more skill${omitted === 1 ? '' : 's'} not listed; the user can load one with /name.)`)
     const index = `${SKILLS_INDEX_HEADER}\n${lines.join('\n')}`
     const pinned: string[] = []
@@ -488,7 +493,7 @@ export class SkillService {
       if (!r || this.inBase(r)) continue // unknown: plain text
       if (seen.has(r.slug)) { strip.push(t); continue } // duplicates collapse
       seen.add(r.slug)
-      const lock = this.lockReason(r, chatId, ctx)
+      const lock = this.lockReason(r, ctx)
       if (lock) { blocks.push(this.block(r, 'slash', 'blocked', { reason: lock })); continue }
       if (r.body_tokens > budget) { blocks.push(this.block(r, 'slash', 'blocked', { reason: `Over this turn's skill budget (${SLASH_BODY_BUDGET.toLocaleString()} tokens)` })); continue }
       try {
@@ -524,24 +529,27 @@ export class SkillService {
     const slug = typeof name === 'string' ? name.trim().replace(/^\//, '') : ''
     const r = slug ? this.row(slug) : undefined
     const wantFile = typeof file === 'string' && file.trim() !== '' ? file.trim() : null
-    if (r && !this.lockReason(r, chatId, ctx) && !wantFile) {
+    if (r && !this.lockReason(r, ctx) && !wantFile) {
       if (loadedThisTurn.has(r.slug)) return { content: `The skill "${r.slug}" is already loaded this turn. Follow it as given above.` }
-      if (r.pinned && this.indexSelection(chatId, ctx).rows.some((x) => x.id === r.id)) return { content: `The skill "${r.slug}" is already in the system prompt (always included). Follow it there.` }
+      if (r.pinned && this.indexSelection(ctx).rows.some((x) => x.id === r.id)) return { content: `The skill "${r.slug}" is already in the system prompt (always included). Follow it there.` }
     }
-    const valid = this.indexEntries(chatId, ctx).map((e) => e.slug)
+    const valid = this.indexEntries(ctx).map((e) => e.slug)
     const fail = (b: SkillBlock, content: string) => { this.record(chatId, b); return { content, block: b } }
     if (!r || this.inBase(r)) {
       const msg = `No skill named "${slug}". Valid skill names: ${valid.join(', ') || '(none)'}. Call load_skill with one of these, or answer without a skill.`
       return fail({ id: randomUUID(), type: 'skill', slug: slug || '(empty)', origin: 'imported', tier: 'unscanned', trigger: 'model', phase: 'error', contentHash: '', files: [], tokens: 0, error: msg, validNames: valid }, msg)
     }
-    const lock = this.lockReason(r, chatId, ctx)
+    const lock = this.lockReason(r, ctx)
     if (lock) return fail(this.block(r, 'model', 'blocked', { reason: lock }), `The skill "${r.slug}" cannot be loaded: ${lock}. Answer without it.`)
-    if (wantFile) return this.loadFile(r, wantFile, chatId, loadedThisTurn)
+    if (wantFile && this.hasFiles(r)) return this.loadFile(r, wantFile, chatId, loadedThisTurn)
+    // A file of a skill with no files is not an error: point the model back at the body it has, or deliver it now.
+    const noFiles = wantFile ? `The skill "${r.slug}" has no bundled files.` : ''
+    if (wantFile && this.bodySeen(r, chatId, loadedThisTurn)) return { content: `${noFiles} Its full instructions are already in the conversation. Continue from them.` }
     try {
       const b = this.body(r.id)
       const block = this.block(r, 'model', 'done', { contentHash: b.contentHash, files: b.files, tokens: b.tokens })
       this.record(chatId, block)
-      return { content: b.text, block }
+      return { content: noFiles ? `${noFiles} Its full instructions follow; continue from them.\n\n${b.text}` : b.text, block }
     } catch (err) {
       return fail(this.block(r, 'model', 'error', { reason: (err as Error).message }), `The skill "${r.slug}" could not be loaded: ${(err as Error).message}. Answer without it.`)
     }
@@ -549,29 +557,29 @@ export class SkillService {
 
   /**
    * load_skill(name, file), level 3 (§05): one bundled text file of an unlocked skill whose body the model already
-   * has in this chat (this turn, an earlier turn at the same content hash, or pinned). The path must name a regular
+   * has in the chat (this turn, an earlier turn at the same content hash, or pinned). The path must name a regular
    * file in the folder listing (readFolder skips symlinks), the folder must still match its recorded hash, binaries
    * are refused, and text over MAX_SKILL_FILE_BYTES is cut with a note. Every call writes a row.
    */
   private loadFile(r: Row, path: string, chatId: string | undefined, loadedThisTurn: ReadonlySet<string>): { content: string; block: SkillBlock } {
-    const fail = (reason: string, content: string) => {
-      const b = this.block(r, 'model', 'error', { reason, files: [{ path, tokens: 0 }], tokens: 0 })
+    // kind 'file': the skill is loaded and only this file failed. kind 'skill': the skill itself is not usable here.
+    const fail = (reason: string, content: string, kind: SkillBlock['kind'] = 'file') => {
+      const b = this.block(r, 'model', 'error', { kind, reason, files: [{ path, tokens: 0 }], tokens: 0 })
       this.record(chatId, b)
       return { content, block: b }
     }
-    if (!this.bodySeen(r, chatId, loadedThisTurn)) return fail('File requested before the skill was loaded', `Load the skill "${r.slug}" first (load_skill with only the name), then request its files.`)
-    if (r.origin === 'builtin') return fail('Built-in skills have no bundled files', `The skill "${r.slug}" has no bundled files.`)
+    if (!this.bodySeen(r, chatId, loadedThisTurn)) return fail('File requested before the skill was loaded', `Load the skill "${r.slug}" first (load_skill with only the name), then request its files.`, 'skill')
     if (!safeSkillPath(path)) return fail('Path outside the skill folder', `"${path}" is not a valid file path. Use a path relative to the skill folder, exactly as listed.`)
     let files: FolderFile[]
-    try { files = readFolder(this.folderOf(r.id)) } catch (err) { return fail((err as Error).message, `The skill "${r.slug}" could not be read: ${(err as Error).message}.`) }
+    try { files = readFolder(this.folderOf(r.id)) } catch (err) { return fail((err as Error).message, `The skill "${r.slug}" could not be read: ${(err as Error).message}.`, 'skill') }
     if (folderHash(files) !== r.content_hash) {
       this.syncFolders()
-      return fail('Its files changed since it was installed', `The skill "${r.slug}" changed since it was installed and must be reviewed in the Skills browser. Answer without it.`)
+      return fail('Its files changed since it was installed', `The skill "${r.slug}" changed since it was installed and must be reviewed in the Skills browser. Answer without it.`, 'skill')
     }
     const f = files.find((x) => x.path === path)
     if (!f) {
       const names = files.filter((x) => x.path !== 'SKILL.md' && classifyFile(x.path, x.buf, x.mode) !== 'binary').map((x) => x.path)
-      return fail('No such file', `No file "${path}" in the skill "${r.slug}". Files: ${names.join(', ') || '(none)'}.`)
+      return fail(`No file named ${path}. The model was given the list of files that exist.`, `No file "${path}" in the skill "${r.slug}". Files: ${names.join(', ') || '(none)'}.`)
     }
     if (classifyFile(f.path, f.buf, f.mode) === 'binary') return fail('Binary file', `"${path}" is a binary file and cannot be loaded as text.`)
     const cut = f.buf.length > MAX_SKILL_FILE_BYTES
@@ -579,12 +587,12 @@ export class SkillService {
     const note = cut ? `\n[Truncated: the first ${MAX_SKILL_FILE_BYTES.toLocaleString('en-US')} of ${f.buf.length.toLocaleString('en-US')} bytes.]` : ''
     const content = `[Skill file: ${r.slug}/${path}]\n${text}${note}\n[End of skill file: ${r.slug}/${path}]`
     const tokens = this.d.countTokens(content)
-    const block = this.block(r, 'model', 'done', { files: [{ path, tokens }], tokens })
+    const block = this.block(r, 'model', 'done', { kind: 'file', files: [{ path, tokens }], tokens })
     this.record(chatId, block)
     return { content, block }
   }
 
-  /** The model has this skill's body in this chat: this turn, an earlier turn at the current content hash, or pinned. */
+  /** The model has this skill's body in the chat: this turn, an earlier turn at the current content hash, or pinned. */
   private bodySeen(r: Row, chatId: string | undefined, loadedThisTurn: ReadonlySet<string>): boolean {
     return loadedThisTurn.has(r.slug) || !!r.pinned || (!!chatId && !!this.d.db.prepare(`SELECT 1 FROM chat_skills
       WHERE chat_id = ? AND skill_id = ? AND content_hash = ? AND status = 'loaded'`).get(chatId, r.id, r.content_hash))
@@ -592,9 +600,9 @@ export class SkillService {
 
   // ── Scripts (SKILLS_SPEC_V2 §09) ─────────────────────────────────────────────────────────────────────────────
 
-  /** run_skill_script is offered only when an unlocked skill whose body the model has in this chat bundles a script. */
+  /** run_skill_script is offered only when an unlocked skill whose body the model has in the chat bundles a script. */
   hasLoadedScripts(chatId: string | undefined, ctx: TurnContext, loadedThisTurn: ReadonlySet<string>): boolean {
-    return this.rows().some((r) => r.origin !== 'builtin' && !this.lockReason(r, chatId, ctx) && this.bodySeen(r, chatId, loadedThisTurn) &&
+    return this.rows().some((r) => r.origin !== 'builtin' && !this.lockReason(r, ctx) && this.bodySeen(r, chatId, loadedThisTurn) &&
       !!this.d.db.prepare(`SELECT 1 FROM skill_files WHERE skill_id = ? AND kind = 'script'`).get(r.id))
   }
 
@@ -608,7 +616,7 @@ export class SkillService {
     const slug = typeof name === 'string' ? name.trim().replace(/^\//, '') : ''
     const r = slug ? this.row(slug) : undefined
     if (!r || r.origin === 'builtin') return { ok: false, reason: `No skill named "${slug}" with scripts.` }
-    const lock = this.lockReason(r, chatId, ctx)
+    const lock = this.lockReason(r, ctx)
     if (lock) return { ok: false, reason: `The skill "${r.slug}" cannot be used: ${lock}.` }
     if (!this.bodySeen(r, chatId, loadedThisTurn)) return { ok: false, reason: `Load the skill "${r.slug}" first (load_skill with only the name), then run its scripts.` }
     const p = typeof path === 'string' ? path.trim() : ''
@@ -647,7 +655,7 @@ export class SkillService {
   /** Token cost summary for the browser's prompt budget meter. */
   budget(): { indexTokens: number; indexCap: number; indexEntries: number } {
     const s = this.d.settings()
-    const entries = this.indexEntries(undefined, { provider: 'all' })
+    const entries = this.indexEntries({ provider: 'all' })
     return { indexTokens: entries.reduce((n, e) => n + e.indexTokens, 0), indexCap: s.indexMaxTokens, indexEntries: entries.length }
   }
 

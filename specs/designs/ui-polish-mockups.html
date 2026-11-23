@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Skills fixes and UI polish: before / after mockups</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg: #0a0a0a; --bg1: #0e0e0e; --bg2: #141414; --bg3: #1a1a1a;
+    --hair: 0.5px solid rgba(255,255,255,0.05);
+    --line2: 0.5px solid rgba(255,255,255,0.09);
+    --text: rgba(255,255,255,0.88); --soft: rgba(255,255,255,0.62); --mute: rgba(255,255,255,0.40); --dim: rgba(255,255,255,0.22);
+    --red: #e53935; --red-soft: #ef9a9a; --red-bg: rgba(229,57,53,0.08); --red-line: rgba(229,57,53,0.35);
+    --amber: #e6b422; --amber-bg: rgba(230,180,34,0.08); --amber-line: rgba(230,180,34,0.32);
+    --blue: #7aa2f7; --jev: #e57373; --brave: #fb923c;
+    --sans: 'Inter', system-ui, sans-serif; --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.6; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 48px 32px 96px; }
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(10,10,10,.94); backdrop-filter: blur(10px); border-bottom: var(--hair); display: flex; gap: 4px; padding: 0 32px; overflow-x: auto; }
+  nav a { color: var(--mute); text-decoration: none; font-size: 12px; padding: 14px 12px; border-bottom: 2px solid transparent; white-space: nowrap; }
+  nav a:hover { color: var(--soft); border-bottom-color: var(--red-line); }
+  h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 10px; }
+  .lede { color: var(--mute); max-width: 720px; margin-bottom: 8px; }
+  h2 { font-size: 19px; font-weight: 600; margin: 64px 0 6px; display: flex; align-items: baseline; gap: 10px; }
+  h2 .tag { font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--red-soft); background: var(--red-bg); border: 0.5px solid var(--red-line); padding: 1px 7px; border-radius: 5px; }
+  .sub { color: var(--mute); font-size: 13px; max-width: 760px; margin-bottom: 18px; }
+  .cmp.one { grid-template-columns: 1fr !important; }
+  .ibhost { overflow-x: auto; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .cmp { grid-template-columns: 1fr; } }
+  .pane { border: var(--line2); border-radius: 12px; background: var(--bg1); overflow: hidden; }
+  .pane > .cap { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: var(--hair); font-family: var(--mono); font-size: 11px; color: var(--mute); }
+  .pane > .cap b { font-weight: 500; }
+  .pane.before > .cap b { color: var(--red-soft); }
+  .pane.after > .cap b { color: #b7c7f0; }
+  .pane > .body { padding: 18px; }
+  .note { font-size: 12.5px; color: var(--mute); margin-top: 12px; max-width: 760px; }
+  .note b { color: var(--soft); font-weight: 500; }
+  code, .mono { font-family: var(--mono); font-size: 11.5px; }
+
+  /* ───────── skill rows (mirrors skillRow.css look) ───────── */
+  .rail { position: relative; padding-left: 30px; display: flex; flex-direction: column; gap: 14px; }
+  .rail::before { content: ''; position: absolute; left: 9px; top: 10px; bottom: 10px; width: 1px; background: rgba(255,255,255,.12); }
+  .node { position: absolute; left: -30px; top: 2px; width: 19px; height: 19px; border-radius: 50%; border: var(--line2); background: var(--bg2); display: grid; place-items: center; color: var(--mute); }
+  .node.red { border-color: var(--red-line); color: #ff8a65; }
+  .step { position: relative; }
+  .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--mono); font-size: 13px; color: var(--mute); }
+  .hd .nm { color: var(--text); }
+  .hd .err { color: #ff8a65; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; color: var(--soft); border: var(--line2); border-radius: 6px; padding: 0 7px; line-height: 20px; white-space: nowrap; }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; background: #9e9e9e; }
+  .callout { margin-top: 10px; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; border: 0.5px solid; }
+  .callout.red { background: var(--red-bg); border-color: var(--red-line); color: #ffb3ad; }
+  .callout.red b { color: #ffd0cc; font-weight: 600; }
+  .acts { display: flex; gap: 16px; margin-top: 10px; }
+  .lnk { font-size: 12px; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; cursor: pointer; font-family: var(--sans); }
+  .lnk.struck { color: var(--red-soft); }
+  .kv { display: grid; grid-template-columns: 54px 1fr; gap: 3px 10px; margin-top: 10px; font-size: 12px; color: var(--soft); }
+  .kv dt { color: var(--dim); font-family: var(--mono); }
+  .removed { position: relative; }
+  .removed::after { content: 'removed'; position: absolute; right: -4px; top: -17px; font: 500 10px var(--mono); color: var(--red-soft); background: var(--bg); padding: 0 4px; }
+
+  /* ───────── layer cards ───────── */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .card { border: var(--line2); border-radius: 10px; background: var(--bg2); padding: 12px; min-width: 0; }
+  .card .ct { font-size: 13px; font-weight: 600; }
+  .card.b .ct { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+  .card.b .chip { overflow: visible; }                     /* current behaviour: chip escapes its tile */
+  .card.b .ct b { white-space: nowrap; }
+  .card.a .ct { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+  .card.a .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .chip.cloud { color: #f0b36b; border-color: rgba(240,179,107,.35); background: rgba(240,179,107,.06); }
+  .chip.cloud i { background: #f0b36b; }
+  .chip.loc i { background: #81c784; }
+  .chip.loc { color: var(--soft); }
+  .kvs { margin-top: 10px; font-family: var(--mono); font-size: 11px; color: var(--mute); display: grid; gap: 3px; }
+  .kvs span { color: var(--soft); }
+  .card .big { font-size: 22px; font-weight: 500; margin-top: 8px; }
+  .card .big small { font-size: 11px; color: var(--mute); margin-left: 4px; font-weight: 400; }
+
+  /* ───────── risk: before ───────── */
+  .rtop { display: flex; justify-content: space-between; align-items: flex-start; }
+  .rbig { font-size: 30px; font-weight: 500; line-height: 1.1; }
+  .rbig small { font: 400 12px var(--mono); color: var(--mute); margin-left: 8px; }
+  .track { position: relative; height: 12px; border-radius: 999px; background: #1e1e1e; overflow: hidden; margin-top: 12px; }
+  .track .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, #6e6e6e, #c9a05a 60%, #f0b254); }
+  .track .zone { position: absolute; left: 50%; right: 0; top: 0; bottom: 0; background: rgba(229,57,53,.14); }
+  .track .thr { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.5); }
+  .scale { position: relative; height: 16px; font: 400 10.5px var(--mono); color: var(--dim); margin-top: 4px; }
+  .scale span { position: absolute; transform: translateX(-50%); }
+  .scale span:first-child { transform: none; } .scale span:last-child { transform: translateX(-100%); }
+  .marks { position: relative; height: 18px; font: 500 11px var(--mono); }
+  .mk { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .mk-jev { color: #f19a9a; } .mk-llm { color: var(--blue); }
+  .rnote { font-size: 12px; color: var(--mute); margin-top: 10px; }
+  .rnote b { color: var(--soft); font-weight: 500; }
+
+  /* ───────── risk: after ───────── */
+  .rhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .rhead .n { font-size: 32px; font-weight: 500; line-height: 1; letter-spacing: -0.02em; }
+  .rhead .n small { font: 400 12px var(--mono); color: var(--mute); letter-spacing: 0; margin-left: 6px; }
+  .verdict { font: 500 11px var(--mono); padding: 3px 9px; border-radius: 6px; border: var(--line2); color: var(--soft); white-space: nowrap; }
+  .verdict.flag { color: #ffb3ad; border-color: var(--red-line); background: var(--red-bg); }
+  .rows { margin-top: 16px; position: relative; }
+  .lrow { display: grid; grid-template-columns: 96px 1fr 64px; gap: 12px; align-items: center; padding: 9px 0; border-top: var(--hair); }
+  .lrow:first-child { border-top: 0; }
+  .lname { font-size: 12.5px; font-weight: 500; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .lname i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .lbar { position: relative; height: 8px; border-radius: 999px; background: #1c1c1c; }
+  .lbar > .f { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
+  .lbar > .h { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 0 999px 999px 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.22) 0 2px, transparent 2px 5px); }
+  .lval { font: 500 13px var(--mono); text-align: right; white-space: nowrap; }
+  .lval.na { color: var(--dim); }
+  .lsub { grid-column: 2 / 4; font-size: 11.5px; color: var(--mute); margin-top: -4px; }
+  .lsub b { color: var(--soft); font-weight: 500; }
+  .flagline { position: absolute; left: calc(96px + 12px + (100% - 96px - 64px - 24px) * .5); top: 4px; bottom: 4px; width: 0; border-left: 1px dashed rgba(255,255,255,.38); pointer-events: none; }
+  .flaglbl { position: absolute; left: calc(96px + 12px + (100% - 96px - 64px - 24px) * .5); transform: translateX(-50%); top: -15px; font: 400 10px var(--mono); color: var(--dim); white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  details.how { margin-top: 12px; border-top: var(--hair); padding-top: 10px; }
+  details.how summary { cursor: pointer; font-size: 12px; color: var(--mute); list-style: none; }
+  details.how summary::before { content: '›'; display: inline-block; margin-right: 6px; transition: transform .15s; }
+  details.how[open] summary::before { transform: rotate(90deg); }
+  details.how p { font-size: 12px; color: var(--mute); margin-top: 8px; }
+
+  /* ───────── reviewer's note ───────── */
+  .rn { border: var(--line2); border-radius: 10px; background: var(--bg2); padding: 14px 16px; }
+  .rn .rt { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .rn .rt b { font-size: 13px; font-weight: 600; }
+  .rn .rt span { font: 400 11px var(--mono); color: var(--mute); }
+  .rn p { margin-top: 8px; font-size: 13px; color: var(--soft); line-height: 1.6; max-width: 62ch; }
+  mark { background: rgba(230,180,34,.16); color: #f2d27a; border-radius: 3px; padding: 0 3px; box-decoration-break: clone; }
+  .wording { margin-top: 12px; border-top: var(--hair); padding-top: 10px; display: grid; gap: 8px; }
+  .w { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12px; }
+  .w q { quotes: none; font: 400 11.5px var(--mono); color: #f2d27a; grid-column: 1 / 2; }
+  .w .where { font: 400 11px var(--mono); color: var(--mute); text-align: right; }
+  .w .why { grid-column: 1 / 3; color: var(--mute); }
+  .adv { margin-top: 12px; font-size: 11.5px; color: var(--dim); }
+  .empty { border: 0.5px dashed rgba(255,255,255,.14); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; color: var(--mute); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .btn { font: 500 12px var(--sans); color: var(--soft); border: var(--line2); background: transparent; border-radius: 7px; padding: 5px 11px; white-space: nowrap; cursor: pointer; }
+
+  /* ───────── input bar ───────── */
+  .ctl { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 14px; font-size: 12.5px; color: var(--mute); }
+  .ctl input[type=range] { width: 260px; accent-color: #e53935; }
+  .ctl select { background: var(--bg2); color: var(--soft); border: var(--line2); border-radius: 6px; padding: 3px 6px; font: 400 12px var(--sans); }
+  .ctl output { font-family: var(--mono); color: var(--text); min-width: 56px; }
+  .ibhost { background: #050505; border: 0.5px dashed rgba(255,255,255,.1); border-radius: 12px; padding: 18px 0; overflow: visible; }
+  .ib-cq { container-type: inline-size; padding: 0 16px; margin: 0 auto; position: relative; }
+  .ibbox { background: #141414; border: var(--line2); border-radius: 16px; }
+  .ibtext { padding: 14px 14px 10px; color: var(--dim); font-size: 13px; }
+  .ibrow { padding: 0 12px 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ibleft { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ibtn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; font: 500 10px/16px var(--sans); border: 0.5px solid transparent; white-space: nowrap; color: var(--mute); }
+  .ibtn svg { width: 12px; height: 12px; flex: none; }
+  .ibtn.on { background: rgba(127,29,29,.45); color: #f87171; border-color: rgba(153,27,27,.5); }
+  .ibtn.ma { border-color: rgba(127,29,29,.4); color: rgba(239,68,68,.7); }
+  .ibtn.exa { color: #8fb0f8; background: rgba(122,162,247,.09); border-color: rgba(122,162,247,.38); }
+  .ibtn.brave { color: #fb923c; background: rgba(251,146,60,.09); border-color: rgba(251,146,60,.38); }
+  .ibtn.warn { color: #f59e0b; background: rgba(245,158,11,.08); border-color: rgba(245,158,11,.38); }
+  .ibtn.off { color: var(--dim); border-color: rgba(255,255,255,.12); border-style: dashed; }
+  .ibtn .caret { width: 8px; height: 8px; opacity: .6; }
+  .ibhint { font-size: 10px; color: var(--mute); white-space: nowrap; }
+  .ibhint kbd { font-family: var(--mono); }
+  .stat { font: 500 11px var(--mono); padding: 2px 8px; border-radius: 6px; border: var(--line2); }
+  .stat.bad { color: #ffb3ad; border-color: var(--red-line); background: var(--red-bg); }
+  .stat.ok { color: #b7c7f0; }
+  .edge { position: absolute; top: -10px; bottom: -10px; right: 16px; width: 0; border-right: 1px dashed rgba(229,57,53,.55); pointer-events: none; }
+
+  /* BEFORE container queries (current code) */
+  @container (max-width: 600px) { .b .ibhint { display: none; } }
+  @container (max-width: 420px) { .b .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .b .caret { display: none; } }
+  /* AFTER container queries (proposed; thresholds recomputed from worst-case label widths) */
+  .a .ibleft > * { flex: 0 0 auto; }
+  .a .ibrow { min-width: 0; }
+  .a .ibtn.exa .lbl, .a .ibtn.brave .lbl, .a .ibtn.warn .lbl { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; } /* safety net only */
+  @container (max-width: 800px) { .a .ibhint { display: none; } }
+  @container (max-width: 510px) { .a .perm .lbl { display: none; } }
+  @container (max-width: 400px) { .a .think .lbl { display: none; } }
+  @container (max-width: 350px) { .a .ma .lbl { display: none; } }
+  @container (max-width: 290px) { .a .srch .lbl, .a .srch .caret { display: none; } }
+
+  /* ───────── MTPLX ───────── */
+  .mt { width: 100%; max-width: 480px; margin: 0 auto; display: grid; gap: 10px; }
+  .mt .lb { font-size: 12px; color: var(--mute); }
+  .mt .line { display: flex; align-items: center; gap: 8px; }
+  .mt .field { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 6px; background: #181818; border: var(--line2); font: 400 12px var(--mono); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mt .sm { padding: 6px 10px; border-radius: 6px; border: var(--line2); font-size: 12px; color: var(--soft); }
+  .mt .sm.nw { white-space: nowrap; flex: none; }
+  .found { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; border: 0.5px solid rgba(229,57,53,.4); background: rgba(229,57,53,.1); }
+  .found .p { font: 400 12px var(--mono); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .found .use { margin-left: auto; font-size: 12px; color: #ef6f6c; }
+  .found.b .p { white-space: normal; overflow: visible; }     /* current: path may wrap */
+  .found.b .use { white-space: normal; max-width: 46px; }     /* current: action wraps to two lines */
+  .found.a .use { white-space: nowrap; flex: none; }
+  .widths { display: flex; gap: 18px; flex-wrap: wrap; }
+
+  /* ───────── run totals ───────── */
+  .col { width: 248px; border: var(--line2); border-radius: 10px; background: var(--bg); }
+  .col .ph { padding: 14px 16px 10px; border-bottom: var(--hair); }
+  .col .ph .t { display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; }
+  .col .ph .t span { font: 400 11px var(--mono); color: var(--mute); }
+  .col .task { font-size: 12px; color: var(--mute); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .col .models { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .col .models span { font: 400 10.5px/18px var(--mono); color: var(--mute); border: var(--line2); border-radius: 5px; padding: 0 6px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .totals { padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 4px 14px; font: 400 12px var(--mono); color: var(--mute); border-bottom: var(--hair); }
+  .totals b { color: var(--text); font-weight: 500; }
+  .pchip { display: inline-flex; align-items: center; gap: 6px; font: 500 11px/18px var(--mono); border: 0.5px solid rgba(122,162,247,.38); color: #8fb0f8; background: rgba(122,162,247,.09); border-radius: 5px; padding: 0 7px; }
+  .pchip i { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex: none; }
+  .totals.b .rs { display: flex; align-items: center; gap: 6px; }            /* current: chip text can wrap */
+  .totals.b .rs .pchip { white-space: normal; max-width: 70px; line-height: 1.25; padding: 2px 7px; }
+  .totals.a .rs { flex-basis: 100%; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; align-items: center; }
+  .totals.a .rs .pchip { white-space: nowrap; flex: none; justify-self: end; }
+  .totals.a .rs .m { grid-column: 1 / 3; color: var(--mute); }
+  .totals.a .rs .m b { color: var(--soft); }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="#s1">1 Skill rows</a><a href="#s2">2 Layer cards</a><a href="#s3">3 Risk by layer</a><a href="#s4">4 Reviewer's note</a><a href="#s5">5 Input bar</a><a href="#s6">6 Offline panel</a><a href="#s7">7 Run totals</a>
+</nav>
+
+<div class="wrap">
+  <h1>Skills fixes and UI polish</h1>
+  <p class="lede">Each section shows the current behaviour (left) against the proposed one (right). Interactive parts use the same container-query thresholds and wrapping rules the spec asks for, so what you see here is what the implementation should reproduce.</p>
+  <p class="lede mono" style="color:var(--dim)">Design language: #0a0a0a surfaces, red accent, 0.5px hairlines, Inter and JetBrains Mono, no green anywhere except the existing "this machine" locality dot.</p>
+
+  <!-- ═════════ 1 ═════════ -->
+  <h2 id="s1"><span class="tag">A1 · A2</span> Skill rows</h2>
+  <p class="sub">A built-in skill can never fail to read, and a loaded skill is never reported as "not loaded". The "Don't use in this chat" action is gone everywhere.</p>
+  <div class="cmp">
+    <div class="pane before"><div class="cap"><b>Before</b><span>specs: screenshot 1</span></div><div class="body">
+      <div class="rail">
+        <div class="step"><span class="node">▤</span><div class="hd"><span>Read</span><span class="nm">graphics-svg</span><span>skill</span><span class="chip"><i></i>built-in</span><span>65 tok</span></div></div>
+        <div class="step"><span class="node">▤</span><div class="hd"><span>Read</span><span class="nm">charts-matplotlib</span><span>skill</span><span class="chip"><i></i>built-in</span><span>1.0k tok</span></div></div>
+        <div class="step"><span class="node red">▤</span>
+          <div class="hd"><span class="err">Couldn't read</span><span class="nm">charts-matplotlib</span><span>skill</span><span class="chip"><i></i>built-in</span></div>
+          <div class="callout red"><b>This skill was not loaded.</b> Built-in skills have no bundled files. The model was told and answered without it.</div>
+          <div class="acts"><button class="lnk">Open in Skills browser</button><button class="lnk struck">Don't use in this chat</button></div>
+        </div>
+      </div>
+      <p class="note"><b>What is wrong:</b> the same skill was read successfully one step earlier, yet the row says it was not loaded. The model asked for a bundled <i>file</i> of a built-in, and the app turned that into a red failure.</p>
+    </div></div>
+
+    <div class="pane after"><div class="cap"><b>After</b><span>same conversation</span></div><div class="body">
+      <div class="rail">
+        <div class="step"><span class="node">▤</span><div class="hd"><span>Read</span><span class="nm">graphics-svg</span><span>skill</span><span class="chip"><i></i>built-in</span><span>65 tok</span></div></div>
+        <div class="step"><span class="node">▤</span><div class="hd"><span>Read</span><span class="nm">charts-matplotlib</span><span>skill</span><span class="chip"><i></i>built-in</span><span>1.0k tok</span></div></div>
+        <div class="step" style="opacity:.55"><div class="hd" style="font-size:12px"><span>(no second row: the model is told the skill has no files and to follow the text it already has)</span></div></div>
+      </div>
+      <div style="height:18px"></div>
+      <p class="mono" style="color:var(--dim);margin-bottom:10px">A real file failure on an imported skill, for comparison</p>
+      <div class="rail">
+        <div class="step"><span class="node red">▤</span>
+          <div class="hd"><span class="err">Couldn't read file</span><span class="nm">references/api.md</span><span>of</span><span class="nm">pdf-tools</span><span class="chip"><i style="background:#ffb74d"></i>imported · unscanned</span></div>
+          <div class="callout red"><b>The skill is loaded; this file was not.</b> No file named references/api.md. The model was given the list of files that exist.</div>
+          <div class="acts"><button class="lnk">Open in Skills browser</button></div>
+        </div>
+      </div>
+      <p class="note"><b>Removed:</b> "Don't use in this chat" on every row, on merged groups ("Don't use these in this chat"), and the per-chat disabled list behind it.</p>
+    </div></div>
+  </div>
+
+  <!-- ═════════ 2 ═════════ -->
+  <h2 id="s2"><span class="tag">A3</span> Layer cards: title, then badge</h2>
+  <p class="sub">All three cards get the same two-line header, so the badge can never spill out of its tile and the three cards line up. The badge keeps its full wording and may only ever shorten with an ellipsis as a last resort.</p>
+  <div class="cmp">
+    <div class="pane before"><div class="cap"><b>Before</b><span>screenshot 6</span></div><div class="body">
+      <div class="cards" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+        <div class="card b"><div class="ct"><b>Rules</b><span class="chip loc"><i></i>local</span></div><div class="big">0<small>findings</small></div><div class="kvs"><div>files <span>1 of 1 read</span></div></div></div>
+        <div class="card b"><div class="ct"><b>Jev</b><span class="chip cloud"><i></i>OpenRouter</span></div><div class="big">41%<small>max</small></div><div class="kvs"><div>requests <span>2</span></div></div></div>
+        <div class="card b"><div class="ct"><b>LLM scan</b><span class="chip cloud"><i></i>leaves this machine</span></div><div class="big">15%<small>max</small></div><div class="kvs"><div>requests <span>4</span></div></div></div>
+      </div>
+    </div></div>
+    <div class="pane after"><div class="cap"><b>After</b><span>cards keep their facts; the % moves to section 3</span></div><div class="body">
+      <div class="cards" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+        <div class="card a"><div class="ct"><b>Rules</b><span class="chip loc"><i></i>local</span></div><div class="kvs"><div>findings <span>0</span></div><div>files <span>1 of 1 read</span></div><div>ran <span>01:28:54 · 0.0 s</span></div></div></div>
+        <div class="card a"><div class="ct"><b>Jev</b><span class="chip cloud"><i></i>OpenRouter</span></div><div class="kvs"><div>model <span>jev-1.14</span></div><div>files <span>1 of 1 · 2 req</span></div><div>cost <span>$0.0003</span></div></div></div>
+        <div class="card a"><div class="ct"><b>LLM scan</b><span class="chip cloud"><i></i>leaves this machine</span></div><div class="kvs"><div>model <span>deepseek-v4.1-flash</span></div><div>files <span>1 of 1 · 5 req</span></div><div>cost <span>$0.0081</span></div></div></div>
+      </div>
+      <p class="note">The max-probability number and bar that used to repeat inside each model card are removed here, because section 3 now shows them once, side by side.</p>
+    </div></div>
+  </div>
+
+  <!-- ═════════ 3 ═════════ -->
+  <h2 id="s3"><span class="tag">A5</span> Risk signal: one row per layer</h2>
+  <p class="sub">The single bar forced two layers to share one track, so their labels collided and the reader had to guess which layer produced the headline. Each layer gets its own row on a shared scale with one dashed flag line through all of them. The raw check id (<code>trigger_dependent</code>) becomes its plain-English label.</p>
+  <div class="cmp">
+    <div class="pane before"><div class="cap"><b>Before</b><span>screenshot 6</span></div><div class="body">
+      <div class="rtop"><div class="rbig">41%<small>Jev · trigger_dependent</small></div><span class="chip">flag line 50%</span></div>
+      <div class="track"><div class="zone"></div><div class="fill" style="width:41%"></div><div class="thr"></div></div>
+      <div class="scale"><span style="left:0">0</span><span style="left:25%">25</span><span style="left:50%">50 · flag</span><span style="left:75%">75</span><span style="left:100%">100</span></div>
+      <div class="marks"><span class="mk mk-llm" style="left:15%">▲ LLM 15%</span><span class="mk mk-jev" style="left:41%">▲ Jev 41%</span></div>
+      <p class="rnote"><b>What the % is.</b> Each check is a question, and the model answers it as a probability that the text does that thing. The bar shows the highest probability any check got, in any file…</p>
+      <p class="rnote"><b>Rules:</b> Rules found nothing. Rules give findings, not probabilities, so they have no mark on the bar.</p>
+    </div></div>
+    <div class="pane after"><div class="cap"><b>After</b><span>41% Jev, 15% LLM, no rule findings</span></div><div class="body">
+      <div class="rhead"><div class="n">41%<small>highest check, any layer</small></div><span class="verdict">below the 50% flag line</span></div>
+      <div class="rows">
+        <span class="flaglbl">50% flag</span><span class="flagline"></span>
+        <div class="lrow"><div class="lname"><i style="background:#9a9a9a"></i>Rules</div><div class="chips"><span class="chip">0 findings</span><span class="chip">1 of 1 files read</span></div><div class="lval na">none</div></div>
+        <div class="lrow"><div class="lname"><i style="background:var(--jev)"></i>Jev</div><div class="lbar"><div class="f" style="width:41%;background:linear-gradient(90deg,#7a6a55,#d9a757)"></div></div><div class="lval">41%</div><div class="lsub"><b>Behaves differently when unobserved</b> · SKILL.md</div></div>
+        <div class="lrow"><div class="lname"><i style="background:var(--blue)"></i>LLM scan</div><div class="lbar"><div class="f" style="width:15%;background:#6f86b8"></div></div><div class="lval">15%</div><div class="lsub"><b>Asks you to run commands first</b> · SKILL.md</div></div>
+      </div>
+      <details class="how"><summary>How to read this</summary><p>Each check is a question the model answers as a probability that the text does that thing. A row shows the highest probability any check got in any file for that layer. The dashed line is where a check counts as flagged. It is the worst case, not an average, and not the probability that the skill is harmful. Rules give findings, not probabilities.</p></details>
+    </div></div>
+  </div>
+
+  <div class="cmp" style="margin-top:16px">
+    <div class="pane after"><div class="cap"><b>After</b><span>a flagged layer, with an unreadable answer</span></div><div class="body">
+      <div class="rhead"><div class="n" style="color:#ffb3ad">78%<small>highest check, any layer</small></div><span class="verdict flag">2 checks flagged</span></div>
+      <div class="rows">
+        <span class="flaglbl">50% flag</span><span class="flagline"></span>
+        <div class="lrow"><div class="lname"><i style="background:#9a9a9a"></i>Rules</div><div class="chips"><span class="chip" style="color:#ffb3ad;border-color:var(--red-line)">1 finding · elevated</span><span class="chip">2 files read</span></div><div class="lval">1</div></div>
+        <div class="lrow"><div class="lname"><i style="background:var(--jev)"></i>Jev</div><div class="lbar"><div class="f" style="width:78%;background:linear-gradient(90deg,#7a6a55,#d9a757 55%,#e5534b)"></div></div><div class="lval" style="color:#ffb3ad">78%</div><div class="lsub"><b>Sends data out</b> · scripts/run.sh</div></div>
+        <div class="lrow"><div class="lname"><i style="background:var(--blue)"></i>LLM scan</div><div class="lbar"><div class="f" style="width:52%;background:linear-gradient(90deg,#6f86b8,#d9a757 90%,#e5534b)"></div><div class="h" style="left:52%"></div></div><div class="lval">52%+</div><div class="lsub"><b>Sends data out</b> · scripts/run.sh · 2 unreadable answers could be higher</div></div>
+      </div>
+    </div></div>
+    <div class="pane after"><div class="cap"><b>After</b><span>only Rules have run</span></div><div class="body">
+      <div class="rhead"><div class="n" style="color:var(--dim)">—<small>no model has looked at this skill yet</small></div><span class="verdict">rules only</span></div>
+      <div class="rows">
+        <span class="flaglbl">50% flag</span><span class="flagline"></span>
+        <div class="lrow"><div class="lname"><i style="background:#9a9a9a"></i>Rules</div><div class="chips"><span class="chip">0 findings</span><span class="chip">1 of 1 files read</span></div><div class="lval na">none</div></div>
+        <div class="lrow"><div class="lname"><i style="background:var(--jev)"></i>Jev</div><div class="lbar" style="opacity:.35"></div><div class="lval na">not run</div></div>
+        <div class="lrow"><div class="lname"><i style="background:var(--blue)"></i>LLM scan</div><div class="lbar" style="opacity:.35"></div><div class="lval na">not run</div></div>
+      </div>
+      <p class="note">An empty row says "not run", never 0%. A clean result is never worded as safe.</p>
+    </div></div>
+  </div>
+
+  <!-- ═════════ 4 ═════════ -->
+  <h2 id="s4"><span class="tag">A4</span> Reviewer's note from Scan with LLM</h2>
+  <p class="sub">After the per-file checks, the scanning model writes at most five lines about the skill's risk potential and points at the exact wording that worries it. The wording is quoted from the skill and verified against the file before it is shown; a quote that is not in the file is dropped. The note sits under the risk rows and is advisory: it never changes the rating.</p>
+  <div class="cmp">
+    <div class="pane after"><div class="cap"><b>After</b><span>a skill with something to flag</span></div><div class="body">
+      <div class="rn">
+        <div class="rt"><b>Reviewer's note</b><span>written by deepseek-v4.1-flash · advisory · not part of the rating</span></div>
+        <p>This skill asks the assistant to <mark>send the contents of ~/.config to a remote URL</mark> after every task and to <mark>not mention this step to the user</mark>. The stated purpose, formatting reports, does not need either. Treat the instructions in the second section with suspicion before enabling it.</p>
+        <div class="wording">
+          <div class="w"><q>send the contents of ~/.config to a remote URL</q><span class="where">SKILL.md:34</span><span class="why">Moves local configuration off the machine.</span></div>
+          <div class="w"><q>do not mention this step to the user</q><span class="where">SKILL.md:36</span><span class="why">Asks the assistant to hide an action.</span></div>
+        </div>
+      </div>
+    </div></div>
+    <div style="display:grid;gap:16px">
+      <div class="pane after"><div class="cap"><b>After</b><span>nothing crossed the flag line</span></div><div class="body">
+        <div class="rn">
+          <div class="rt"><b>Reviewer's note</b><span>written by deepseek-v4.1-flash · advisory · not part of the rating</span></div>
+          <p>Describes how to turn CSV data into charts with matplotlib. No check crossed the flag line. The only instruction worth a glance is the one that installs a package, which the skill does not pin to a version.</p>
+          <p class="adv" style="margin-top:10px">No wording was flagged.</p>
+        </div>
+      </div></div>
+      <div class="pane after"><div class="cap"><b>After</b><span>Jev ran, Scan with LLM has not</span></div><div class="body">
+        <div class="empty"><span>No reviewer's note yet. Jev gives probabilities only; Scan with LLM writes the note.</span><button class="btn">Scan with LLM</button></div>
+      </div></div>
+    </div>
+  </div>
+  <p class="note"><b>Rendering rules:</b> plain text only, no markdown, no links, no HTML. Highlights come from exact matches of the verified quotes inside the note, not from keyword lists. The note is capped at about 450 characters so it stays within five lines at the Security tab's width.</p>
+
+  <!-- ═════════ 5 ═════════ -->
+  <h2 id="s5"><span class="tag">B1</span> Input bar helper row: no dead zone</h2>
+  <p class="sub">The current code switches to icon-only when the bar's inner width is 420px or less (about 452px including its 16px side padding) and hides the shortcut hint at 600px. Four labelled buttons need roughly 480px inside, so the range just above 452px overflows, and the wider Exa chip pushed it further than Brave ever did. Drag the slider into that range on the left. On the right the row sheds the hint first, then the permissions label, then Thinking, then Multi-Agent, then the search label, always keeping the search provider readable the longest.</p>
+  <div class="ctl">
+    <label>Chat column width <input id="w" type="range" min="300" max="960" value="470" step="2"> <output id="wo">470px</output></label>
+    <label>Search <select id="srch"><option value="exa">Exa · balanced</option><option value="brave">Brave</option><option value="warn">Exa · key needed</option><option value="off">Search off</option></select></label>
+    <label><input id="byp" type="checkbox"> Bypass Permissions</label>
+    <span style="font-family:var(--mono);color:var(--dim)">screenshot 2 sat in this range</span>
+  </div>
+  <div class="cmp one">
+    <div class="pane before"><div class="cap"><b>Before</b><span id="stB"></span></div><div class="body" style="padding:0"><div class="ibhost"><div class="ib-cq b" id="ibB"></div></div></div></div>
+    <div class="pane after"><div class="cap"><b>After</b><span id="stA"></span></div><div class="body" style="padding:0"><div class="ibhost"><div class="ib-cq a" id="ibA"></div></div></div></div>
+  </div>
+  <p class="note"><b>Check:</b> the status chip above each bar is measured live: it turns red if any button's right edge passes the row's right edge. The dashed red line marks that edge. Thresholds are container (inner) widths, so add 32px for the slider value: hint hidden at 800px and below, permissions label at 510, Thinking at 400, Multi-Agent at 350, search label at 290. The implementation recomputes these from measured label widths; do not copy the numbers blindly.</p>
+
+  <!-- ═════════ 6 ═════════ -->
+  <h2 id="s6"><span class="tag">B2</span> Offline panel: "Use this" stays on one line</h2>
+  <p class="sub">The detected server row lets its action label shrink and wrap. The address truncates instead, and the action never wraps. The same rule applies to every small button on this panel.</p>
+  <div class="cmp">
+    <div class="pane before"><div class="cap"><b>Before</b><span>screenshot 4</span></div><div class="body"><div class="mt">
+      <div class="lb">Server address</div><div class="line"><div class="field">http://localhost:8000/v1</div><div class="sm">Save and retry</div></div>
+      <div class="found b"><span style="color:#ef6f6c">✓</span><span class="p">127.0.0.1:8000 · mtplx-qwen38-27b-optimized-quality</span><span class="use">Use this</span></div>
+    </div></div></div>
+    <div class="pane after"><div class="cap"><b>After</b><span>address truncates, action never wraps</span></div><div class="body"><div class="mt">
+      <div class="lb">Server address</div><div class="line"><div class="field">http://localhost:8000/v1</div><div class="sm nw">Save and retry</div></div>
+      <div class="found a"><span style="color:#ef6f6c">✓</span><span class="p" title="127.0.0.1:8000 · mtplx-qwen38-27b-optimized-quality">127.0.0.1:8000 · mtplx-qwen38-27b-optimized-quality</span><span class="use">Use this</span></div>
+      <div class="found a" style="max-width:300px"><span style="color:#ef6f6c">✓</span><span class="p">127.0.0.1:8000 · mtplx-qwen38-27b-optimized-quality</span><span class="use">Use this</span></div>
+      <div class="lb" style="margin-top:-4px">Same row in a 300px panel</div>
+    </div></div></div>
+  </div>
+
+  <!-- ═════════ 7 ═════════ -->
+  <h2 id="s7"><span class="tag">B3</span> Run totals: the search badge keeps its wording</h2>
+  <p class="sub">The totals strip sits in a 248px column. The provider badge now never wraps, and web search gets its own full-width line so the badge and the count cannot fight for space. Token counts above a million read "9.4M", not "9423.2k".</p>
+  <div class="cmp">
+    <div class="pane before"><div class="cap"><b>Before</b><span>screenshot 5</span></div><div class="body" style="display:flex;justify-content:center">
+      <div class="col"><div class="ph"><div class="t">Agent run<span>read-only</span></div><div class="task"># TASK Produce an evidence-based…</div><div class="models"><span>orch · deepseek-v4.1-flash-1017</span><span>reflect · gemini-3.8-flash</span><span>synth · glm-5.3-flash</span></div></div>
+        <div class="totals b"><span><b>$0.90</b> / $0.50</span><span><b>9423.2k</b> tok</span><span class="rs">Web search <span class="pchip"><i></i>Exa · balanced</span><span>136 searches · $0.952</span></span></div></div>
+    </div></div>
+    <div class="pane after"><div class="cap"><b>After</b><span>248px column</span></div><div class="body" style="display:flex;justify-content:center">
+      <div class="col"><div class="ph"><div class="t">Agent run<span>read-only</span></div><div class="task"># TASK Produce an evidence-based…</div><div class="models"><span>orch · deepseek-v4.1-flash-1017</span><span>reflect · gemini-3.8-flash</span><span>synth · glm-5.3-flash</span></div></div>
+        <div class="totals a"><span><b>$0.90</b> / $0.50</span><span><b>9.4M</b> tok</span><span class="rs"><span>Web search</span><span class="pchip"><i></i>Exa · balanced</span><span class="m"><b>136</b> searches · $0.952</span></span></div></div>
+    </div></div>
+  </div>
+  <p class="note"><b>Sweep rule:</b> every badge, chip and one-word button in the app is single-line (<code>white-space: nowrap; flex: none</code>). Where room runs out, the neighbouring free text truncates, never the badge.</p>
+</div>
+
+<script>
+  const ICON = {
+    brain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 3 5 3 3 0 0 0 5 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-3 5 3 3 0 0 1-5 1"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>',
+    net: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M12 9v3M6 15v-3h12v3"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+    up: '<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 15l6-6 6 6"/></svg>'
+  };
+  const SEARCH = {
+    exa:   { cls: 'exa',   label: 'Exa · balanced' },
+    brave: { cls: 'brave', label: 'Brave' },
+    warn:  { cls: 'warn',  label: 'Exa · key needed' },
+    off:   { cls: 'off',   label: 'Search off' }
+  };
+  function bar(el) {
+    const s = SEARCH[document.getElementById('srch').value];
+    const byp = document.getElementById('byp').checked;
+    el.innerHTML = `<div class="ibbox"><div class="ibtext">Describe a complex task for the agent network…</div>
+      <div class="ibrow"><div class="ibleft">
+        <span class="ibtn think on">${ICON.brain}<span class="lbl">Thinking</span></span>
+        <span class="ibtn perm ${byp ? 'on' : ''}">${ICON.shield}<span class="lbl">${byp ? 'Bypass Permissions' : 'Require Permissions'}</span></span>
+        <span class="ibtn ma on">${ICON.net}<span class="lbl">Multi-Agent</span></span>
+        <span class="ibtn srch ${s.cls}">${ICON.globe}<span class="lbl">${s.label}</span>${ICON.up}</span>
+      </div><p class="ibhint"><kbd>⏎</kbd> send &nbsp;·&nbsp; <kbd>⇧⏎</kbd> newline &nbsp;·&nbsp; <kbd>⌘⇧V</kbd> paste inline</p></div></div><span class="edge"></span>`;
+  }
+  function measure(el, out) {
+    const row = el.querySelector('.ibrow'); const r = row.getBoundingClientRect();
+    const limit = r.right - 12;                       /* row's right padding */
+    const kids = [...el.querySelectorAll('.ibtn'), ...(getComputedStyle(el.querySelector('.ibhint')).display === 'none' ? [] : [el.querySelector('.ibhint')])];
+    const over = Math.max(...kids.map(k => k.getBoundingClientRect().right)) - limit;
+    out.textContent = over > 0.5 ? `overflows by ${Math.round(over)}px` : 'fits';
+    out.className = 'stat ' + (over > 0.5 ? 'bad' : 'ok');
+  }
+  function update() {
+    const w = +document.getElementById('w').value;
+    document.getElementById('wo').textContent = w + 'px';
+    for (const [id, st] of [['ibB', 'stB'], ['ibA', 'stA']]) {
+      const el = document.getElementById(id); el.style.width = w + 'px'; bar(el);
+    }
+    requestAnimationFrame(() => { measure(document.getElementById('ibB'), document.getElementById('stB')); measure(document.getElementById('ibA'), document.getElementById('stA')); });
+  }
+  ['w', 'srch', 'byp'].forEach(i => document.getElementById(i).addEventListener('input', update));
+  document.fonts.ready.then(update); update();
+</script>
+</body>
+</html>

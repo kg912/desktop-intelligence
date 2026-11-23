@@ -19,7 +19,7 @@ describe('skill-builder built-in', () => {
     const { svc } = makeService()
     expect(svc.get('skill-builder')!.origin).toBe('builtin')
     expect(svc.get('skill-builder')!.lockReason).toBeUndefined()
-    expect(svc.buildIndex('c', ctx).split('\n')).toContain('- skill-builder: Use when the user asks to create, write or change a skill (a reusable instruction file the app can load).')
+    expect(svc.buildIndex(ctx).split('\n')).toContain('- skill-builder: Use when the user asks to create, write or change a skill (a reusable instruction file the app can load).')
     expect(svc.resolveSlash('/skill-builder make a report skill', 'c', ctx).blocks.map((b) => [b.slug, b.phase])).toEqual([['skill-builder', 'done']])
     expect(svc.loadForModel('skill-builder', 'c', ctx).content).toContain('Call save_skill_draft with them. This only saves a DRAFT')
   })

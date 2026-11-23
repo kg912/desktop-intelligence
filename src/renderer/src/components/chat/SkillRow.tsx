@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { fmtTokens, tierTone, type RiskTier, type SkillBlock, type SkillOrigin } from '../../../../shared/skills'
-import { openSkillsBrowser, skillChatAction, useSkillVersion } from '../../lib/skillHistory'
+import { openSkillsBrowser, useSkillVersion } from '../../lib/skillHistory'
 import './skillRow.css'
 
 /**
@@ -63,7 +63,6 @@ function Actions({ b, review }: { b: SkillBlock; review?: boolean }) {
       {b.phase === 'done' && b.tier === 'unscanned' && <button className="skr-lnk" onClick={() => openSkillsBrowser(b.slug, 'security')}>Scan now</button>}
       {review && <button className="skr-lnk skr-red" onClick={() => openSkillsBrowser(b.slug, 'security')}>Review findings and decide</button>}
       <button className="skr-lnk" onClick={() => openSkillsBrowser(b.slug)}>Open in Skills browser</button>
-      {!review && <button className="skr-lnk" onClick={() => skillChatAction('disable', b.slug)}>Don't use in this chat</button>}
     </div>
   )
 }
@@ -89,6 +88,29 @@ export function SkillRow({ block: b, expanded, onToggle }: { block: SkillBlock; 
           <div className="skr-body">
             <p className="skr-errt"><b>load_skill</b> returned: no skill named "{b.slug}". Available: {(b.validNames ?? []).join(', ') || '(none)'}.</p>
             <p className="skr-errt skr-dim">The model received this list and can retry. Nothing was loaded.</p>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // One bundled file of a skill that is loaded (load_skill with `file`): the skill stays loaded whatever happens here.
+  const file = b.kind === 'file' ? b.files[0]?.path : undefined
+  const subject = file !== undefined
+    ? <><span className="skr-k">file</span><span className="skr-nm">{file}</span><span className="skr-k">of</span><span className="skr-nm">{b.slug}</span></>
+    : <><span className="skr-nm">{b.slug}</span><span className="skr-k">skill</span></>
+
+  if (failed && file !== undefined) {
+    return (
+      <div className="skr" data-skill-row="file-failed" role="status" aria-live="polite">
+        <button className="skr-hd" aria-expanded={open} onClick={toggle}>
+          <span className="skr-k">Couldn't read</span>{subject}
+          <OriginChip origin={b.origin} tier={b.tier} approved={approvedLoad(b)} /><Chev open={open} /><span className="skr-chip skr-tag">{triggerTag(b)}</span>
+        </button>
+        {open && (
+          <div className="skr-body">
+            <div className="skr-callout skr-callout-red"><b>The skill is loaded; this file was not.</b> {b.reason}</div>
+            <Actions b={b} />
           </div>
         )}
       </div>
@@ -121,8 +143,13 @@ export function SkillRow({ block: b, expanded, onToggle }: { block: SkillBlock; 
     <div className="skr" data-skill-row="done">
       <button className="skr-hd" aria-expanded={open} onClick={toggle}>
         <span className={`skr-k${removed ? ' skr-dim' : ''}`}>Read</span>
-        <span className={`skr-nm${removed ? ' skr-gone' : ''}`}>{b.slug}</span>
-        <span className={`skr-k${removed ? ' skr-dim' : ''}`}>skill</span>
+        {file !== undefined ? <>
+          <span className={`skr-k${removed ? ' skr-dim' : ''}`}>file</span><span className="skr-nm">{file}</span><span className={`skr-k${removed ? ' skr-dim' : ''}`}>of</span>
+          <span className={`skr-nm${removed ? ' skr-gone' : ''}`}>{b.slug}</span>
+        </> : <>
+          <span className={`skr-nm${removed ? ' skr-gone' : ''}`}>{b.slug}</span>
+          <span className={`skr-k${removed ? ' skr-dim' : ''}`}>skill</span>
+        </>}
         {removed ? <span className="skr-chip skr-tag">removed</span> : <OriginChip origin={b.origin} tier={b.tier} approved={approvedLoad(b)} extra={b.draft ? 'draft' : undefined} />}
         <Chev open={open} />
         <span className={`skr-meta${amber ? ' skr-amb' : ''}`}>{fmtTokens(b.tokens)} tok</span>
@@ -186,7 +213,6 @@ export function MergedSkillGroup({ blocks, expanded, onToggle }: { blocks: Skill
           ))}
           <div className="skr-acts">
             <button className="skr-lnk" onClick={() => openSkillsBrowser(blocks[0].slug)}>Open in Skills browser</button>
-            <button className="skr-lnk" onClick={() => blocks.forEach((b) => skillChatAction('disable', b.slug))}>Don't use these in this chat</button>
           </div>
         </div>
       )}

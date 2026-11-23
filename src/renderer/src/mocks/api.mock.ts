@@ -282,7 +282,6 @@ export const mockApi: ElectronAPI = {
   skillsGetSettings: async () => defaultSkillsSettings(),
   skillsSaveSettings: async (s: SkillsSettings) => s,
   skillsSetPinned: async () => { throw new Error('mock') },
-  skillsChatDisable: async () => {},
   skillsVersionState: async (items: Array<{ slug: string; contentHash: string }>) => items.map(() => 'current' as const),
   skillsImportPreview: async () => null,
   skillsImportCommit: async () => [],

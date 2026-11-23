@@ -4,7 +4,9 @@ import { mkdtempSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { makeService } from './helpers'
-import { LOAD_SKILL_TOOL, MAX_SKILL_FILE_BYTES, safeSkillPath } from '../SkillService'
+import { MAX_SKILL_FILE_BYTES, SKILL_FILES_MARKER, loadSkillTool, safeSkillPath } from '../SkillService'
+import { SKILLS_INDEX_HEADER } from '../../SystemPromptService'
+import { builtinsOff } from './helpers'
 
 const ctx = { provider: 'lmstudio' }
 const files = { 'reference.md': '# Ref\nUse table B.', 'scripts/extract.py': 'print("hi")', 'logo.png': '\u0000PNG' }
@@ -16,9 +18,31 @@ const setup = () => {
 const load = (m: ReturnType<typeof setup>, file: string, chat = 'c', turn: Set<string> = new Set()) => m.svc.loadForModel('pdf-tools', chat, ctx, turn, file)
 
 describe('load_skill file (level 3)', () => {
-  it('the tool schema takes an optional file', () => {
-    expect(LOAD_SKILL_TOOL.function.parameters.required).toEqual(['name'])
-    expect(Object.keys(LOAD_SKILL_TOOL.function.parameters.properties)).toEqual(['name', 'file'])
+  it('the tool schema takes an optional file only when a skill has files', () => {
+    expect(loadSkillTool(true).function.parameters.required).toEqual(['name'])
+    expect(Object.keys(loadSkillTool(true).function.parameters.properties)).toEqual(['name', 'file'])
+    expect(Object.keys(loadSkillTool(false).function.parameters.properties)).toEqual(['name'])
+    expect(loadSkillTool(true).function.parameters.properties.file?.description).toContain(SKILL_FILES_MARKER)
+  })
+
+  it('built-ins only: the index has no file marker and load_skill offers no file; a folder skill with files turns both on', () => {
+    const m = makeService()
+    expect(m.svc.indexHasFiles(ctx)).toBe(false)
+    expect(m.svc.buildIndex(ctx)).not.toContain(SKILL_FILES_MARKER)
+    m.add('notes-only', 'Body') // SKILL.md alone: no files
+    expect(m.svc.indexHasFiles(ctx)).toBe(false)
+    m.add('pdf-tools', 'Body', { files })
+    expect(m.svc.indexHasFiles(ctx)).toBe(true)
+    const lines = m.svc.buildIndex(ctx).split('\n')
+    expect(lines).toContain(`- pdf-tools ${SKILL_FILES_MARKER}: Use when pdf-tools is needed.`)
+    expect(lines).toContain('- notes-only: Use when notes-only is needed.')
+  })
+
+  it('index format with a marker (one short marker, no new prose)', () => {
+    const m = makeService()
+    builtinsOff(m.svc)
+    m.add('pdf-tools', 'Body', { files })
+    expect(m.svc.buildIndex(ctx)).toBe(`${SKILLS_INDEX_HEADER}\n- pdf-tools ${SKILL_FILES_MARKER}: Use when pdf-tools is needed.`)
   })
 
   it('the body lists the bundled text files with sizes (binaries left out)', () => {
@@ -88,12 +112,47 @@ describe('load_skill file (level 3)', () => {
     expect(load(m, 'reference.md').content).toContain('first') // the earlier body load was for the old hash
   })
 
-  it('built-ins have no files; locked and unknown skills keep their existing errors', () => {
+  it('screenshot 1: load charts-matplotlib, then a file of it → success text, no second row, nothing recorded as failed', () => {
     const m = setup()
-    m.svc.loadForModel('graphics-svg', 'c', ctx)
-    expect(m.svc.loadForModel('graphics-svg', 'c', ctx, new Set(), 'x.md').content).toBe('The skill "graphics-svg" has no bundled files.')
+    const first = m.svc.loadForModel('charts-matplotlib', 'c', ctx)
+    expect(first.block?.phase).toBe('done')
+    const again = m.svc.loadForModel('charts-matplotlib', 'c', ctx, new Set(['charts-matplotlib']), 'none')
+    expect(again).toEqual({ content: 'The skill "charts-matplotlib" has no bundled files. Its full instructions are already in the conversation. Continue from them.' })
+    // a later turn (body known from chat_skills) behaves the same
+    expect(m.svc.loadForModel('charts-matplotlib', 'c', ctx, new Set(), 'x.md').block).toBeUndefined()
+    const statuses = m.db.prepare("SELECT status FROM chat_skills WHERE slug = 'charts-matplotlib'").all()
+    expect(statuses).toEqual([{ status: 'loaded' }])
+  })
+
+  it('a file of a built-in not yet loaded returns the body with the note, as one normal skill row', () => {
+    const m = setup()
+    const r = m.svc.loadForModel('graphics-svg', 'c', ctx, new Set(), 'x.md')
+    expect(r.content.startsWith('The skill "graphics-svg" has no bundled files. Its full instructions follow; continue from them.\n\n[Skill: graphics-svg]')).toBe(true)
+    expect([r.block?.phase, r.block?.kind]).toEqual(['done', undefined])
+  })
+
+  it('a folder skill with an empty file list is treated like a built-in', () => {
+    const m = makeService()
+    m.add('solo', 'Solo body')
+    m.svc.loadForModel('solo', 'c', ctx)
+    expect(m.svc.loadForModel('solo', 'c', ctx, new Set(), 'a.md')).toEqual({ content: 'The skill "solo" has no bundled files. Its full instructions are already in the conversation. Continue from them.' })
+  })
+
+  it('a missing file of a skill with files is a file failure (kind file) that lists the files that exist', () => {
+    const m = setup()
+    m.svc.loadForModel('pdf-tools', 'c', ctx)
+    const r = load(m, 'references/api.md')
+    expect(r.content).toBe('No file "references/api.md" in the skill "pdf-tools". Files: reference.md, scripts/extract.py.')
+    expect([r.block!.phase, r.block!.kind, r.block!.files[0].path]).toEqual(['error', 'file', 'references/api.md'])
+    expect(r.block!.reason).toBe('No file named references/api.md. The model was given the list of files that exist.')
+  })
+
+  it('a skill that is blocked keeps the skill-failure kind', () => {
+    const m = setup()
     m.svc.setEnabled('pdf-tools', false)
-    expect(load(m, 'reference.md').content).toBe('The skill "pdf-tools" cannot be loaded: Turned off in the Skills browser. Answer without it.')
+    const r = load(m, 'reference.md')
+    expect(r.content).toBe('The skill "pdf-tools" cannot be loaded: Turned off in the Skills browser. Answer without it.')
+    expect([r.block!.phase, r.block!.kind ?? 'skill']).toEqual(['blocked', 'skill'])
     expect(m.svc.loadForModel('nope', 'c', ctx, new Set(), 'a.md').content).toMatch(/^No skill named "nope"/)
   })
 })
