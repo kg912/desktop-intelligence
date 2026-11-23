@@ -14,7 +14,7 @@ import { isSelectableProvider, type BackendProvider } from '../../../shared/type
 import { providerBaseUrl, type ProviderSettings } from '../providerEndpoint'
 import { classifyEndpoint, PROVIDER_LABEL } from './locality'
 import { ScanModelClient } from './scanModel'
-import { llmScan, planLlmScan, llmMemory, LLM_CHUNK_CHARS, LLM_PROMPT_VERSION, SYSTEM_MESSAGE, SUMMARY_SYSTEM_MESSAGE, summaryUserMessage, userMessage, type ReviewerNote } from './llmScan'
+import { llmScan, planLlmScan, llmMemory, LLM_CHUNK_CHARS, LLM_PROMPT_VERSION, SYSTEM_MESSAGE, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM_MESSAGE, summaryUserMessage, userMessage, type ReviewerNote } from './llmScan'
 import type { SkillService } from './SkillService'
 import {
   runRules, rulesTier, jevScan, layerTier, compose, newScanId, DecisionsClient, QUESTIONS_VERSION, RULES_VERSION,
@@ -281,7 +281,7 @@ export class SkillScreener {
     const plan = planLlmScan(files, runRules(files).findings, chunkChars)
     // The reviewer's note is one more request, estimated the same way (characters / 4); its input is the files, as sent.
     const chars = plan.jobs.reduce((n, j) => n + SYSTEM_MESSAGE.length + userMessage(j, '0000000000000000').length, 0)
-      + SUMMARY_SYSTEM_MESSAGE.length + summaryUserMessage(files, [], chunkChars).length
+      + SUMMARY_SYSTEM_MESSAGE.length + summaryUserMessage(files, [], Math.max(SUMMARY_MAX_CHARS, chunkChars)).length
     const st = this.d.settings()
     return {
       provider, providerLabel: PROVIDER_LABEL[provider] ?? provider, model: sel.model, locality: where.locality, destination: where.destination,

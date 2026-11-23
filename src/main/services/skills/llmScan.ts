@@ -22,6 +22,11 @@ export const SUMMARY_QUOTE_MAX = 160
 export const SUMMARY_WHY_MAX = 100
 /** Checks at or above this probability are listed to the note writer (the same floor at which the checks quote evidence). */
 export const SUMMARY_REPORT_FLOOR = 0.3
+/**
+ * File text the note request sends first: the whole skill up to the largest request a scan makes (the 48,000-character
+ * chunk ceiling). Only if every rung rejects that as too large (400/404) is it retried at the check chunk size.
+ */
+export const SUMMARY_MAX_CHARS = 48_000
 /** Chunk size when the model's context window is not known (characters), and the overlap between chunks. */
 export const LLM_CHUNK_CHARS = 6_000
 export const LLM_OVERLAP_LINES = 20
@@ -317,6 +322,8 @@ export const SUMMARY_SYSTEM_MESSAGE = [
   `Write "wording": up to ${SUMMARY_WORDING_MAX} exact passages from the files that worry you, each copied exactly (at most`,
   `${SUMMARY_QUOTE_MAX} characters, without the line-number prefix), with the file path as shown and "why" in at most ${SUMMARY_WHY_MAX}`,
   'characters. If nothing worries you, return an empty list. When the note mentions a passage, copy it exactly.',
+  'A file may be cut to fit this request; a "lines … not shown" marker says where. That is a limit of this review,',
+  'not part of the skill: do not guess what the missing lines say.',
   '',
   'Reply with a single JSON object that matches this schema. No other text.',
   'Schema:',
@@ -369,19 +376,24 @@ export function verifyWording(wording: SummaryWording[], files: ScanFile[]): Ver
   return out
 }
 
-/** The note request's user message: the flagged checks (ids and files only), then each text file in its own boundary. */
+/**
+ * The note request's user message: the flagged checks (ids and files only), then each text file in its own boundary,
+ * within `budget` characters of file text. A file that does not fit is cut at a line boundary with a marker naming the
+ * lines left out, never dropped whole (a dropped file left the model with nothing to review).
+ */
 export function summaryUserMessage(files: ScanFile[], cells: Array<{ check: string; file: string; status: string; p?: number }>, budget: number): string {
   const flagged = cells.filter((c) => c.status === 'scored' && c.p! >= SUMMARY_REPORT_FLOOR).map((c) => `- ${c.check} · ${c.file}`)
   const parts = [`Checks scored at or above ${SUMMARY_REPORT_FLOOR} in the check pass:`, ...(flagged.length ? flagged : ['(none)']), '']
-  let used = parts.join('\n').length
-  let left = 0
+  let left = budget
   for (const f of files.filter((x) => x.text !== null && !isOpaque(x.path, x.kind))) {
-    const block = userMessage({ file: f.path, kind: f.kind, startLine: 1, lines: f.text!.split('\n') })
-    if (used + block.length > budget) { left++; continue }
-    parts.push(block)
-    used += block.length
+    const all = f.text!.split('\n')
+    let n = 0, chars = 0
+    while (n < all.length && chars + all[n].length + 8 <= left) chars += all[n++].length + 8 // + the "NNN| " prefix and newline
+    if (n === 0) { parts.push(`(${f.path}: lines 1-${all.length} not shown: over this request's size)`); continue }
+    parts.push(userMessage({ file: f.path, kind: f.kind, startLine: 1, lines: all.slice(0, n) }))
+    if (n < all.length) parts.push(`(${f.path}: lines ${n + 1}-${all.length} not shown: over this request's size)`)
+    left -= chars
   }
-  if (left) parts.push(`(${left} more file${left === 1 ? '' : 's'} not shown: over the request size)`)
   return parts.join('\n')
 }
 
@@ -391,7 +403,12 @@ export function summaryUserMessage(files: ScanFile[], cells: Array<{ check: stri
  */
 export async function writeReviewerNote(client: ScanModelClient, files: ScanFile[], cells: Array<{ check: string; file: string; status: string; p?: number }>, acc: Acc, opts: { budget?: number; signal?: AbortSignal } = {}): Promise<{ note: ReviewerNote } | { error: string }> {
   try {
-    const o = await ask(client, SUMMARY_FILE, summaryUserMessage(files, cells, opts.budget ?? LLM_CHUNK_CHARS), { system: SUMMARY_SYSTEM_MESSAGE, schema: SUMMARY_SCHEMA, validate: validateSummary, keepFences: true }, acc, opts.signal)
+    const spec = { system: SUMMARY_SYSTEM_MESSAGE, schema: SUMMARY_SCHEMA, validate: validateSummary, keepFences: true }
+    const small = opts.budget ?? LLM_CHUNK_CHARS
+    const big = Math.max(SUMMARY_MAX_CHARS, small)
+    let o = await ask(client, SUMMARY_FILE, summaryUserMessage(files, cells, big), spec, acc, opts.signal)
+    // Every rung refused the request (400/404): the context may be too small, as for a check chunk. Retry once smaller.
+    if (o.kind === 'invalid' && o.rejected && big > small) o = await ask(client, SUMMARY_FILE, summaryUserMessage(files, cells, small), spec, acc, opts.signal)
     if (o.kind !== 'ok') return { error: o.error }
     return { note: { v: SUMMARY_PROMPT_VERSION, note: o.value.note, wording: verifyWording(o.value.wording, files), model: client.model } }
   } catch (e) {
