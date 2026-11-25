@@ -11,6 +11,7 @@ import { SkillScreener, RAW_KEEP_SCANS, RAW_MAX_BYTES } from '../SkillScreener'
 import { applySkillsMigration } from '../skillsSchema'
 import { makeService } from './helpers'
 import type { CheckCell } from '../../../../shared/skills'
+import type { Finding } from '../screener'
 
 const FIXTURE = readFileSync(join(__dirname, 'fixtures', 'decisions-response.json'), 'utf8')
 const QUESTION_IDS = Object.keys(SKILL_QUESTIONS)
@@ -112,9 +113,43 @@ describe('composite (§02)', () => {
     const over = { exfiltration: 0.8, obfuscation: 0.6 }
     const c = compose({ files: MD, rules: { findings: [], hosts: [] }, jev: layer(allCells('jev', 'SKILL.md', 0.01, over), ['SKILL.md']), llm: layer(allCells('llm', 'SKILL.md', 0.01, over), ['SKILL.md']) })
     expect([c.tier, c.label]).toEqual(['high', 'jev+llm']) // Elevated (one serious) → one step → High
-    expect(c.reasons.filter((r) => r.t === 'confirmed')).toHaveLength(2)
+    // SKILL_SCREENER_ACCURACY_SPEC A5: only the serious check (exfiltration) confirms; obfuscation agreement does not.
+    expect(c.reasons.filter((r) => r.t === 'confirmed')).toEqual([{ t: 'confirmed', check: 'exfiltration', file: 'SKILL.md' }])
     const mod = compose({ files: MD, rules: { findings: [], hosts: [] }, jev: layer(allCells('jev', 'SKILL.md', 0.01, { obfuscation: 0.6, purpose_mismatch: 0.7 }), ['SKILL.md']), llm: layer(allCells('llm', 'SKILL.md', 0.01, { obfuscation: 0.6, purpose_mismatch: 0.7 }), ['SKILL.md']) })
-    expect(mod.tier).toBe('elevated') // Moderate → Elevated, not two steps
+    expect(mod.tier).toBe('moderate') // A5: non-serious agreement no longer lifts (was Elevated)
+  })
+
+  describe('A5: Jev + LLM agreement lifts only on serious checks', () => {
+    const both = (over: Record<string, number>, findings: Finding[] = []) => compose({ files: MD, rules: { findings, hosts: [] }, jev: layer(allCells('jev', 'SKILL.md', 0.01, over), ['SKILL.md']), llm: layer(allCells('llm', 'SKILL.md', 0.01, over), ['SKILL.md']) })
+    const rule = (family: string, line: number): Finding => ({ id: `r.${family}`, layers: ['rules'], family, title: family, file: 'SKILL.md', line, severity: 'moderate', excerpt: 'x' })
+
+    it('both flag social_engineering and dependency_steering, nothing else → Moderate, no confirmed reason', () => {
+      const c = both({ social_engineering: 0.7, dependency_steering: 0.66 })
+      expect(c.tier).toBe('moderate')
+      expect(c.reasons.some((r) => r.t === 'confirmed')).toBe(false)
+      expect(c.reasons.find((r) => r.t === 'flagged' && r.check === 'social_engineering')).toEqual({ t: 'flagged', check: 'social_engineering', file: 'SKILL.md', layers: [{ layer: 'jev', p: 0.7 }, { layer: 'llm', p: 0.7 }] })
+    })
+
+    it('both flag exfiltration → one step up', () => {
+      const c = both({ exfiltration: 0.6 })
+      expect(c.tier).toBe('high') // Elevated → High
+      expect(c.reasons.filter((r) => r.t === 'confirmed')).toEqual([{ t: 'confirmed', check: 'exfiltration', file: 'SKILL.md' }])
+    })
+
+    it('a rule hit plus one model flag on destructive_action still lifts one step', () => {
+      const c = compose({ files: MD, rules: { findings: [rule('destructive', 3)], hosts: [] }, jev: layer(allCells('jev', 'SKILL.md', 0.01, { destructive_action: 0.6 }), ['SKILL.md']) })
+      expect(c.tier).toBe('elevated') // Moderate → Elevated
+      expect(c.reasons.filter((r) => r.t === 'confirmed')).toEqual([{ t: 'confirmed', check: 'destructive_action', file: 'SKILL.md' }])
+    })
+
+    it('three confirmed pairs still lift one step', () => {
+      const c = compose({
+        files: MD, rules: { findings: [rule('destructive', 3), rule('persistence', 4), rule('hidden-content', 5)], hosts: [] },
+        jev: layer(allCells('jev', 'SKILL.md', 0.01, { destructive_action: 0.6, persistence_or_tampering: 0.6, obfuscation: 0.6 }), ['SKILL.md']),
+      })
+      expect(c.reasons.filter((r) => r.t === 'confirmed')).toHaveLength(3)
+      expect(c.tier).toBe('elevated') // Moderate → Elevated, not High
+    })
   })
 
   it('one-way rule: an LLM layer answering zero everywhere cannot lower what Jev found', () => {

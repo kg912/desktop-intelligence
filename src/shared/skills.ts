@@ -210,7 +210,7 @@ export interface SkillScanView {
   /** A Jev scan is queued until Jev is reachable. */
   queued?: boolean
   /** Scan with LLM's reviewer's note for the current version: advisory, never part of the rating. Absent on older scans. */
-  summary?: { v: 's-1'; note: string; wording: Array<{ quote: string; file: string; why: string; line: number }>; model: string }
+  summary?: { v: 's-1' | 's-2'; note: string; wording: Array<{ quote: string; file: string; why: string; line: number }>; model: string }
   /** The note request failed; the scan result is kept without a note. */
   summaryError?: string
 }

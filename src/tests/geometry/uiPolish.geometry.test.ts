@@ -83,4 +83,10 @@ describe('A3 layer cards and A5 risk rows at Security tab widths (§3, §5)', ()
     // Three-column cards share one grid: equal widths.
     for (const x of r as Array<{ cardWidths: number[] }>) expect(new Set(x.cardWidths).size).toBe(1)
   }, 180_000)
+
+  it('SKILL_SCREENER_ACCURACY_SPEC B: "Why this rating" collapsed on render; opened, every lead is one line and nothing leaves the tab', async () => {
+    const calls = Array.from({ length: 45 }, (_, i) => ({ fn: 'security', args: [544 + i * 10, 'flagged', true] }))
+    const r = await measure(calls)
+    expect(r.flatMap((x: { problems: string[] }, i: number) => x.problems.map((p) => `${calls[i].args[0]}: ${p}`))).toEqual([])
+  }, 180_000)
 })

@@ -10,7 +10,7 @@ import { CHECK_LABELS, type CheckCell, type LayerRun, type SkillScanView, type S
 
 const IDS = Object.keys(CHECK_LABELS)
 const sk = (o: Partial<SkillSummary> = {}): SkillSummary => ({ id: 'i', slug: 'report-builder', description: 'd', origin: 'imported', enabled: false, tier: 'elevated', trustState: 'ready', indexTokens: 1, bodyTokens: 1, contentHash: '9c1f00', installedAt: 0, updatedAt: 0, scanLabel: 'jev+llm', ...o })
-const run = (layer: 'rules' | 'jev' | 'llm', o: Partial<LayerRun> = {}): LayerRun & { stale: boolean } => ({ layer, status: 'done', startedAt: 0, finishedAt: 100, requests: 2, questionsVersion: 'q-2', stale: false, ...o })
+const run = (layer: 'rules' | 'jev' | 'llm', o: Partial<LayerRun> = {}): LayerRun & { stale: boolean } => ({ layer, status: 'done', startedAt: 0, finishedAt: 100, requests: 2, questionsVersion: 'q-3', stale: false, ...o })
 const cells = (layer: 'jev' | 'llm', file: string, over: Record<string, number | 'u'> = {}): CheckCell[] =>
   IDS.map((check) => (over[check] === 'u' ? { layer, file, check, status: 'unreadable', reason: 'not-a-number' } : { layer, file, check, status: 'scored', p: (over[check] as number | undefined) ?? 0.02 }))
 const FILES = [
@@ -228,6 +228,15 @@ describe("reviewer's note (UI_POLISH_AND_SKILLS_FIXES_SPEC §4)", () => {
     api.skillsScanResult.mockResolvedValue(screen1()) // an older stored scan: no summary field
     await show()
     expect(q('[data-note-state="none"]').textContent).toContain("No reviewer's note yet.")
+  })
+
+  it('A6: a note stored by an older scan (s-1) still renders, as does s-2', async () => {
+    for (const v of ['s-1', 's-2'] as const) {
+      api.skillsScanResult.mockResolvedValue({ ...screen1(), summary: { ...SUMMARY, v } })
+      await show()
+      expect(q('[data-reviewer-note]').textContent).toContain('The stated purpose does not need it.')
+      cleanup()
+    }
   })
 
   it('SkillScanView snapshot: the card with the summary field present and absent', async () => {

@@ -167,10 +167,9 @@ export class SkillScreener {
     if (!this.currentRow(s.id, s.contentHash, 'rules')) this.scanRules(slug)
     const t0 = this.now()
     const files = this.files(slug)
-    const rules = runRules(files)
     const client = new DecisionsClient({ apiKey: this.d.apiKey()!, model: st.model, fetch: this.d.fetch })
     try {
-      const m = await jevScan(client, { slug: s.slug, description: s.description }, files, rules, (done, total, file) => this.d.onProgress?.({ slug: s.slug, layer: 'jev', done, total, file }))
+      const m = await jevScan(client, { slug: s.slug, description: s.description }, files, (done, total, file) => this.d.onProgress?.({ slug: s.slug, layer: 'jev', done, total, file }))
       const status = m.partial ? 'partial' : 'done'
       const run: LayerRun = {
         layer: 'jev', status, startedAt: t0, finishedAt: this.now(), requests: m.requests, model: m.model ?? st.model,
@@ -275,13 +274,14 @@ export class SkillScreener {
 
   /** What the dialog shows, before anything is sent: built by the same function that builds the requests. */
   preflight(slug: string, sel: { provider: string; model: string }): LlmPreflight {
-    this.llmCheck(slug, sel)
+    const s = this.llmCheck(slug, sel)
     const { provider, where, chunkChars } = this.llmTarget(sel)
     const files = this.files(slug)
-    const plan = planLlmScan(files, runRules(files).findings, chunkChars)
+    const skill = { slug: s.slug, description: s.description }
+    const plan = planLlmScan(files, chunkChars)
     // The reviewer's note is one more request, estimated the same way (characters / 4); its input is the files, as sent.
-    const chars = plan.jobs.reduce((n, j) => n + SYSTEM_MESSAGE.length + userMessage(j, '0000000000000000').length, 0)
-      + SUMMARY_SYSTEM_MESSAGE.length + summaryUserMessage(files, [], Math.max(SUMMARY_MAX_CHARS, chunkChars)).length
+    const chars = plan.jobs.reduce((n, j) => n + SYSTEM_MESSAGE.length + userMessage(j, skill, '0000000000000000').length, 0)
+      + SUMMARY_SYSTEM_MESSAGE.length + summaryUserMessage(skill, files, Math.max(SUMMARY_MAX_CHARS, chunkChars), '0000000000000000').length
     const st = this.d.settings()
     return {
       provider, providerLabel: PROVIDER_LABEL[provider] ?? provider, model: sel.model, locality: where.locality, destination: where.destination,
@@ -326,7 +326,7 @@ export class SkillScreener {
     const key = `${provider}/${sel.model}`
     this.d.trace?.({ type: 'skill_scan', event: 'start', layer: 'llm', slug, provider, model: sel.model, locality: where.locality, ts: t0 })
     try {
-      const r = await llmScan(client, files, runRules(files).findings, {
+      const r = await llmScan(client, { slug: s.slug, description: s.description }, files, {
         chunkChars, signal,
         onFile: (file, state, done, total, error) => this.d.onProgress?.({ slug, layer: 'llm', done, total, file, state, model: sel.model, locality: where.locality, ...(error ? { error } : {}), ...(this.d.chatStreaming?.(provider) ? { contended: true } : {}) }),
       })

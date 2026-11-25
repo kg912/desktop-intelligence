@@ -143,6 +143,15 @@
 .skp-why { border: 0.5px solid rgba(255, 255, 255, 0.12); background: #141414; border-radius: 10px; padding: 13px 15px; margin: 16px 0 14px; }
 .skp-why .skp-desc { margin: 0; font-size: 13px; line-height: 1.65; }
 .skp-why-h { font: 10px ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.28); margin-bottom: 5px; }
+/* "Why this rating" points (SKILL_SCREENER_ACCURACY_SPEC B): source column · grey dot · one-line lead, muted mono details. */
+.skp-why-d { margin: 16px 0 14px; }
+.skp-why-list { list-style: none; margin: 0; padding: 0 13px 11px; }
+.skp-why-pt { display: grid; grid-template-columns: 72px 12px minmax(0, 1fr); padding: 4px 0; }
+.skp-why-src { margin: 3px 0 0; }
+.skp-why-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, 0.28); margin-top: 7px; }
+.skp-why-lead { font-size: 13px; line-height: 18px; color: rgba(255, 255, 255, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skp-why-lead-flag { color: #ffb3ad; }
+.skp-why-det { font-size: 11px; line-height: 16px; color: rgba(255, 255, 255, 0.4); overflow-wrap: anywhere; }
 .skp-unread { color: #7aa2f7; background: repeating-linear-gradient(135deg, rgba(122, 162, 247, 0.16) 0 4px, rgba(122, 162, 247, 0.04) 4px 8px); }
 /* SKILL_SCREENER_SPEC §08 Security tab (screens 1–3). No green: Low is grey, Needs review is blue. */
 .skp-h3 { font: 500 10.5px ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.28); margin: 22px 0 9px; display: flex; align-items: center; gap: 10px; }

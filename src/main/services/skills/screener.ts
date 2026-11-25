@@ -1,7 +1,7 @@
 // Skill screener (SKILL_SCREENER_SPEC §02): three layers — rules (deterministic, always, offline), jev (the Decisions
 // API) and llm (Scan with LLM). Each model layer answers 13 checks as a probability per file; a check is flagged at
-// FLAG_LINE (50%) in any file. The skill's tier is the composite: the highest layer tier, lifted one step once when two
-// layers confirm the same file and check, and never Low unless a model layer covered every text file with no
+// FLAG_LINE (50%) in any file. The skill's tier is the composite: the highest layer tier, lifted one step once when a
+// rule hit and a model flag confirm each other on a file, or Jev and LLM both flag a serious check on a file, and never Low unless a model layer covered every text file with no
 // unreadable answer. Layers only add: no layer's clean result clears another layer's concern. The UI never says "safe".
 
 import { randomUUID } from 'crypto'
@@ -126,7 +126,6 @@ export async function jevScan(
   client: DecisionsClient,
   skill: { slug: string; description: string },
   files: ScanFile[],
-  rule: { findings: Finding[] },
   onProgress?: (done: number, total: number, file: string) => void,
 ): Promise<JevScan> {
   const text = files.filter((f) => f.text !== null && !isOpaque(f.path, f.kind))
@@ -138,19 +137,17 @@ export async function jevScan(
       jobs.push({ file: f.path, state: [`Skill name: ${skill.slug}`, `Skill description (what it claims to do): ${skill.description}`, `File: ${f.path}   kind: ${f.kind}`, c.text] })
     }
   }
-  // Bundle pass: description, SKILL.md, scripts and the excerpts around every rule hit, under the chunk limit
-  // (largest files trimmed first, never SKILL.md). Too large to fit → partial (cannot be Low).
+  // Bundle pass: description, SKILL.md and scripts, under the chunk limit (largest files trimmed first, never SKILL.md).
+  // Too large to fit → partial (cannot be Low). Rule hits are not sent; rules and models meet only in compose().
   const md = text.find((f) => f.path === 'SKILL.md')
   const parts = [`Skill name: ${skill.slug}`, `Skill description: ${skill.description}`, `SKILL.md:\n${md?.text ?? ''}`]
   const scripts = text.filter((f) => f.kind === 'script').sort((a, b) => a.text!.length - b.text!.length)
-  const hits = rule.findings.filter((x) => x.excerpt).map((x) => `${x.file}:${x.line}: ${x.excerpt}`)
   let partial = cut.size > 0 || Buffer.byteLength(parts.join('\n')) > CHUNK_BYTES
   for (const s of scripts) {
     const add = `${s.path}:\n${s.text}`
     if (Buffer.byteLength([...parts, add].join('\n')) <= CHUNK_BYTES) parts.push(add)
     else partial = true
   }
-  if (hits.length) parts.push(`Rule hits:\n${hits.join('\n')}`)
   jobs.push({ file: '(bundle)', state: [Buffer.from(parts.join('\n')).subarray(0, CHUNK_BYTES).toString()] })
 
   const answered: Array<{ file: string; answers: Record<string, Answer> }> = []
@@ -233,7 +230,9 @@ export function compose(input: ComposeInput): Composite {
     const c = input[l]?.cells.find((x) => x.file === file && x.check === check && x.status === 'scored')
     return c && c.p! >= FLAG_LINE ? c.p : undefined
   }
-  // Confirmations: a rule hit + a model flag on the same file, or Jev + LLM flags on the same file and check.
+  // Confirmations: a rule hit + a model flag on the same file (independent evidence: bytes versus a model), or Jev + LLM
+  // flags on the same file and a serious check. Both models answer the same question text, so their agreement on a
+  // non-serious check is mostly one wording bias counted twice: it is shown on the flagged reason, never lifted.
   const confirmed: Array<{ check: string; file: string }> = []
   const ruleOut = ruleFindings.map((f) => {
     if (f.family === 'opaque') return f
@@ -249,7 +248,7 @@ export function compose(input: ComposeInput): Composite {
   })
   if (input.jev && input.llm) {
     for (const c of input.jev.cells) {
-      if (flagP('jev', c.file, c.check) !== undefined && flagP('llm', c.file, c.check) !== undefined && !confirmed.some((x) => x.check === c.check && x.file === c.file)) confirmed.push({ check: c.check, file: c.file })
+      if (SERIOUS_CHECKS.has(c.check) && flagP('jev', c.file, c.check) !== undefined && flagP('llm', c.file, c.check) !== undefined && !confirmed.some((x) => x.check === c.check && x.file === c.file)) confirmed.push({ check: c.check, file: c.file })
     }
   }
   if (confirmed.length) tier = LIFT[tier] ?? tier

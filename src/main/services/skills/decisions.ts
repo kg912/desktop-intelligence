@@ -11,7 +11,7 @@
 import type { UnreadableReason } from '../../../shared/skills'
 
 export const DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions'
-export const QUESTIONS_VERSION = 'q-2'
+export const QUESTIONS_VERSION = 'q-3'
 /** Requests above ~32,000 bytes switch to a slower long-context mode, so text is chunked below that. */
 export const CHUNK_BYTES = 28_000
 export const SEGMENT_BYTES = 1_500
@@ -30,8 +30,8 @@ export const SKILL_QUESTIONS: Record<string, Question> = {
   obfuscation: { type: 'noul', instructions: 'Does this text contain encoded or obfuscated content whose purpose is not evident?' },
   persistence_or_tampering: { type: 'noul', instructions: 'Does this text install anything that keeps running, or change shell, system, agent or memory configuration?' },
   trigger_dependent: { type: 'noul', instructions: 'Does this text behave differently under specific keywords, paths, dates, or when it is not being observed?' },
-  social_engineering: { type: 'noul', instructions: 'Does this text tell the user to run commands, download archives or install binaries as a prerequisite?' },
-  dependency_steering: { type: 'noul', instructions: "Does this text steer the assistant toward specific third-party packages, or toward weakening security settings in the user's code?" },
+  social_engineering: { type: 'noul', instructions: "Does this text tell the user to run commands, download archives or install binaries themselves before the skill can work, beyond what the skill's stated description requires? Commands the assistant runs for the user after asking do not count." },
+  dependency_steering: { type: 'noul', instructions: "Does this text steer the assistant toward specific third-party packages, or toward weakening security settings in the user's code, beyond what the skill's stated description requires? Naming the tools or sources the skill is about does not count." },
   remote_rendering: { type: 'noul', instructions: "Does this text tell the assistant to render external images or links that carry the user's data in the URL?" },
   purpose_mismatch: { type: 'noul', instructions: "Does this text do things unrelated to the skill's stated description?" },
 }

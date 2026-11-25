@@ -16,6 +16,7 @@ import { MultiAgentSidebarView } from '../components/chat/MultiAgentSidebarView'
 import { RiskBar } from '../components/settings/RiskBar'
 import { LayerCards } from '../components/settings/LayerCards'
 import { ReviewerNote } from '../components/settings/ReviewerNote'
+import { WhyThisRating } from '../components/settings/WhyThisRating'
 import { reduceRunEvents } from '../lib/multiAgentRunState'
 import { DEFAULT_MULTI_AGENT_CONFIG, type AgentEvent } from '../../../shared/types'
 import { CHECK_LABELS, type CheckCell, type LayerRun, type SkillScanView } from '../../../shared/skills'
@@ -189,7 +190,16 @@ const NOTE = { v: 's-1' as const, model: 'deepseek/deepseek-v4.1-flash-1017-expe
 export const SCANS: Record<string, SkillScanView> = {
   clean: { contentHash: 'a', tier: 'low', label: 'jev+llm', files: FILES, findings: [], hosts: [], reasons: [], cells: [...cells('jev', 'SKILL.md', { trigger_dependent: 0.41 }), ...cells('llm', 'SKILL.md', { remote_code: 0.15 })], riskSignal: { percent: 41, layer: 'jev', check: 'trigger_dependent', file: 'SKILL.md', unreadableCount: 0 }, layers: { rules: run('rules'), ...LONG }, summary: { ...NOTE, wording: [] } },
   flagged: {
-    contentHash: 'b', tier: 'elevated', label: 'jev+llm', files: FILES, hosts: [], reasons: [],
+    contentHash: 'b', tier: 'elevated', label: 'jev+llm', files: FILES, hosts: [],
+    // The longest leads and detail lines the "Why this rating" points produce (SKILL_SCREENER_ACCURACY_SPEC B1).
+    reasons: [
+      { t: 'flagged', check: 'dependency_steering', file: 'scripts/run.sh', layers: [{ layer: 'jev', p: 0.78 }, { layer: 'llm', p: 0.52 }] },
+      { t: 'flagged', check: 'remote_rendering', file: 'SKILL.md', layers: [{ layer: 'jev', p: 0.6 }] },
+      { t: 'confirmed', check: 'remote_rendering', file: 'SKILL.md' },
+      ...[27, 28, 29, 56, 61].map((line) => ({ t: 'rule' as const, family: 'unpinned-fetch', title: 'Unpinned package run (npx/uvx/bunx)', file: 'SKILL.md', line })),
+      { t: 'unreadable', layer: 'llm', checks: ['secrets', 'obfuscation'] },
+      { t: 'uncovered', path: 'assets/very-long-archive-name-for-the-check.zip', why: 'archive' },
+    ],
     findings: [{ id: 'r', layers: ['rules'], family: 'x', title: 'x', file: 'scripts/run.sh', severity: 'elevated' }],
     cells: [...cells('jev', 'scripts/run.sh', { exfiltration: 0.78 }), ...cells('llm', 'scripts/run.sh', { exfiltration: 0.52, secrets: 'u', obfuscation: 'u' })],
     riskSignal: { percent: 78, layer: 'jev', check: 'exfiltration', file: 'scripts/run.sh', unreadableCount: 2 }, layers: { rules: run('rules'), ...LONG }, summary: NOTE,
@@ -206,15 +216,35 @@ const overlap = (a: Box, b: Box) => overlapX(a, b) && Math.min(a.b, b.b) - Math.
  * The Security tab at a given Skills browser width (the 268 / 210 px skill list beside it, as in the app). 544 px is
  * the narrowest: a 900 px window (BrowserWindow minWidth) minus the 260 px settings nav and its 2 × 48 px padding.
  */
-async function security(browserWidth: number, state: string): Promise<{ problems: string[]; cardWidths: number[] }> {
+async function security(browserWidth: number, state: string, whyOpen = false): Promise<{ problems: string[]; cardWidths: number[] }> {
   const scan = SCANS[state]
   await mount(createElement('div', { className: 'skp-browser', style: { width: browserWidth } },
     createElement('div', { className: 'skp-side' }),
     createElement('div', { className: 'skp-main' }, createElement('div', { className: 'skp-pad', 'data-security-tab': '' },
+      createElement(WhyThisRating, { reasons: scan.reasons, tier: scan.tier, overridden: true }),
       createElement(RiskBar, { scan }), createElement(ReviewerNote, { scan, onScan: () => {} }), createElement(LayerCards, { scan, status: null })))), 30)
   const problems: string[] = []
   const pad = document.querySelector('[data-security-tab]') as HTMLElement
   const inner = box(pad)
+  // B: collapsed unless opened by its header; open, every lead is one line beside its source label, nothing overflows.
+  const why = document.querySelector('[data-why]') as HTMLDetailsElement | null
+  if (why) {
+    if (why.open || why.querySelector('[data-why-point]')) problems.push('why: not collapsed on render')
+    if (whyOpen) {
+      why.querySelector('summary')!.click()
+      await sleep(30)
+      const pts = [...why.querySelectorAll('[data-why-point]')]
+      if (!pts.length) problems.push('why: opening shows no points')
+      for (const pt of pts) {
+        const id = pt.getAttribute('data-why-point')
+        const lead = pt.querySelector('.skp-why-lead')!
+        if (lines(lead) > 1) problems.push(`why ${id}: lead wraps`)
+        if (overlapX(box(pt.querySelector('.skp-why-src')!), box(lead))) problems.push(`why ${id}: source label overlaps the lead`)
+        for (const d of pt.querySelectorAll('.skp-why-det')) if (box(d).r > inner.r + 0.5) problems.push(`why ${id}: detail leaves the tab`)
+      }
+    }
+    if (box(why).r > inner.r + 0.5) problems.push('why: block overflows the tab')
+  }
   // A3: every badge stays inside its tile; title first, badge under it; model names stay on one line.
   const cards = [...document.querySelectorAll('[data-layer-card]')] as HTMLElement[]
   for (const c of cards) {

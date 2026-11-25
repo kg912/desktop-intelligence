@@ -17,8 +17,55 @@
 // The questions come from src/main/services/skills/decisions.ts (transpiled in memory) minus overall_risk, which
 // the spec removes. The system message and schema follow Appendix A and B. This verifies what the APIs return;
 // it tunes nothing.
+//
+// Skill folder mode (SKILL_SCREENER_ACCURACY_SPEC A7):
+//
+//   node scripts/probe-llm-scan.cjs --skill <folder> <provider> <baseUrl> <model>
+//
+// runs the app's own llmScan() (the real prompts, chunking, ladder and reviewer's note, loaded through tsx) on every
+// file of the folder and prints the probability of each check per file, then the reviewer's note. provider may also be
+// nvidia (key: NVIDIA_API_KEY). Keys are read from the environment and never printed.
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
 const root = path.resolve(__dirname, '..')
+
+async function probeSkill([dir, provider, baseUrl, model]) {
+  const KEYS = { openrouter: 'OPENROUTER_API_KEY', ollama: 'OLLAMA_API_KEY', nvidia: 'NVIDIA_API_KEY' }
+  if (!dir || !['lmstudio', 'mtplx', 'ollama', 'openrouter', 'nvidia'].includes(provider) || !baseUrl || !model) {
+    console.error('usage: node scripts/probe-llm-scan.cjs --skill <folder> <lmstudio|mtplx|ollama|openrouter|nvidia> <baseUrl> <model>')
+    process.exit(2)
+  }
+  if ((provider === 'openrouter' || provider === 'nvidia') && !process.env[KEYS[provider]]) { console.error(`Set ${KEYS[provider]} in the environment.`); process.exit(2) }
+  require('tsx/cjs/api').register()
+  const { llmScan } = require(path.join(root, 'src/main/services/skills/llmScan.ts'))
+  const { ScanModelClient } = require(path.join(root, 'src/main/services/skills/scanModel.ts'))
+  const { parseSkillMd } = require(path.join(root, 'src/main/services/skills/skillFormat.ts'))
+  const files = []
+  const walk = (d) => {
+    for (const n of fs.readdirSync(d).sort()) {
+      const full = path.join(d, n), rel = path.relative(dir, full).split(path.sep).join('/')
+      if (fs.statSync(full).isDirectory()) { walk(full); continue }
+      const buf = fs.readFileSync(full)
+      const binary = buf.subarray(0, 8000).includes(0)
+      const kind = rel === 'SKILL.md' ? 'instructions' : binary ? 'binary' : rel.startsWith('scripts/') ? 'script' : 'resource'
+      files.push({ path: rel, kind, text: binary ? null : buf.toString('utf8') })
+    }
+  }
+  walk(dir)
+  const md = parseSkillMd(files.find((f) => f.path === 'SKILL.md')?.text ?? '')
+  if (!md.ok) { console.error(`SKILL.md does not parse: ${md.errors.join('; ')}`); process.exit(2) }
+  const skill = { slug: md.skill.name, description: md.skill.description }
+  const settings = {
+    ...(provider === 'mtplx' ? { mtplxBaseUrl: baseUrl } : {}), ...(provider === 'ollama' ? { ollamaBaseUrl: baseUrl } : {}),
+    openrouterApiKey: process.env.OPENROUTER_API_KEY, ollamaApiKey: process.env.OLLAMA_API_KEY, nvidiaApiKey: process.env.NVIDIA_API_KEY,
+  }
+  const r = await llmScan(new ScanModelClient({ provider, model, settings }), skill, files)
+  console.log(`skill=${skill.slug} provider=${provider} model=${model} requests=${r.requests} parsing=${r.parsing ?? '-'}`)
+  const byFile = {}
+  for (const c of r.cells) (byFile[c.file] ??= {})[c.check] = c.status === 'scored' ? Math.round(c.p * 100) : `? (${c.reason})`
+  console.log(JSON.stringify(byFile, null, 2))
+  if (Object.keys(r.fileErrors).length) console.log('errors:', JSON.stringify(r.fileErrors))
+  console.log('reviewer note:', JSON.stringify(r.summary ?? null, null, 2))
+}
 
 function loadTs(rel) {
   const ts = require(path.join(root, 'node_modules/typescript'))
@@ -171,6 +218,7 @@ function usageOf(provider, json) {
 }
 
 async function main() {
+  if (process.argv[2] === '--skill') return probeSkill(process.argv.slice(3))
   const [provider, baseUrl, model] = process.argv.slice(2)
   if (!PROVIDERS.includes(provider) || !baseUrl || !model) {
     console.error('usage: node scripts/probe-llm-scan.cjs <lmstudio|mtplx|ollama|openrouter> <baseUrl> <model>')

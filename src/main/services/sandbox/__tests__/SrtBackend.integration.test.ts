@@ -40,7 +40,10 @@ const spec = (overrides: Partial<SandboxRunSpec>): SandboxRunSpec => ({
   ...overrides,
 })
 
-const curl = (url: string): string => `curl -sS -o /dev/null --max-time 15 ${url}`
+// -k: these tests check which hosts the proxy lets through, not TLS trust. Inside the sandbox curl can't reach the
+// Keychain and falls back to /etc/ssl/cert.pem, which lacks the root example.com's chain now ends at, so verified
+// TLS fails (exit 60) even for an allowed host. A blocked host still fails at the proxy's CONNECT.
+const curl = (url: string): string => `curl -sS -k -o /dev/null --max-time 15 ${url}`
 
 describe.skipIf(!ENABLED)('SrtBackend — real sandbox integration', () => {
   const backend = new SrtBackend()

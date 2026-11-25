@@ -24,6 +24,10 @@ import { useSelectedModel } from '../../store/ModelStore'
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')
 
+/** Remounts "Why this rating" (collapsed again) for another skill, another version or any new scan result. */
+const whyKey = (slug: string, scan: SkillScanView): string =>
+  [slug, scan.contentHash, ...Object.values(scan.layers).map((l) => `${l?.layer}:${l?.startedAt}:${l?.finishedAt}`)].join('|')
+
 /** Badge text: a clean rules-only result reads "rules only", never "low" (§10). */
 export const tierText = (s: Pick<SkillSummary, 'tier' | 'scanLabel'>): string => (s.tier === 'low' && s.scanLabel === 'rules' ? 'rules only' : tierLabel(s.tier))
 export const needsOverride = (t: SkillSummary['tier']): boolean => t === 'moderate' || t === 'elevated' || t === 'high' || t === 'review'
@@ -169,7 +173,7 @@ export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; 
           </div>
         </div>
       )}
-      {scan && !scan.legacy && <WhyThisRating reasons={scan.reasons} tier={tierShown} overridden={isApproved(sk)} />}
+      {scan && !scan.legacy && <WhyThisRating key={whyKey(sk.slug, scan)} reasons={scan.reasons} tier={tierShown} overridden={isApproved(sk)} />}
       {scan && !scan.legacy && (
         <>
           <H3 right="highest check score across all layers and files">Risk signal</H3>
