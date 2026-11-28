@@ -59,6 +59,9 @@ export type ObsEventType =
   | 'rag_eval'
   | 'sandbox_violation'
   | 'prompt_breakdown'
+  /** Agent-loop diagnostics: malformed frames skipped in a turn, and a prompt the backend reported far smaller than sent. */
+  | 'stream_diagnostics'
+  | 'usage_mismatch'
 
 export interface ObsEvent {
   type: ObsEventType

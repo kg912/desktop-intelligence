@@ -57,6 +57,35 @@ import type { AppSettings } from "./SettingsStore";
 import { FS_TOOL_NAMES, fileAccessSystemPart } from "./fs/fsToolSchemas";
 import { FsToolError, MAX_FETCH_CALLS_PER_AGENT } from "./fs/FsToolService";
 import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./web/WebFetchService";
+import {
+  LineFramer, MAX_IDENTICAL_CALLS, MAX_RETRIES, MAX_TOOL_ROUNDS, STALL_FIRST_BYTE_MS, STALL_IDLE_MS,
+  backoffMs, classifyHttpFailure, decideStreamEnd, emptyOutcome, type AbortSource, type EndReason,
+} from "./streamPolicy";
+
+/** A turn that ends in a surfaced terminal state (spec §7) rather than a plain error. */
+class TurnEndError extends Error {
+  constructor(public reason: EndReason, public notice: string) { super(notice); }
+}
+const abortError = (): Error => Object.assign(new Error("Stopped"), { name: "AbortError" });
+/** Waits ms, or rejects with AbortError as soon as the turn is stopped. */
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(abortError());
+    const t = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    const onAbort = (): void => { clearTimeout(t); reject(abortError()); };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+/** Ends a tool wait at Stop: tools without a signal of their own (MCP, Yahoo) would otherwise hold the turn. */
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then((v) => { signal.removeEventListener("abort", onAbort); resolve(v); }, (e) => { signal.removeEventListener("abort", onAbort); reject(e); });
+  });
+}
+const isJson = (s: string): boolean => { try { JSON.parse(s); return true; } catch { return false; } };
 
 /** Built-in file tool calls allowed per send() (spec 2.4); only Brave counts toward MAX_SEARCH_LOOPS. */
 export const MAX_FS_CALLS_PER_TURN = 60;
@@ -242,7 +271,8 @@ function webSearchMeta(out: SearchOutcome): WebSearchMeta {
  * If the same line appears REPETITION_THRESHOLD times consecutively,
  * the stream is aborted and an error is sent to the renderer.
  */
-const REPETITION_WINDOW = 3; // consecutive identical lines to trigger abort
+const REPETITION_WINDOW = 5; // consecutive identical lines to trigger abort
+const REPETITION_MIN_LETTERS = 12; // shorter lines (braces, table rows, "- item") never count
 const REPETITION_MAX_LEN = 200; // only track lines up to this length (ignore long prose)
 
 export const TICKER_TOOL = {
@@ -1469,8 +1499,11 @@ export class ChatService {
   ): Promise<void> {
     // Cancel any in-flight request before starting a new one
     this.abort();
-    this.controller = new AbortController();
-    const { signal } = this.controller;
+    // The turn's controller: aborted only by Stop (or a newer send). Each request gets its own controller linked to it,
+    // so internal aborts (a text tool call, the repetition detector, the idle timer) end one request, not the turn.
+    const turnController = new AbortController();
+    this.controller = turnController;
+    const { signal } = turnController;
 
     // ── Read MCP settings ──────────────────────────────────────────
     const appSettings = readSettings();
@@ -1485,7 +1518,8 @@ export class ChatService {
       return null  // LM Studio and MTPLX: local backends, no limit
     }
     // 5i — session_start
-    this.obsSessionId = observabilityService.startSession(payload.chatId ?? '', modelId, provider)
+    const obsSessionId = observabilityService.startSession(payload.chatId ?? '', modelId, provider)
+    this.obsSessionId = obsSessionId
 
     // Web search: on, and the selected provider (Settings → Web Search) has a key.
     const braveEnabled = isWebSearchReady(appSettings);
@@ -1557,7 +1591,6 @@ export class ChatService {
     let firstTokenAt: number | null = null;
     let totalTokens = 0; // completion tokens (for TPS calculation)
     let promptTokens = 0; // cumulative prompt size from server usage field
-    let buffer = "";
     let searchLoopCount = 0;
     const configuredSearchLoops = appSettings.maxSearchLoops ?? 4;
     // Deep Exa types take up to 15 s a round: at most 2 rounds (spec 2.3), recorded on each search.
@@ -1598,6 +1631,21 @@ export class ChatService {
     let lastLine = "";
     let consecutiveCount = 0;
     let capturedFinishReason = 'unknown';
+    // Terminal-state policy (streamPolicy.ts): one end reason and notice per turn, sent on CHAT_STREAM_END.
+    let endReason: EndReason = "stop";
+    let notice: string | undefined;
+    let retries = 0;
+    let continuations = 0;
+    let toolRounds = 0;          // tool-executing iterations, all tools together (MAX_TOOL_ROUNDS)
+    let blockedRepeats = 0;      // identical calls refused (MAX_IDENTICAL_CALLS)
+    let capHit = false;          // the step cap or repeat guard forced the final answer
+    const callCounts = new Map<string, number>();
+    let dropStreamOptions = false;
+    let promptReported = false;
+    let generationMs = 0;        // request time, without tool execution (I9 tokens/s)
+    let badFrames = 0;
+    let anyVisibleContent = false;
+    let sentContent = false;     // any chunk reached the renderer this turn
 
     const send = (channel: string, data: unknown): void => {
       if (!wc.isDestroyed()) wc.send(channel, data);
@@ -1611,12 +1659,36 @@ export class ChatService {
       if (accumulatedChunks.length > 0) {
         const consolidated = accumulatedChunks.join("");
         send(IPC_CHANNELS.CHAT_STREAM_CHUNK, consolidated);
+        sentContent = true;
         accumulatedChunks = [];
         lastFlushTime = Date.now();
       }
     };
 
     let currentMessages = [...builtMessages];
+    /** Local estimate of the prompt just sent (fallback when the backend reports no usage, and the C03 check). */
+    const estimatePrompt = (): number => currentMessages.reduce((sum, m) => {
+        let tokenEstimate: number;
+        if (typeof m.content === "string") {
+          tokenEstimate = countTokens(m.content);
+        } else if (Array.isArray(m.content)) {
+          // Multipart content (vision) — count text parts normally,
+          // substitute a fixed 1000-token estimate per image to avoid
+          // stringifying base64 data URLs (which are 600K+ chars and
+          // produce wildly inflated token counts).
+          tokenEstimate = (m.content as ContentPart[]).reduce(
+            (partSum, part) => {
+              if (part.type === "text") return partSum + countTokens(part.text);
+              if (part.type === "image_url") return partSum + 1000; // ~1K tokens per image
+              return partSum;
+            },
+            0,
+          );
+        } else {
+          tokenEstimate = countTokens(JSON.stringify(m.content));
+        }
+        return sum + tokenEstimate + 4; // +4 per-message role overhead
+      }, 0);
 
     // Accumulates the full raw stream output across all search loops.
     // Used after the loop to compute answerTokens (stripped of thinking blocks).
@@ -1637,7 +1709,9 @@ export class ChatService {
         // When the search limit has been reached, strip tools from the payload
         // so the model is forced to synthesize an answer. The loop exits naturally
         // when toolCallIntercepted is false (model wrote an answer, not a tool call).
-        const forceFinalAnswer = searchLoopCount >= MAX_SEARCH_LOOPS;
+        if (signal.aborted) throw abortError();
+        if (toolRounds >= MAX_TOOL_ROUNDS || blockedRepeats >= 2) capHit = true;
+        const forceFinalAnswer = searchLoopCount >= MAX_SEARCH_LOOPS || capHit;
         // When forcing a final answer, inject an explicit stop instruction so
         // aggressive tool-calling models (Qwen3.6, Gemma 4) don't try to search
         // again via text-stream fallback even though tools are stripped from the payload.
@@ -1650,7 +1724,7 @@ export class ChatService {
                 // than as user content it can choose to ignore.
                 role: "system" as const,
                 content:
-                  "You have used all permitted web searches. " +
+                  (capHit ? "You have used all permitted tool steps for this turn. " : "You have used all permitted web searches. ") +
                   "Do NOT emit any tool calls. " +
                   "Write your complete final answer now using only the " +
                   "search results already provided above.",
@@ -1769,7 +1843,7 @@ export class ChatService {
             ...(unlimitedOutputTokens ? {} : { max_tokens: nvidiaMaxTokens }),
             ...chatTemplateKwargs,
             ...mistralReasoning,
-            stream_options: { include_usage: true },
+            ...(dropStreamOptions ? {} : { stream_options: { include_usage: true } }),
             ...toolsPayload,
           });
         } else if (isOllama) {
@@ -1813,7 +1887,7 @@ export class ChatService {
             temperature:    openRouterTemp,
             ...(unlimitedOutputTokens ? {} : { max_tokens: openRouterMaxTokens }),
             ...reasoningParam,
-            stream_options: { include_usage: true },
+            ...(dropStreamOptions ? {} : { stream_options: { include_usage: true } }),
             ...toolsPayload,
           });
         } else if (isMtplx) {
@@ -1834,7 +1908,7 @@ export class ChatService {
           streamBody = JSON.stringify({
             ...commonFields,
             chat_template_kwargs: { enable_thinking: thinkingEnabled },
-            stream_options: { include_usage: true },
+            ...(dropStreamOptions ? {} : { stream_options: { include_usage: true } }),
             ...toolsPayload,
           });
         } else {
@@ -1895,12 +1969,55 @@ export class ChatService {
         streamBody = streamBody.replace(EOS_TOKENS_RE, "");
         EOS_TOKENS_RE.lastIndex = 0;
 
-        const response = await net.fetch(endpoint, {
-          method: "POST",
-          headers: fetchHeaders,
-          body: streamBody,
-          signal: this.controller?.signal || signal,
-        } as RequestInit);
+        // Per-request controller, linked to the turn. abortRequest records why the request ended early.
+        const reqController = new AbortController();
+        let reqAbortSource: AbortSource = null;
+        const abortRequest = (src: AbortSource): void => {
+          if (reqController.signal.aborted) return;
+          reqAbortSource = src;
+          reqController.abort();
+        };
+        const onTurnAbort = (): void => abortRequest("user");
+        signal.addEventListener("abort", onTurnAbort, { once: true });
+        // Idle (stall) timer, per data frame: keep-alive comments do not re-arm it (spec F07/F08).
+        let stallTimer: ReturnType<typeof setTimeout> | undefined;
+        const armStall = (ms: number): void => {
+          clearTimeout(stallTimer);
+          stallTimer = setTimeout(() => abortRequest("stall"), ms);
+        };
+        const endRequest = (): void => {
+          clearTimeout(stallTimer);
+          signal.removeEventListener("abort", onTurnAbort);
+        };
+        armStall(STALL_FIRST_BYTE_MS);
+        const reqStart = Date.now();
+        const label = isNvidia ? "NVIDIA Build" : isOllama ? "Ollama" : isOpenRouter ? "OpenRouter" : isMtplx ? "MTPLX" : "LM Studio";
+        /** Before the first byte: wait (backoff) and send the identical request again, at most MAX_RETRIES times. */
+        const retryBeforeFirstByte = async (retryAfterMs?: number): Promise<boolean> => {
+          endRequest();
+          if (retries >= MAX_RETRIES) return false;
+          const wait = backoffMs(retries, retryAfterMs);
+          retries++;
+          console.warn(`[ChatService] ${label}: retry ${retries}/${MAX_RETRIES} in ${wait} ms`);
+          await abortableSleep(wait, signal);
+          return true;
+        };
+
+        let response: Response;
+        try {
+          response = await net.fetch(endpoint, {
+            method: "POST",
+            headers: fetchHeaders,
+            body: streamBody,
+            signal: reqController.signal,
+          } as RequestInit);
+        } catch (fetchErr) {
+          if (reqAbortSource === "user" || signal.aborted) { endRequest(); throw abortError(); }
+          // Refused connection, DNS failure or a stall before the headers: nothing was received, so retry.
+          if (await retryBeforeFirstByte()) continue;
+          throw new TurnEndError(reqAbortSource === "stall" ? "stall" : "error",
+            reqAbortSource === "stall" ? `${label} did not respond. You can retry.` : `${label}: ${(fetchErr as Error).message}`);
+        }
 
         if (DEBUG) {
           console.log(
@@ -1909,23 +2026,39 @@ export class ChatService {
         }
 
         if (!response.ok) {
-          const errText = await response.text();
-          const label = isNvidia ? "NVIDIA Build" : isOllama ? "Ollama" : isOpenRouter ? "OpenRouter" : isMtplx ? "MTPLX" : "LM Studio";
+          const errText = await response.text().catch(() => "");
           console.warn(`[ChatService] ${label} HTTP ${response.status} error body: ${errText}`);
           if (DEBUG)
             console.log(
               `[DEBUG][ChatService][Response] ERROR body: ${errText}`,
             );
-          throw new Error(`${label} ${response.status}: ${errText}`);
+          const action = classifyHttpFailure(response.status, errText, label, response.headers?.get?.("retry-after"), dropStreamOptions);
+          if (action.kind === "retry_without_stream_options") {
+            endRequest();
+            dropStreamOptions = true; // U06: the backend rejects include_usage; usage then falls back to the estimate
+            continue;
+          }
+          if (action.kind === "retry" && await retryBeforeFirstByte(action.retryAfterMs)) continue;
+          endRequest();
+          if (action.kind === "surface") throw new TurnEndError(action.reason, action.notice);
+          throw new TurnEndError("error", `${label} ${response.status}: ${errText.slice(0, 300)}`);
         }
 
-        if (!response.body)
-          throw new Error(
-            `${isNvidia ? "NVIDIA Build" : isOllama ? "Ollama" : isOpenRouter ? "OpenRouter" : isMtplx ? "MTPLX" : "LM Studio"} returned no response body`,
-          );
+        if (!response.body) {
+          endRequest();
+          throw new TurnEndError("error", `${label} returned no response body`);
+        }
 
         const reader = response.body.getReader();
-        const decoder = new TextDecoder();
+        // Per-request parser state (I6): framing, outcome and the reasoning-free view of this request's stream.
+        const framer = new LineFramer();
+        const outcome = emptyOutcome();
+        let streamDone = false;
+        let visibleBuffer = "";      // streamBuffer without reasoning: tool-call detection and suppression read this (I7)
+        let visibleInThink = false;
+        let inFence = false;          // repetition detector: lines inside code fences never count
+        const tokensBefore = totalTokens;
+        let reqReportedCompletion: number | null = null;
 
         let loopAborted = false;
         let firstChunkProcessed = false;
@@ -1954,15 +2087,18 @@ export class ChatService {
         > = new Map();
 
         while (true) {
-          if (loopAborted) break;
-          const { done, value } = await reader.read();
-          if (done) break;
+          if (loopAborted || streamDone) break;
+          let read: ReadableStreamReadResult<Uint8Array>;
+          try {
+            read = await reader.read();
+          } catch (readErr) {
+            if (reqAbortSource) outcome.abortSource = reqAbortSource;
+            else outcome.transportError = (readErr as Error).message;
+            break;
+          }
+          if (read.done) break;
 
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const raw of lines) {
+          for (const raw of framer.push(read.value)) {
             const line = raw.trim();
 
             // ── Normalise each line to deltaContent + deltaReasoning ──────────────────────────
@@ -1975,8 +2111,10 @@ export class ChatService {
               // ── Ollama NDJSON ─────────────────────────────────────────────────────────────
               if (!line) continue;
               let ollamaChunk: OllamaStreamChunk;
-              try { ollamaChunk = JSON.parse(line); } catch { continue; }
-              if (ollamaChunk.error) throw new Error(String(ollamaChunk.error));
+              try { ollamaChunk = JSON.parse(line); } catch { badFrames++; continue; }
+              armStall(STALL_IDLE_MS);
+              if (ollamaChunk.error) { outcome.error = String(ollamaChunk.error); streamDone = true; break; }
+              if (ollamaChunk.message?.tool_calls?.length) outcome.contentStarted = true;
 
               deltaContent   = ollamaChunk.message?.content  ?? "";
               deltaReasoning = ollamaChunk.message?.thinking ?? "";
@@ -2003,14 +2141,18 @@ export class ChatService {
               }
 
               if (ollamaChunk.done) {
-                if (ollamaChunk.eval_count)        totalTokens  = ollamaChunk.eval_count;
-                if (ollamaChunk.prompt_eval_count) promptTokens = ollamaChunk.prompt_eval_count;
+                outcome.sawTerminator = true;
+                outcome.finishReason = ollamaChunk.done_reason ?? "stop";
+                if (ollamaChunk.done_reason) capturedFinishReason = ollamaChunk.done_reason;
+                if (ollamaChunk.eval_count)        reqReportedCompletion = ollamaChunk.eval_count;
+                if (ollamaChunk.prompt_eval_count) { promptTokens = ollamaChunk.prompt_eval_count; promptReported = true; }
                 if (DEBUG)
                   console.log(
                     `[DEBUG][Ollama][DoneChunk] done_reason=${ollamaChunk.done_reason} pendingToolCalls.size=${pendingToolCalls.size} streamBuffer.length=${streamBuffer.length} message:`,
                     JSON.stringify(ollamaChunk.message),
                   );
                 ndjsonDone = true;
+                streamDone = true;
               }
 
             } else {
@@ -2020,9 +2162,11 @@ export class ChatService {
               // below with no provider-specific branch. Its delta.tool_calls[] shape is
               // identical to OpenRouter's/NVIDIA's, so the accumulator below (keyed on
               // delta shape, not provider) handles it unchanged too.
+              // Comments (": OPENROUTER PROCESSING" keep-alives), event:/id: lines and blank lines carry no data.
               if (!line.startsWith("data:")) continue;
               const data = line.slice(5).trim();
-              if (data === "[DONE]") break;
+              if (data === "[DONE]") { outcome.sawTerminator = true; streamDone = true; break; } // frames after it are ignored
+              if (!data) { badFrames++; continue; }
 
               let parsed: {
                 choices?: Array<{
@@ -2042,11 +2186,19 @@ export class ChatService {
                   total_tokens?: number;
                 };
               };
-              try { parsed = JSON.parse(data); } catch { continue; }
+              try { parsed = JSON.parse(data); } catch { badFrames++; continue; }
+              armStall(STALL_IDLE_MS);
+              // In-band error (OpenRouter: top-level `error`, finish_reason "error"): surfaced, nothing after it appended (I4).
+              const inBandError = (parsed as { error?: unknown }).error;
+              if (inBandError) {
+                outcome.error = typeof inBandError === "string" ? inBandError : String((inBandError as { message?: unknown }).message ?? JSON.stringify(inBandError));
+                streamDone = true;
+                break;
+              }
 
               if (parsed.usage) {
-                if (parsed.usage.prompt_tokens)     promptTokens = parsed.usage.prompt_tokens;
-                if (parsed.usage.completion_tokens) totalTokens  = parsed.usage.completion_tokens;
+                if (parsed.usage.prompt_tokens)     { promptTokens = parsed.usage.prompt_tokens; promptReported = true; }
+                if (parsed.usage.completion_tokens) reqReportedCompletion = parsed.usage.completion_tokens;
                 if (DEBUG && !parsed.choices?.length)
                   console.log(
                     `[DEBUG][ChatService][Usage] prompt_tokens=${parsed.usage.prompt_tokens} completion_tokens=${parsed.usage.completion_tokens} total_tokens=${parsed.usage.total_tokens}`,
@@ -2061,6 +2213,7 @@ export class ChatService {
               // lands as an empty string and gets corrected by buildUnregisteredToolMessage
               // on the next loop iteration rather than silently firing a spurious search.
               if (deltaToolCalls && deltaToolCalls.length > 0 && !toolCallIntercepted && !forceFinalAnswer) {
+                outcome.contentStarted = true;
                 for (const tc of deltaToolCalls) {
                   const idx = (tc as { index?: number }).index ?? 0;
                   const existing = pendingToolCalls.get(idx);
@@ -2073,7 +2226,9 @@ export class ChatService {
                   } else {
                     // Name arrives on the first chunk; subsequent chunks only append args.
                     // Only overwrite name if the slot currently has an empty placeholder.
-                    if (!existing.name && tc.function?.name) existing.name = tc.function.name;
+                    // A name split across deltas is joined (T01); a server that resends the whole name is not doubled.
+                    const n = tc.function?.name;
+                    if (n && existing.name !== n && !existing.name.endsWith(n)) existing.name += n;
                     existing.argsRaw += tc.function?.arguments ?? "";
                   }
                 }
@@ -2085,7 +2240,7 @@ export class ChatService {
                 ((parsed.choices?.[0]?.delta as Record<string, unknown>)?.reasoning as string) ??
                 "";
               const chunkFinishReason = parsed.choices?.[0]?.finish_reason;
-              if (chunkFinishReason) capturedFinishReason = chunkFinishReason;
+              if (chunkFinishReason) { capturedFinishReason = chunkFinishReason; outcome.finishReason = chunkFinishReason; }
             }
 
             // ── Shared delta processing — identical for both providers ────────────────────────
@@ -2116,6 +2271,7 @@ export class ChatService {
             }
 
             if (!delta) { if (ndjsonDone) break; continue; }
+            outcome.contentStarted = true;
 
             if (DEBUG && !firstChunkProcessed)
               console.log("[DEBUG] First raw delta:", JSON.stringify(delta));
@@ -2140,6 +2296,12 @@ export class ChatService {
             if (!cleanedDelta) { if (ndjsonDone) break; continue; }
 
             streamBuffer += cleanedDelta;
+            for (const part of cleanedDelta.split(/(<think>|<\/think>)/)) {
+              if (part === "<think>") visibleInThink = true;
+              else if (part === "</think>") visibleInThink = false;
+              else if (!visibleInThink) visibleBuffer += part;
+            }
+            if (!outcome.hasContent && visibleBuffer.trim()) { outcome.hasContent = true; anyVisibleContent = true; }
 
             // 5e/5f — thinking_delta / answer_delta capture
             if (deltaReasoning) {
@@ -2151,15 +2313,11 @@ export class ChatService {
             }
 
             // ── Mid-stream text-format tool call interception ─────────────────────────────────────
-            if (!toolCallIntercepted) {
-              const detected = detectMidStreamToolCall(streamBuffer);
+            // Text tool calls are read from the answer only, never from reasoning (I7). Under the forced final answer a
+            // tool-call-looking string is part of the answer and streams through untouched (T13).
+            if (!toolCallIntercepted && !forceFinalAnswer && !visibleInThink) {
+              const detected = detectMidStreamToolCall(visibleBuffer);
               if (detected) {
-                if (forceFinalAnswer) {
-                  toolCallIntercepted = true;
-                  this.abort();
-                  loopAborted = true;
-                  break;
-                }
                 const { name: detectedName, args: detectedArgs, query: midQuery, cleanedBuffer: cleanedSoFar } = detected;
                 let patchedCleaned = cleanedSoFar;
                 const openCount  = (patchedCleaned.match(/<think>/gi)  || []).length;
@@ -2178,9 +2336,8 @@ export class ChatService {
                 // 5g — tool_call capture (mid-stream fallback path)
                 this._obsCapture({ type: 'tool_call', payload: { toolName: detectedName, args: detectedArgs }, ts: Date.now() })
 
-                this.abort();
-                // Re-armed before the tool runs (not after), so Stop during a search or tool aborts it.
-                this.controller = new AbortController();
+                abortRequest("tool"); // ends this request only; Stop still aborts the tool through the turn signal
+                outcome.abortSource = "tool";
                 loopAborted = true;
                 flushChunkBuffer();
 
@@ -2231,12 +2388,12 @@ export class ChatService {
                       try { mcpArgs[k] = JSON.parse(v); } catch { mcpArgs[k] = v; }
                     }
                     console.log(`[MCP] Mid-stream calling "${detectedName}" with args: ${JSON.stringify(mcpArgs)}`);
-                    const mcpResult = await mcpServerManager.callTool(
+                    const mcpResult = await raceAbort(mcpServerManager.callTool(
                       midServerName,
                       midToolName,
                       mcpArgs,
                       payload.chatId ?? '',
-                    );
+                    ), signal);
                     midStreamResult = buildApprovedToolResult(mcpResult.text, mcpResult.userNote);
                     send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, {
                       query:            uiLabel,
@@ -2299,8 +2456,9 @@ export class ChatService {
                   } as { role: string; content: string },
                 ];
 
-                // Only web search counts toward MAX_SEARCH_LOOPS — MCP tool calls are unlimited.
+                // Only web search counts toward MAX_SEARCH_LOOPS; every tool counts toward MAX_TOOL_ROUNDS.
                 if (isMidBrave) searchLoopCount++;
+                toolRounds++;
                 break;
               }
             }
@@ -2320,11 +2478,11 @@ export class ChatService {
             // forces one more iteration (still with forceFinalAnswer=true, tools still
             // stripped) so the model writes the actual report as text.
             if (!toolCallIntercepted) {
-              const normBuf = streamBuffer
+              const normBuf = visibleBuffer
                 .replace(/\uFF5C/g, "|")
                 .replace(/\s*\|\s*/g, "|");
               if (normBuf.includes("</|DSML|tool_calls>")) {
-                const dsmlParsed = parseDsmlToolCalls(streamBuffer);
+                const dsmlParsed = parseDsmlToolCalls(visibleBuffer);
                 if (dsmlParsed.length > 0) {
                   if (!forceFinalAnswer) {
                     // Normal case: populate pendingToolCalls for execution.
@@ -2343,16 +2501,18 @@ export class ChatService {
                   // DeepSeek often emits </think>...preamble... immediately before the
                   // DSML block, leaving a dangling close tag that confuses the model
                   // on the next inference turn.
-                  streamBuffer = stripLeadingThinkClose(
-                    streamBuffer
+                  const stripDsml = (t: string): string => stripLeadingThinkClose(
+                    t
                       .replace(/<\uFF5CDSML\uFF5Ctool_calls>[\s\S]*?<\/\uFF5CDSML\uFF5Ctool_calls>/g, "")
                       .replace(/<\|DSML\|tool_calls>[\s\S]*?<\/\|DSML\|tool_calls>/g, "")
                       .trim()
                   );
-                  // Force another iteration so the model writes the actual answer
-                  // as text rather than exiting with the DSML-stripped empty buffer.
-                  toolCallIntercepted = true;
+                  streamBuffer = stripDsml(streamBuffer);
+                  visibleBuffer = stripDsml(visibleBuffer);
                   if (forceFinalAnswer) {
+                    // Force another iteration so the model writes the actual answer as text rather than exiting with
+                    // the DSML-stripped empty buffer. (Outside forceFinalAnswer the parsed calls run as native calls.)
+                    toolCallIntercepted = true;
                     dsmlInterceptedOnForceFinal = true;
                     // Send a reset sentinel so the renderer clears the pre-DSML stub
                     // sentence that already streamed before hasOpenToolCallTag fired.
@@ -2371,8 +2531,8 @@ export class ChatService {
               // Only fire when a complete </tool_call> close tag is present so partial
               // blocks mid-stream are not prematurely parsed (the hasOpenToolCallTag
               // suppression below keeps them hidden from the UI while accumulating).
-              if (streamBuffer.includes("</tool_call>")) {
-                const glmParsed = parseGlmToolCalls(streamBuffer);
+              if (!forceFinalAnswer && visibleBuffer.includes("</tool_call>")) {
+                const glmParsed = parseGlmToolCalls(visibleBuffer);
                 if (glmParsed.length > 0) {
                   const offset = pendingToolCalls.size;
                   glmParsed.forEach((tc, idx) => pendingToolCalls.set(offset + idx, tc));
@@ -2385,6 +2545,7 @@ export class ChatService {
                   streamBuffer = streamBuffer
                     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "")
                     .trim();
+                  visibleBuffer = visibleBuffer.replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "").trim();
                 }
               }
             }
@@ -2392,13 +2553,14 @@ export class ChatService {
             const chunkToSend = cleanedDelta.replace(/<\|tool_response>/gi, "");
             if (chunkToSend) {
               totalTokens += estimateTokens(chunkToSend);
-              const hasOpenToolCallTag =
-                streamBuffer.includes("<tool_call") ||
-                streamBuffer.includes("<|tool_call>") ||
+              // Reasoning text never suppresses rendering, and nothing is suppressed in the forced final answer (T11, T13).
+              const hasOpenToolCallTag = !forceFinalAnswer && (
+                visibleBuffer.includes("<tool_call") ||
+                visibleBuffer.includes("<|tool_call>") ||
                 // DSML: suppress rendering while a DeepSeek tool call block is accumulating
                 // (before the close tag arrives). Check raw fullwidth-bar form and normalised ASCII.
-                streamBuffer.includes("\uFF5CDSML\uFF5C") ||
-                streamBuffer.replace(/\uFF5C/g, "|").replace(/\s*\|\s*/g, "|").includes("<|DSML|");
+                visibleBuffer.includes("\uFF5CDSML\uFF5C") ||
+                visibleBuffer.replace(/\uFF5C/g, "|").replace(/\s*\|\s*/g, "|").includes("<|DSML|"));
               if (!pendingToolCalls.size && !hasOpenToolCallTag) {
                 // Always pass structural think/reasoning markers regardless of whitespace state.
                 // Qwen3 on OpenRouter emits <think> as a whitespace-only delta on the first chunk
@@ -2420,18 +2582,23 @@ export class ChatService {
               lineBuffer += chunkToSend;
             }
 
-            const newlineIdx = lineBuffer.indexOf("\n");
-            if (newlineIdx !== -1) {
+            // Repetition detector (R06/R07): a degenerate loop repeats a sentence; legitimate structure (closing braces,
+            // table rows, short list items, anything inside a code fence) does not count.
+            let newlineIdx: number;
+            while ((newlineIdx = lineBuffer.indexOf("\n")) !== -1) {
               const completedLine = lineBuffer.slice(0, newlineIdx).trim();
               lineBuffer = lineBuffer.slice(newlineIdx + 1);
-              if (!reasoningOpen && completedLine.length > 0 && completedLine.length <= REPETITION_MAX_LEN) {
+              if (completedLine.startsWith("```")) { inFence = !inFence; continue; }
+              const letters = completedLine.replace(/[^\p{L}]/gu, "").length;
+              if (!reasoningOpen && !inFence && letters >= REPETITION_MIN_LETTERS && completedLine.length <= REPETITION_MAX_LEN) {
                 if (completedLine === lastLine) {
                   consecutiveCount++;
                   if (consecutiveCount >= REPETITION_WINDOW) {
                     console.warn(
                       `[ChatService] 🔁 Repetition detected — "${completedLine}" repeated ${consecutiveCount} times. Aborting stream.`,
                     );
-                    this.abort();
+                    abortRequest("repetition");
+                    outcome.abortSource = "repetition";
                     loopAborted = true;
                     break;
                   }
@@ -2439,17 +2606,57 @@ export class ChatService {
                   lastLine       = completedLine;
                   consecutiveCount = 1;
                 }
+              } else if (completedLine.length > 0) {
+                lastLine = "";
+                consecutiveCount = 0;
               }
             }
+            if (loopAborted) break;
 
             if (ndjsonDone) break;
           }
         }
         flushChunkBuffer();
+        // A request that ends inside reasoning closes it: the next request's answer must not land in the thinking
+        // block when no tool pill follows (invalid arguments, a refused or unregistered call, load_tools).
+        if (visibleInThink && hasNonWhitespaceContent) {
+          send(IPC_CHANNELS.CHAT_STREAM_CHUNK, "</think>");
+          visibleInThink = false;
+        }
         if (DEBUG)
           console.log(
             `[Debug][ChatService][ReaderExit] loopAborted=${loopAborted} toolCallIntercepted=${toolCallIntercepted} pendingToolCalls.size=${pendingToolCalls.size} streamBuffer.length=${streamBuffer.length} totalTokens=${totalTokens}`,
           );
+
+        // ── End of this request: one policy decides what happens next (streamPolicy.ts, spec §7) ─────────────
+        endRequest();
+        reader.cancel?.()?.catch(() => {}); // an early stop leaves the body open; release it (test doubles may lack cancel)
+        generationMs += Date.now() - reqStart;
+        // Completion tokens are summed across the turn's requests (I9): the server figure replaces this request's estimate.
+        if (reqReportedCompletion !== null) totalTokens = tokensBefore + reqReportedCompletion;
+        if (reqAbortSource === "user" || signal.aborted) throw abortError();
+        outcome.toolCalls = pendingToolCalls.size;
+        // Tools were stripped for the final answer: a model that still says "tool_calls" has given its last reply.
+        if (forceFinalAnswer && outcome.finishReason === "tool_calls") outcome.finishReason = "stop";
+        const action = decideStreamEnd(outcome, { retries, continuations });
+        if (DEBUG) console.log(`[Debug][ChatService][Policy] outcome=${JSON.stringify(outcome)} action=${JSON.stringify(action)}`);
+        if (action.kind === "retry" && await retryBeforeFirstByte()) continue;
+        if (action.kind === "surface" || action.kind === "retry") {
+          endReason = action.kind === "surface" ? action.reason : "error";
+          notice = action.kind === "surface" ? action.notice : `${label}: the request failed. You can retry.`;
+          lastStreamBuffer = streamBuffer;
+          break;
+        }
+        if (action.kind === "continue") {
+          // finish_reason "length" with a partial answer: one automatic continuation into the same message (F21).
+          continuations++;
+          currentMessages = [
+            ...currentMessages,
+            { role: "assistant", content: this.stripThinkBlocks(streamBuffer) },
+            { role: "user", content: "Continue exactly where you stopped. Do not repeat anything you already wrote." },
+          ];
+          continue;
+        }
 
         // ── Native tool call handler ─────────────────────────────────────────────
         // Fires after the SSE stream ends naturally when delta.tool_calls[] was used.
@@ -2470,14 +2677,18 @@ export class ChatService {
             name: string;
             query: string;
             argsRaw: string;
+            /** Arguments are not valid JSON: not run, the model is told (T04), and {} is echoed back (I12). */
+            invalid: boolean;
           }> = [];
           const seenKeys = new Set<string>();
           for (const [, tc] of [...pendingToolCalls.entries()].sort(
             ([a], [b]) => a - b,
           )) {
             let query = "";
+            // EOS tokens never reach a tool or its pill; empty arguments mean {} (T04, R05).
+            const argsRaw = tc.argsRaw.replace(EOS_TOKENS_RE, "").trim() || "{}";
             try {
-              const tcArgs = JSON.parse(tc.argsRaw);
+              const tcArgs = JSON.parse(argsRaw);
               query =
                 typeof tcArgs.query === "string"
                   ? tcArgs.query
@@ -2490,14 +2701,16 @@ export class ChatService {
             // Dedup key: use query string for search tools, tool name for others.
             // File tools key on name + arguments: parallel reads of different files all run.
             // web_fetch keys on its arguments too: two different pages both run.
-            const dedupKey = FS_TOOL_NAMES.has(tc.name) || tc.name === WEB_FETCH_TOOL_NAME ? `${tc.name}:${tc.argsRaw}` : query || tc.name;
+            // Every other tool keys on name + arguments: two parallel calls with different arguments both run (T02).
+            const dedupKey = isWebSearchToolName(tc.name) && query ? query : `${tc.name}:${argsRaw}`;
             if (!seenKeys.has(dedupKey)) {
               seenKeys.add(dedupKey);
               queries.push({
                 id: tc.id,
                 name: tc.name,
                 query,
-                argsRaw: tc.argsRaw,
+                argsRaw,
+                invalid: !isJson(argsRaw),
               });
             }
           }
@@ -2513,7 +2726,7 @@ export class ChatService {
             const assistantToolCalls = queries.map((q) => ({
               id: q.id,
               type: "function" as const,
-              function: { name: q.name, arguments: q.argsRaw },
+              function: { name: q.name, arguments: q.invalid ? "{}" : q.argsRaw },
             }));
             currentMessages = [
               ...currentMessages,
@@ -2529,7 +2742,7 @@ export class ChatService {
             ];
 
             // Execute each query, emitting its own search pill in the UI
-            for (const { id, name: toolName, query, argsRaw } of queries) {
+            for (const { id, name: toolName, query, argsRaw, invalid } of queries) {
               // ── Tool registry screen ────────────────────────────────────────────────────
               // Reject any tool call whose name is not in validToolNames (the set of tools
               // actually sent to the model this iteration). Blocked calls:
@@ -2556,6 +2769,20 @@ export class ChatService {
                 continue
               }
               // ── End registry screen ─────────────────────────────────────────────────────
+
+              if (invalid) {
+                currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: `The arguments for ${toolName} were not valid JSON, so the tool was not run. Call it again with a JSON object.` } as { role: string; content: string }];
+                continue;
+              }
+              // The same call with the same arguments runs at most MAX_IDENTICAL_CALLS times per turn (T08, I8).
+              const signature = `${toolName}:${argsRaw}`;
+              const seen = (callCounts.get(signature) ?? 0) + 1;
+              callCounts.set(signature, seen);
+              if (seen > MAX_IDENTICAL_CALLS) {
+                blockedRepeats++;
+                currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: `You already called ${toolName} with these exact arguments ${seen - 1} times this turn. Use the earlier result and write your answer.` } as { role: string; content: string }];
+                continue;
+              }
 
               // ── save_skill_draft (SKILLS §08): writes a DRAFT only; publishing and enabling stay with the user ──
               if (toolName === SAVE_SKILL_DRAFT_TOOL_NAME) {
@@ -2670,7 +2897,7 @@ export class ChatService {
                 if (isTicker) {
                   // ── Built-in ticker price fetch via Yahoo Finance ──────────
                   const symbol = ((() => { try { return JSON.parse(argsRaw) } catch { return {} } })() as Record<string, string>).symbol ?? query;
-                  const tickerResult = await fetchTickerPrice(symbol);
+                  const tickerResult = await raceAbort(fetchTickerPrice(symbol), signal);
                   toolResult = tickerResult;
 
                   send(IPC_CHANNELS.CHAT_STREAM_TICKER_DONE, {
@@ -2691,7 +2918,7 @@ export class ChatService {
                   const scSymbol      = (scArgs.symbol ?? query).toUpperCase()
                   const scCompanyName = scArgs.company_name ?? scSymbol
 
-                  const chartHtml = await fetchStockChartHtml(scSymbol, scCompanyName)
+                  const chartHtml = await raceAbort(fetchStockChartHtml(scSymbol, scCompanyName), signal)
                   const fileUri   = await writeChartFile(chartHtml, scSymbol)
 
                   send(IPC_CHANNELS.CHAT_STREAM_STOCK_CHART_READY, { symbol: scSymbol, fileUri })
@@ -2771,12 +2998,12 @@ export class ChatService {
                   console.log(
                     `[MCP] Calling "${toolName}" with args: ${argsRaw}`,
                   );
-                  const mcpResult = await mcpServerManager.callTool(
+                  const mcpResult = await raceAbort(mcpServerManager.callTool(
                     serverName,
                     mcpToolName,
                     args,
                     payload.chatId ?? '',
-                  );
+                  ), signal);
                   toolResult = buildApprovedToolResult(mcpResult.text, mcpResult.userNote);
                   send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, {
                     query: uiLabel,
@@ -2850,9 +3077,8 @@ export class ChatService {
               }
             }
 
-            this.controller = new AbortController();
-            // Only Brave Search counts toward MAX_SEARCH_LOOPS — MCP tool calls
-            // are unlimited and should never trigger the search-limit guard.
+            toolRounds++;
+            // Only web search counts toward MAX_SEARCH_LOOPS; MAX_TOOL_ROUNDS bounds every tool together.
             const hadBraveCall = queries.some(
               (q) => isWebSearchToolName(q.name),
             );
@@ -2921,25 +3147,39 @@ export class ChatService {
           dsmlInterceptedOnForceFinal = false;
         }
       }
+      // C03: a reported prompt far below what was sent means the backend silently dropped part of it.
+      if (promptReported) {
+        const estimated = estimatePrompt();
+        if (estimated > 1000 && promptTokens < estimated * 0.5) {
+          console.warn(`[ChatService] ⚠️ ${provider} reported ${promptTokens} prompt tokens for a ~${estimated}-token request: the prompt was probably truncated`);
+          this._obsCapture({ type: "usage_mismatch", payload: { reportedPromptTokens: promptTokens, estimatedPromptTokens: estimated }, ts: Date.now() });
+        }
+      }
     } catch (err) {
       const isAbort = (err as Error).name === "AbortError";
-      if (!isAbort) {
-        send(IPC_CHANNELS.CHAT_ERROR, (err as Error).message);
-      }
+      flushChunkBuffer(); // chunks already read reach the renderer before the end event
+      const reason: EndReason = isAbort ? "aborted" : err instanceof TurnEndError ? err.reason : "error";
+      const message = isAbort ? undefined : (err as Error).message;
+      // No content yet: the error card (CHAT_ERROR). Partial content: kept, and the notice line says why it ended.
+      if (message && !sentContent) send(IPC_CHANNELS.CHAT_ERROR, message);
       const stats: GenerationStats = this.buildStats(
         startTime,
         firstTokenAt,
         totalTokens,
         true,
         promptTokens,
+        0,
+        generationMs,
       );
-      send(IPC_CHANNELS.CHAT_STREAM_END, stats);
+      send(IPC_CHANNELS.CHAT_STREAM_END, { ...stats, endReason: reason, ...(message ? { notice: message } : {}) });
       return;
     } finally {
       flushChunkBuffer();
-      this.controller = null;
+      // A newer send() owns this.controller by now when it superseded this turn: leave it alone.
+      if (this.controller === turnController) this.controller = null;
+      if (badFrames) observabilityService.capture(obsSessionId, { type: 'stream_diagnostics', payload: { badFrames }, ts: Date.now() })
       // 5i — session_end capture + flush
-      this._obsCapture({
+      observabilityService.capture(obsSessionId, {
         type: 'session_end',
         payload: {
           finishReason:  capturedFinishReason,
@@ -2949,8 +3189,8 @@ export class ChatService {
         },
         ts: Date.now(),
       })
-      await observabilityService.endSession(this.obsSessionId)
-      this.obsSessionId = ''
+      await observabilityService.endSession(obsSessionId)
+      if (this.obsSessionId === obsSessionId) this.obsSessionId = ''
     }
 
     if (DEBUG)
@@ -2958,7 +3198,22 @@ export class ChatService {
         `[Debug][ChatService][LoopExited] finalSearchLoopCount=${searchLoopCount} MAX=${MAX_SEARCH_LOOPS} totalTokens=${totalTokens} firstTokenAt=${firstTokenAt}`,
       );
 
-    if (totalTokens === 0 && firstTokenAt === null) {
+    // The step cap or repeat guard forced the final answer: the answer (if any) is kept and the cap is named (I8).
+    if (capHit && endReason === "stop") {
+      endReason = "step_limit";
+      notice = blockedRepeats >= 2
+        ? "Stopped: the model kept repeating the same tool call. The answer may be incomplete."
+        : `Stopped after ${toolRounds} tool steps, the limit for one turn. The answer may be incomplete.`;
+    }
+    // Reasoning but no answer is not a complete turn (F22-like, R02 with a finish reason).
+    if (endReason === "stop" && !anyVisibleContent && firstTokenAt !== null) {
+      endReason = "error";
+      notice = "The model finished without writing an answer. You can retry.";
+    }
+    // Surfaced with nothing shown yet: the error card, as for a thrown error.
+    if (endReason !== "stop" && notice && !sentContent) send(IPC_CHANNELS.CHAT_ERROR, notice);
+
+    if (endReason === "stop" && totalTokens === 0 && firstTokenAt === null) {
       if (DEBUG)
         console.log(
           `[Debug][ChatService][EmptyResponseGuard] FIRING — totalTokens=0 and firstTokenAt=null`,
@@ -2966,39 +3221,20 @@ export class ChatService {
       console.warn(
         "[ChatService] ⚠️  Empty response from LM Studio — possible context overflow or stop-sequence collision",
       );
-      send(
-        IPC_CHANNELS.CHAT_ERROR,
+      notice =
         "The model returned an empty response. This usually means the conversation context is too long. " +
-          "Try starting a new chat, or switch to Fast mode for lighter queries.",
-      );
+        "Try starting a new chat, or switch to Fast mode for lighter queries.";
+      endReason = "error";
+      send(IPC_CHANNELS.CHAT_ERROR, notice);
     }
 
     // Fallback: if LM Studio didn't emit a usage field (common with Gemma GGUF),
     // count tokens in the wire payload we actually sent. This gives the context bar
     // an accurate prompt-size figure without relying on the server to report it.
-    if (promptTokens === 0) {
-      promptTokens = currentMessages.reduce((sum, m) => {
-        let tokenEstimate: number;
-        if (typeof m.content === "string") {
-          tokenEstimate = countTokens(m.content);
-        } else if (Array.isArray(m.content)) {
-          // Multipart content (vision) — count text parts normally,
-          // substitute a fixed 1000-token estimate per image to avoid
-          // stringifying base64 data URLs (which are 600K+ chars and
-          // produce wildly inflated token counts).
-          tokenEstimate = (m.content as ContentPart[]).reduce(
-            (partSum, part) => {
-              if (part.type === "text") return partSum + countTokens(part.text);
-              if (part.type === "image_url") return partSum + 1000; // ~1K tokens per image
-              return partSum;
-            },
-            0,
-          );
-        } else {
-          tokenEstimate = countTokens(JSON.stringify(m.content));
-        }
-        return sum + tokenEstimate + 4; // +4 per-message role overhead
-      }, 0);
+    // Usage (I9, U01): the server's last prompt figure when it sent one; otherwise the estimate, labelled as such.
+    const usageEstimated = !promptReported;
+    if (usageEstimated) {
+      promptTokens = estimatePrompt();
       if (DEBUG)
         console.log(
           `[DEV][ChatService] usage not emitted — computed promptTokens from wire payload: ${promptTokens}`,
@@ -3016,14 +3252,12 @@ export class ChatService {
         `[DEV][ChatService] answerTokens (stripped): ${answerTokens} / totalTokens: ${totalTokens}`,
       );
 
-    const stats = this.buildStats(
-      startTime,
-      firstTokenAt,
-      totalTokens,
-      false,
-      promptTokens,
-      answerTokens,
-    );
+    const stats: GenerationStats = {
+      ...this.buildStats(startTime, firstTokenAt, totalTokens, false, promptTokens, answerTokens, generationMs),
+      endReason,
+      ...(notice ? { notice } : {}),
+      ...(usageEstimated ? { usageEstimated: true } : {}),
+    };
     if (DEBUG)
       console.log(
         `[Debug][ChatService][StreamEnd] sending CHAT_STREAM_END — ttft=${stats.ttft}ms tps=${stats.tokensPerSec} totalTokens=${stats.totalTokens} promptTokens=${stats.promptTokens} aborted=${stats.aborted}`,
@@ -3394,10 +3628,12 @@ export class ChatService {
     aborted: boolean,
     promptTokens = 0,
     answerTokens = 0,
+    generationMs = 0,
   ): GenerationStats {
     const totalMs = Date.now() - startTime;
     const ttft = firstTokenAt !== null ? firstTokenAt - startTime : totalMs;
-    const elapsed = Math.max(totalMs / 1000, 0.001);
+    // Tokens per second over request time only: tool execution between requests is not generation (I9, U05).
+    const elapsed = Math.max((generationMs || totalMs) / 1000, 0.001);
 
     return {
       ttft,
@@ -3407,6 +3643,7 @@ export class ChatService {
       promptTokens: promptTokens || undefined,
       answerTokens: answerTokens || undefined,
       aborted,
+      ...(generationMs ? { generationMs } : {}),
     };
   }
 }

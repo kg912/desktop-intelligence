@@ -1270,8 +1270,13 @@ describe.skipIf(!ENABLED)('observability: sidecar call records (spec Phase 1)', 
     expect(started.ok).toBe(true)
     await done
     const dir = logger.runDir('chat-obs', started.ok ? started.runId : '')
-    const end = Date.now() + 10_000
-    while (!(JSON.parse(readFileSync(join(dir, 'run.meta.json'), 'utf8')) as RunLogMeta).summary && Date.now() < end) await new Promise((r) => setTimeout(r, 20))
+    // Wait for the logger's own render (run.md is written before the summary lands in run.meta.json). The cap is
+    // generous: under a loaded full-suite run the sidecar can take well over 10 s (seen with the fault harness running).
+    const end = Date.now() + 60_000
+    while (!(JSON.parse(readFileSync(join(dir, 'run.meta.json'), 'utf8')) as RunLogMeta).summary && Date.now() < end) {
+      await logger.flush()
+      await new Promise((r) => setTimeout(r, 20))
+    }
     return { dir, root, runMd: readFileSync(join(dir, 'run.md'), 'utf8') }
   }
 

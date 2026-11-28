@@ -7,7 +7,7 @@
 
 import { isRunAnswer } from '../../lib/claimsView'
 import { useState, useEffect, useRef, useMemo, memo } from 'react'
-import { Paperclip, Plug, FileText, BookOpen } from 'lucide-react'
+import { Paperclip, Plug, FileText, BookOpen, AlertCircle } from 'lucide-react'
 import { SkillRow, MergedSkillGroup, skillNodeTone } from './SkillRow'
 import type { SkillBlock } from '../../../../shared/skills'
 import { SkillPills } from './SkillPills'
@@ -578,7 +578,7 @@ function MergedSearchGroup({
 
 // ── Rail layout helpers ───────────────────────────────────────────
 function isBreakBlock(block: MessageBlock): boolean {
-  return block.type === 'stock_chart' || block.type === 'answer'
+  return block.type === 'stock_chart' || block.type === 'answer' || block.type === 'notice'
 }
 
 type Segment =
@@ -898,6 +898,15 @@ function AssistantBubble({
                         phase={block.phase}
                         error={block.error}
                       />
+                    )
+                  }
+                  if (block.type === 'notice') {
+                    // Why the turn ended early (end payload notice): one muted line under the partial answer.
+                    return (
+                      <div key={block.id} role="status" data-end-reason={block.endReason} className="flex items-start gap-1.5 text-xs text-content-muted" style={{ marginTop: '0.25rem', marginBottom: '0.6rem' }}>
+                        <AlertCircle size={12} className="text-accent-500 shrink-0" style={{ marginTop: 2 }} />
+                        <span>{block.text}</span>
+                      </div>
                     )
                   }
                   if (block.type === 'answer') {

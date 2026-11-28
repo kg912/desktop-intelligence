@@ -187,6 +187,13 @@ export type MessageBlock =
       phase:   'loading' | 'ready' | 'error'
       error?:  string
     }
+  | {
+      /** Why an assistant turn ended early (the end payload's notice), shown as one line and saved with the message. */
+      id:        string
+      type:      'notice'
+      endReason: string
+      text:      string
+    }
   | import('./skills').SkillBlock
 
 export type ThinkingMode = 'thinking' | 'fast'
@@ -299,6 +306,14 @@ export interface GenerationStats {
   promptTokens?: number   // server-reported prompt+output token count from usage field
   answerTokens?: number   // completion tokens excluding the think block (what goes into context next turn)
   aborted?:      boolean
+  /** How the turn ended (specs/agent-loop-fault-harness.md §7). Absent on old payloads = a normal end. */
+  endReason?:    'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'context'
+  /** One line for the user when the turn did not end normally. */
+  notice?:       string
+  /** promptTokens is the local estimate: the backend reported no usage. */
+  usageEstimated?: boolean
+  /** Time spent in requests (tool execution excluded); tokensPerSec divides by this. */
+  generationMs?: number
 }
 
 /**

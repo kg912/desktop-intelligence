@@ -107,9 +107,6 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
 
   const assistantIdRef = useRef<string | null>(null);
 
-  // Think-block timeout guard
-  const thinkStartedAt = useRef<number | null>(null);
-
   const currentChatIdRef = useRef<string | null>(chatId);
 
   // Accumulates raw streamed answer text for DB persistence at stream-end.
@@ -349,23 +346,10 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       streamingContentRef.current += chunk;
       chunkBufferRef.current += chunk;
 
-      if (thinkStartedAt.current === null) {
-        thinkStartedAt.current = Date.now();
-      }
-
       if (DEBUG) console.log(`[Debug][useChat][ChunkReceived] chunkLen=${chunk.length} totalBuffered=${chunkBufferRef.current.length} chunk="${chunk.slice(0,40)}"`);
       processBuffer();
-
-      // Safety net: force-abort if think block unclosed for >180 s
-      if (
-        thinkStartedAt.current !== null &&
-        hasSeenOpenThinkRef.current &&
-        !hasSeenCloseThinkRef.current &&
-        Date.now() - thinkStartedAt.current > 180_000
-      ) {
-        console.warn("[useChat] ⏱ Think block timeout — forcing stream end");
-        window.api.abortChat();
-      }
+      // No wall-clock limit here: a live stream is never cut while chunks keep arriving. A stalled stream is ended by
+      // the per-chunk idle timer in the main process (ChatService, STALL_IDLE_MS), which reports it on stream end.
     });
 
     // ── Tool start: flush buffer, close active block, append search block ──
@@ -459,6 +443,8 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
 
     // ── Stream end ────────────────────────────────────────────────
     const unsubEnd = window.api.onChatStreamEnd((stats: GenerationStats) => {
+      // chat:error already finalised (and saved) this turn: the end that follows must not add a second message.
+      if (assistantIdRef.current === null && streamingMessage.value === null) return;
       const assistantMsgId   = assistantIdRef.current;
       const assistantContent = streamingContentRef.current;
       const activeChatId     = currentChatIdRef.current;
@@ -486,7 +472,6 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       // Clear in-flight refs before any async work
       assistantIdRef.current        = null;
       streamingContentRef.current   = "";
-      thinkStartedAt.current        = null;
       activeBlockIdRef.current      = null;
       chunkBufferRef.current        = "";
       inThinkBlockRef.current       = false;
@@ -497,10 +482,13 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         pendingRafRef.current = null;
       }
 
-      // Finalise blocks: mark all answer blocks isStreaming: false
-      const finalizedBlocks = currentBlocksRef.current.map((b) =>
-        b.type === "answer" ? { ...b, isStreaming: false } : b,
-      ) as MessageBlock[];
+      // Finalise blocks: mark all answer blocks isStreaming: false; a non-normal end adds its notice (saved with it).
+      const finalizedBlocks = [
+        ...currentBlocksRef.current.map((b) => (b.type === "answer" ? { ...b, isStreaming: false } : b)),
+        ...(stats.notice && stats.endReason && stats.endReason !== "stop" && stats.endReason !== "aborted"
+          ? [{ id: uuid(), type: "notice", endReason: stats.endReason, text: stats.notice }]
+          : []),
+      ] as MessageBlock[];
       currentBlocksRef.current = finalizedBlocks;
 
       // Move the streaming message into the completed list
@@ -604,7 +592,19 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
 
     const unsubErr = window.api.onChatError((msg: string) => {
       if (DEBUG) console.log(`[Debug][useChat][ChatError] msg="${msg}"`);
+      processBuffer();
       const assistantMsgId = assistantIdRef.current;
+      const partialContent = streamingContentRef.current;
+      const errorBlocks = [
+        ...currentBlocksRef.current.map((b) => (b.type === "answer" ? { ...b, isStreaming: false } : b)),
+        { id: uuid(), type: "notice", endReason: "error", text: msg },
+      ] as MessageBlock[];
+      // Partial content before the error is kept after reload, marked by the notice block (I3).
+      if (currentChatIdRef.current && assistantMsgId && partialContent) {
+        window.api
+          .saveMessage(currentChatIdRef.current, assistantMsgId, "assistant", partialContent, undefined, null, JSON.stringify(errorBlocks))
+          .catch((err) => console.warn("[DB] save partial assistant msg failed:", err));
+      }
       assistantIdRef.current        = null;
       streamingContentRef.current   = "";
       activeBlockIdRef.current      = null;
@@ -619,11 +619,13 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       const cur = streamingMessage.value;
       const errorMsg: Message = {
         ...(cur ?? makeAssistant()),
+        ...(partialContent ? { blocks: errorBlocks } : {}),
         id:          assistantMsgId ?? (cur?.id ?? uuid()),
         isThinking:  false,
         isStreaming:  false,
         isSearching:  false,
-        error:       msg,
+        // With partial content the notice line says what happened; the error card is for turns that showed nothing.
+        error:       partialContent ? null : msg,
       };
       completedMessages.value = [...completedMessages.value, errorMsg];
       // The error message took this turn's blocks; a stream end that follows must not rebuild them into a
@@ -656,8 +658,6 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       snippets?: SnippetAttachment[],
     ) => {
       if (isStreamingSignal.value) return;
-
-      thinkStartedAt.current = null;
 
       const allAttachments: MessageAttachment[] = [
         ...(attachments ?? []).map((a): MessageAttachment => ({ name: a.name, type: a.kind })),

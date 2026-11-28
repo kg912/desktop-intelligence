@@ -653,13 +653,17 @@ describe('ChatService Agent Loop E2E integration', () => {
       backendProvider: 'lmstudio',
     })
 
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      text: async () => 'Internal Server Error',
-    })
-
-    await chatService.send(payload, 'lm-model', mockWebContents)
+    // A 5xx is retried with backoff (agent-loop fault harness F03); the error is surfaced once retries run out.
+    const http500 = { ok: false, status: 500, text: async () => 'Internal Server Error' }
+    mockFetch.mockResolvedValueOnce(http500).mockResolvedValueOnce(http500).mockResolvedValueOnce(http500)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const sent = chatService.send(payload, 'lm-model', mockWebContents)
+      await vi.runAllTimersAsync()
+      await sent
+    } finally {
+      vi.useRealTimers()
+    }
     const sendCalls = mockWebContents.send.mock.calls
     const errorEvent = sendCalls.find(([channel]) => channel === IPC_CHANNELS.CHAT_ERROR)
     expect(errorEvent).toBeDefined()
