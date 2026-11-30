@@ -17,7 +17,7 @@ import { skillService, skillImporter, skillScreener, skillDrafts, withSkills, br
 import { writeFileSync } from 'fs'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
-import { multiAgentShell, shellService } from './services/shell/shellInstance'
+import { checkVmAtLaunch, multiAgentShell, shellService } from './services/shell/shellInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
 import { modelConnectionManager, mtplxConnectionManager } from './managers/ModelConnectionManager'
@@ -207,7 +207,7 @@ app.whenReady().then(async () => {
   void registerFsAccessHandlers()
   void registerAgentToolsHandlers()
   // Launch sweep (X38): working copies, crash temp files and orphan shells of earlier runs; creates nothing when unused.
-  void shellService.init().catch((e) => console.warn('[Shell] launch sweep failed:', e))
+  void shellService.init().catch((e) => console.warn('[Shell] launch sweep failed:', e)).then(() => checkVmAtLaunch())
   registerSkillsHandlers({
     svc: skillService,
     importer: skillImporter,

@@ -34,4 +34,11 @@ export async function registerAgentToolsHandlers(): Promise<void> {
   const shell = createShellToolingHandlers({ read: () => readSettings().shellTooling, write: (shellTooling) => writeSettings({ shellTooling }) })
   ipcMain.handle(IPC_CHANNELS.SHELL_GET_SETTINGS, () => shell.get())
   ipcMain.handle(IPC_CHANNELS.SHELL_SAVE_SETTINGS, (_e, raw: unknown) => shell.save(raw))
+  // VM readiness and first-enable setup (the engine loads only when one of these is called).
+  ipcMain.handle(IPC_CHANNELS.SHELL_VM_STATUS, async () => (await import('../services/shell/shellInstance')).vmStatus.ready())
+  ipcMain.handle(IPC_CHANNELS.SHELL_VM_CHECK, async () => (await import('../services/shell/shellInstance')).vmStatus.check({ full: true }))
+  ipcMain.handle(IPC_CHANNELS.SHELL_VM_SETUP, async (e) => {
+    const { vmStatus } = await import('../services/shell/shellInstance')
+    return vmStatus.setup((line) => { if (!e.sender.isDestroyed()) e.sender.send(IPC_CHANNELS.SHELL_VM_PROGRESS, line) })
+  })
 }

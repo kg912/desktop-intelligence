@@ -10,7 +10,7 @@ import net from 'net'
 import os from 'os'
 import { join } from 'path'
 import { ShellService } from '../ShellService'
-import { VmShellBackend } from '../VmShellBackend'
+import { VmShellBackend, vmSelfTest } from '../VmShellBackend'
 import { buildShellPolicy, type ShellPolicy } from '../shellPolicy'
 import { loadMicrosandbox } from '../vmRuntime'
 import { setupImage, verifyImage, type VmImageManifest } from '../vmImage'
@@ -127,4 +127,12 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
     const f = await run('ulimit -u; (for i in $(seq 3000); do sleep 5 & done) 2>&1 | grep -c "Resource temporarily unavailable" | head -1; echo alive', 'chat:v3')
     expect(f.text).toMatch(/1024\n[1-9]\d*\nalive/)
   }, 240_000)
+
+  it('the readiness self-test passes in under 5 s', async () => {
+    const sdk = await loadMicrosandbox(HOME)
+    const r = await vmSelfTest(sdk, manifest, join(DATA, 'extras', 'root'), join(base, 'selftest'))
+    expect(r).toEqual({ ok: true, ms: expect.any(Number) })
+    console.log(`[budget] VM self-test ${r.ok ? r.ms : -1} ms`)
+    expect(r.ok && r.ms).toBeLessThan(5000)
+  }, 60_000)
 })

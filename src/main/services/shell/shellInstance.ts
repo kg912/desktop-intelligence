@@ -20,6 +20,12 @@ import { sanitizeShellToolingSettings, type ShellIsolation } from '../../../shar
 import { ShellService } from './ShellService'
 import { ShellTools } from './shellTools'
 import { SeatbeltShellBackend } from './SeatbeltShellBackend'
+import { VmShellBackend, vmSelfTest } from './VmShellBackend'
+import { VmStatus } from './vmStatus'
+import { ensureMsbHome, loadMicrosandbox } from './vmRuntime'
+import { setupImage, verifyImage, type VmImageManifest } from './vmImage'
+import { createRequire } from 'module'
+import { promises as fsp } from 'fs'
 import { createWorkerShellBridge } from './workerShellTools'
 
 /** Resolved when a shell starts, never at import (nothing runs until the shell is used). */
@@ -45,12 +51,57 @@ const seatbelt = new SeatbeltShellBackend({
   userProcessCount,
 })
 
+const instanceId = `${process.pid}-${randomBytes(4).toString('hex')}`
+const userData = () => app.getPath('userData')
+const extrasRoot = () => join(userData(), 'vm-extras', 'root')
+const manifestPath = () => join(userData(), 'vm-image.json')
+
+/** The runtime ships in the build (D19: DMG only); found without loading it (asarUnpack puts msb beside the asar). */
+function runtimePresent(): { ok: true } | { ok: false; reason: string } {
+  try {
+    const pkg = createRequire(__filename).resolve('@superradcompany/microsandbox-darwin-arm64/package.json')
+    const bin = join(dirname(pkg), 'bin', 'msb')
+    if (existsSync(bin) || existsSync(bin.replace('app.asar', 'app.asar.unpacked'))) return { ok: true }
+  } catch { /* fall through */ }
+  return { ok: false, reason: 'The virtual machine runtime is missing from this build of the app.' }
+}
+
+const msbHome = () => ensureMsbHome(home(), userData())
+const sdk = async () => {
+  const h = msbHome()
+  if (!h.ok) throw new Error(h.reason)
+  return loadMicrosandbox(h.msbHome)
+}
+
+export const vmStatus = new VmStatus({
+  runtime: runtimePresent,
+  msbHome,
+  manifest: async () => (await fsp.readFile(manifestPath(), 'utf8').then((t) => JSON.parse(t) as VmImageManifest, () => null)),
+  verify: (m) => { const h = msbHome(); return h.ok ? verifyImage(m, h.msbHome, extrasRoot()) : Promise.resolve(h) },
+  selfTest: async (m) => vmSelfTest(await sdk(), m, extrasRoot(), join(userData(), 'shell-selftest')),
+  setup: async (onProgress) => {
+    const h = msbHome()
+    if (!h.ok) throw new Error(h.reason)
+    return setupImage(await sdk(), { msbHome: h.msbHome, extrasDir: join(userData(), 'vm-extras'), manifestPath: manifestPath(), onProgress })
+  },
+})
+
+const vm = new VmShellBackend({
+  sdk,
+  image: async () => {
+    const m = vmStatus.image()
+    if (!m) throw new Error(vmStatus.ready().ok ? 'The virtual machine image is not verified.' : (vmStatus.ready() as { reason: string }).reason)
+    return { manifest: m, extrasRoot: extrasRoot() }
+  },
+  instanceId,
+  used: () => existsSync(join(userData(), 'vm', 'db')),
+})
+
 export const shellService = new ShellService({
-  // The VM backend (VmShellBackend) waits on the user's Phase 0b decisions (state file U15); until then the default
-  // profile reports not ready and no shell tool is offered. Seatbelt is never used in its place (D2).
-  backends: { seatbelt },
+  // Each profile has its own backend; ShellService never substitutes one for the other (D2).
+  backends: { vm, seatbelt },
   shellRoot: join(app.getPath('userData'), 'shell'),
-  instanceId: `${process.pid}-${randomBytes(4).toString('hex')}`,
+  instanceId,
   maxLive: 6,
   queueTimeoutMs: 60_000,
   idleMs: { chat: 15 * 60_000, run: 120_000 },
@@ -58,7 +109,7 @@ export const shellService = new ShellService({
 })
 
 function ready(isolation: ShellIsolation): { ok: true } | { ok: false; reason: string } {
-  if (isolation === 'vm') return { ok: false, reason: 'The virtual machine is not set up yet in this version of the app.' }
+  if (isolation === 'vm') return vmStatus.ready()
   const st = getSandboxStatus()
   return st.ready ? { ok: true } : { ok: false, reason: st.errors[0] ?? 'The sandbox is not ready.' }
 }
@@ -104,4 +155,14 @@ export const multiAgentShell = {
     await shellService.endRun(runId)
     shellTools.forgetRun(runId)
   },
+}
+
+/**
+ * Launch: check the VM in the background only when the shell is on with the VM profile and an image was set up, so
+ * with the shell off nothing of the engine is loaded (section 6).
+ */
+export async function checkVmAtLaunch(): Promise<void> {
+  const s = sanitizeShellToolingSettings(readSettings().shellTooling)
+  if (!s.shell || s.shellIsolation !== 'vm' || !existsSync(manifestPath())) return
+  await vmStatus.check().catch((e) => console.warn('[Shell] VM check failed:', e))
 }

@@ -96,6 +96,8 @@ export interface VmDeps {
   instanceId: string
   /** Is this pid alive? (orphan sweep: a VM of a live instance is never touched). */
   alive?: (pid: number) => boolean
+  /** Has the engine ever been used here? If not, the sweep does nothing and loads nothing (section 6). */
+  used?: () => boolean
 }
 
 export class VmShellBackend implements ShellBackend {
@@ -137,6 +139,7 @@ export class VmShellBackend implements ShellBackend {
 
   /** X38: remove labelled VMs whose owning app instance is gone (an attached VM dies with its owner; records stay). */
   async sweepOrphans(instanceId: string): Promise<number> {
+    if (this.d.used && !this.d.used()) return 0
     const sdk = await this.d.sdk()
     const alive = this.d.alive ?? ((pid: number) => { try { process.kill(pid, 0); return true } catch { return false } })
     const page = await sdk.Sandbox.list()
@@ -249,5 +252,38 @@ class VmHandle implements ShellHandle {
     for (const id of [...this.jobs.keys()]) await this.killJob(id)
     await this.sb.kill().catch(() => {})
     await this.sb.destroy?.().catch(() => {})
+  }
+}
+
+/**
+ * The readiness self-test (3.2.3): boot the derived image, run `true`, prove egress to a sentinel on the host fails,
+ * prove a file the guest writes outside its working copy does not appear on the host, stop. Fixed commands only.
+ */
+export async function vmSelfTest(sdk: Sdk, m: VmImageManifest, extrasRoot: string, workDir: string): Promise<{ ok: true; ms: number } | { ok: false; reason: string }> {
+  const t0 = Date.now()
+  const net = await import('net')
+  const hits: number[] = []
+  const server = net.createServer((c) => { hits.push(1); c.destroy() })
+  await new Promise<void>((r) => server.listen(0, '0.0.0.0', () => r()))
+  const port = (server.address() as import('net').AddressInfo).port
+  await fsp.rm(workDir, { recursive: true, force: true })
+  await fsp.mkdir(join(workDir, 'copy'), { recursive: true, mode: 0o700 })
+  const copy = await fsp.realpath(join(workDir, 'copy'))
+  try {
+    const sb = await sdk.Sandbox.builder('di-shell-selftest').image(VM_BASE_IMAGE).replace().user('1000').label(VM_LABEL, 'selftest')
+      .network((n) => n.policy({ defaultEgress: 'deny', defaultIngress: 'deny', rules: [] }))
+      .patch((p) => imagePatches(m, extrasRoot)(p)).volume('/work/t', (v) => v.bind(copy)).create()
+    const out = (await sb.shell(`true && echo booted; timeout 2 bash -c "exec 3<>/dev/tcp/host.microsandbox.internal/${port}" 2>/dev/null && echo EGRESS || echo refused; echo in > /work/t/inside; echo out > /tmp/di-selftest-outside; echo done`)).stdout()
+    await sb.kill().catch(() => {})
+    await sdk.Sandbox.remove('di-shell-selftest').catch(() => {})
+    if (!out.includes('booted')) return { ok: false, reason: 'the guest did not run a command' }
+    if (out.includes('EGRESS') || hits.length) return { ok: false, reason: 'egress to the host was not refused' }
+    if (!(await fsp.stat(join(copy, 'inside')).then(() => true, () => false))) return { ok: false, reason: 'the working copy is not mounted' }
+    const leaked = (await fsp.readdir(workDir, { recursive: true }).catch(() => [] as string[])).some((n) => String(n).includes('di-selftest-outside'))
+    if (leaked) return { ok: false, reason: 'a guest file outside the working copy reached the host' }
+    return { ok: true, ms: Date.now() - t0 }
+  } finally {
+    server.close()
+    await fsp.rm(workDir, { recursive: true, force: true })
   }
 }

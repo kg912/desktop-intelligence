@@ -540,6 +540,11 @@ export const IPC_CHANNELS = {
   // Shell Tooling settings (specs/agent-shell-and-parity.md Phase 2)
   SHELL_GET_SETTINGS:  'shell:getSettings',
   SHELL_SAVE_SETTINGS: 'shell:saveSettings',
+  /** VM readiness (3.2.3): status, a fresh check, first-enable setup and its progress lines. */
+  SHELL_VM_STATUS:   'shell:vmStatus',
+  SHELL_VM_CHECK:    'shell:vmCheck',
+  SHELL_VM_SETUP:    'shell:vmSetup',
+  SHELL_VM_PROGRESS: 'shell:vmProgress',
   // Agent Skills (specs/SKILLS_FRAMEWORK_SPEC.html §11)
   SKILLS_LIST:             'skills:list',
   SKILLS_GET:              'skills:get',

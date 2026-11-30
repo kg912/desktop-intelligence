@@ -284,6 +284,14 @@ const api = {
   agentToolsSaveSettings: (settings: AgentToolsSettings): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_SAVE_SETTINGS, settings),
   shellGetSettings: (): Promise<ShellToolingSettings> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_GET_SETTINGS),
   shellSaveSettings: (settings: ShellToolingSettings): Promise<ShellToolingSettings> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_SAVE_SETTINGS, settings),
+  shellVmStatus: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_VM_STATUS),
+  shellVmCheck: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_VM_CHECK),
+  shellVmSetup: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_VM_SETUP),
+  onShellVmProgress: (cb: (line: string) => void): (() => void) => {
+    const h = (_: Electron.IpcRendererEvent, line: string): void => cb(line)
+    ipcRenderer.on(IPC_CHANNELS.SHELL_VM_PROGRESS, h)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SHELL_VM_PROGRESS, h)
+  },
 
   // ── Agent Skills (SKILLS spec §11) ─────────────────────────────
   skillsList: (): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST),
