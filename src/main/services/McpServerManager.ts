@@ -510,6 +510,28 @@ export class McpServerManager extends EventEmitter {
     return approval
   }
 
+  /**
+   * Shell commands (specs/agent-shell-and-parity.md 3.3): the agent layer. A blocked agent is denied every command,
+   * whatever bypass-all says (X11); trust is reported for the rules engine (it skips only the dialog).
+   */
+  authorizeWorkerExec(ctx: MultiAgentToolContext): { trusted: boolean } {
+    const trust = this.agentTrust.get(agentKey(ctx.runId, ctx.agentId))
+    if (trust === 'block') throw new McpDeniedError(`${ctx.role} is blocked for this run`, { mode: 'trusted', waitMs: 0 })
+    return { trusted: trust === 'trust' }
+  }
+
+  /** The layers the shell tools decide with: the agent's block and trust (runs only) and this window's bypass-all. */
+  shellLayers(agent?: { runId: string; agentId: string }): { blocked: boolean; trusted: boolean; bypassAll: boolean } {
+    const trust = agent ? this.agentTrust.get(agentKey(agent.runId, agent.agentId)) : undefined
+    return { blocked: trust === 'block', trusted: trust === 'trust', bypassAll: this.bypassAllPermissions }
+  }
+
+  /** A shell dialog (command, isolation consent, network request, apply gate) as a "shell" permission request. */
+  async shellDialog(d: { kind: string; chatId: string; agent?: { runId: string; agentId: string; role: string; model: string }; timeoutMs: number; args: object }): Promise<{ approved: boolean; userNote: string; alwaysAllow: McpToolPermissionResponse['alwaysAllow'] }> {
+    const r = await this._awaitPermissionDialog('shell', d.kind, d.args as Record<string, unknown>, d.chatId, { ...(d.agent ? { agent: d.agent } : {}), timeoutMs: d.timeoutMs })
+    return { approved: r.approved, userNote: r.userNote, alwaysAllow: r.alwaysAllow ?? false }
+  }
+
   /** Drop a finished run's agent trust decisions (they are run-scoped). */
   clearRunTrust(runId: string): void {
     for (const key of this.agentTrust.keys()) {
@@ -548,7 +570,8 @@ export class McpServerManager extends EventEmitter {
       this._persistServerApprovalMode(pending.serverName, false)
       const entry = this.servers.get(pending.serverName)
       if (entry) entry.requiresApproval = false
-    } else if (response.approved && response.alwaysAllow) {
+    } else if (response.approved && response.alwaysAllow && pending.serverName !== 'shell') {
+      // Shell dialogs never become a tool-wide allow: "Allow <pattern> for this chat" is a chat rule (shellTools.ts).
       this.sessionAllowList.add(`${pending.chatId}__${pending.serverName}__${pending.toolName}`)
     }
     // alwaysAllow is passed on for callers that keep their own approval (skill scripts pin it to a file hash).

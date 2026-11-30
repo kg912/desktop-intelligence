@@ -1,0 +1,223 @@
+// The shell tools, shared by single chat and workers (specs/agent-shell-and-parity.md 3.1, 3.3; D1, D2, D3, D16).
+// One choke point for: the offering rules, argument checks, the profile a chat or run uses (chosen at first use and
+// kept; the Seatbelt profile needs the user's consent per chat or run), the policy (built only by shellPolicy.ts), the
+// decision order of 3.3 (hard denials, deny, bypass-all, ask, allow, trust, mode), the dialogs, and the call into
+// ShellService. Surfaces differ only in how they reach it (ChatService; workerShellTools for the coordinator).
+
+import type { FsGrant } from '../fs/pathPolicy'
+import type { LMStudioTool } from '../McpServerManager'
+import { buildDeniedToolMessage } from '../McpServerManager'
+import { isBareHostName, type ShellIsolation, type ShellToolingSettings } from '../../../shared/agentTools'
+import { buildShellPolicy, shellScopeKey, type ShellPolicy } from './shellPolicy'
+import { decide, suggestPattern } from './shellRules'
+import { gateMessage, type GateSummary } from './applyGate'
+import type { ShellService, ShellRunResult } from './ShellService'
+
+export const BASH_TOOL: LMStudioTool = {
+  type: 'function',
+  function: {
+    name: 'bash',
+    description:
+      'Run a shell command in a persistent bash session in a sandbox (the working folder and environment variables carry over between calls). Returns the exit code, the working folder and the combined output (long output is cut in the middle). Commands must finish: stdin is empty. The shell is offline unless the network setting says otherwise. Changes to your copy of the granted folders are applied back after each command, except git configuration, hooks, secrets and files you may not edit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: 'The command line, exactly as you would type it.' },
+        description: { type: 'string', description: 'One sentence saying what the command does (shown to the user).' },
+        timeout_ms: { type: 'number', description: 'Time limit for this command in milliseconds (default from settings, at most 600000).' },
+        restart: { type: 'boolean', description: 'Discard the session (folder, variables) and start a fresh shell first; use after a timeout.' },
+      },
+      required: ['command', 'description'],
+    },
+  },
+}
+
+export const BASH_REQUEST_NETWORK_TOOL: LMStudioTool = {
+  type: 'function',
+  function: {
+    name: 'bash_request_network',
+    description: 'Ask the user to let the shell reach these host names (for this chat or agent only). Use bare public host names, for example registry.npmjs.org.',
+    parameters: {
+      type: 'object',
+      properties: {
+        hosts: { type: 'array', items: { type: 'string' }, description: 'Bare host names.' },
+        reason: { type: 'string', description: 'One sentence: why the command needs them.' },
+      },
+      required: ['hosts', 'reason'],
+    },
+  },
+}
+
+export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network'])
+
+export interface ChatScope { chatId: string }
+export interface AgentScope { chatId: string; runId: string; agentId: string; role: string; model: string; writes: string[]; hitlTimeoutMs: number }
+export type ShellScope = ChatScope | AgentScope
+const isAgent = (s: ShellScope): s is AgentScope => 'runId' in s
+
+export type ShellDialog =
+  | { kind: 'command'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { command: string; description: string; isolation: ShellIsolation; network: string; writeScope: string[]; decidedBy: string; pattern: string | null } }
+  | { kind: 'isolation'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { message: string } }
+  | { kind: 'network'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { hosts: string[]; reason: string } }
+  | { kind: 'gate'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: GateSummary & { message: string } }
+interface AgentIdentity { runId: string; agentId: string; role: string; model: string }
+export interface DialogAnswer { approved: boolean; userNote: string; alwaysAllow: 'session' | 'forever' | false }
+
+export interface ShellToolsDeps {
+  shell: ShellService
+  settings(): ShellToolingSettings
+  /** Is this profile's backend ready (VM: runtime, image and self-test; Seatbelt: the sandbox)? */
+  ready(isolation: ShellIsolation): { ok: true } | { ok: false; reason: string }
+  /** Effective grants of the chat (persistent roots and this chat's grants). */
+  grants(chatId: string): FsGrant[]
+  blockedNames(): string[]
+  /** Agent layers (McpServerManager): block, trust, and the chat's bypass-all. */
+  layers(agent?: AgentIdentity): { blocked: boolean; trusted: boolean; bypassAll: boolean }
+  /** Show a dialog; resolves when answered or when it times out (a timeout is a denial). */
+  dialog(d: ShellDialog): Promise<DialogAnswer>
+}
+
+const CHAT_TIMEOUT_MS = 60_000
+/** The apply gate and network escalation change the boundary: 5 minutes, and they ask under bypass-all too. */
+const BOUNDARY_TIMEOUT_MS = 300_000
+const SEATBELT_CONSENT = 'Commands will run directly on your Mac inside a restricted profile, not in a virtual machine. Use it only for projects that need macOS tools.'
+
+export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult }
+
+export class ShellTools {
+  /** The profile each chat or run uses, fixed at its first command (3.2.3: switching profiles ends the scope). */
+  private readonly profile = new Map<string, ShellIsolation>()
+  private readonly consented = new Set<string>()
+  private readonly chatAllow = new Map<string, string[]>()
+
+  constructor(private readonly d: ShellToolsDeps) {}
+
+  /** Offering rules (3.1): the shell is on and the backend of the selected profile is ready. */
+  schemas(): LMStudioTool[] {
+    const s = this.d.settings()
+    if (!s.shell || !this.d.ready(s.shellIsolation).ok) return []
+    return [BASH_TOOL, ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : [])]
+  }
+
+  private group(scope: ShellScope): string {
+    return isAgent(scope) ? `run:${scope.runId}` : `chat:${scope.chatId}`
+  }
+
+  private key(scope: ShellScope): string {
+    return isAgent(scope) ? shellScopeKey({ runId: scope.runId, agentId: scope.agentId }) : shellScopeKey({ chatId: scope.chatId })
+  }
+
+  private identity(scope: ShellScope): { agent?: AgentIdentity } {
+    return isAgent(scope) ? { agent: { runId: scope.runId, agentId: scope.agentId, role: scope.role, model: scope.model } } : {}
+  }
+
+  private commandTimeout(scope: ShellScope): number {
+    return isAgent(scope) ? scope.hitlTimeoutMs : CHAT_TIMEOUT_MS
+  }
+
+  policyFor(scope: ShellScope, isolation: ShellIsolation): ShellPolicy {
+    const s = this.d.settings()
+    const key = this.key(scope)
+    return buildShellPolicy({
+      scope: key,
+      isolation,
+      scratch: this.d.shell.scratchFor(key),
+      grants: this.d.grants(scope.chatId),
+      ...(isAgent(scope) ? { writeSet: scope.writes } : {}),
+      blockedNames: this.d.blockedNames(),
+      network: s.shellNetwork,
+      customHosts: s.shellNetworkHosts,
+      approval: s.shellApproval,
+      limits: { cpus: s.shellCpus, ...(s.shellMemoryMb === 'auto' ? {} : { memoryMb: s.shellMemoryMb }), commandTimeoutMs: s.shellTimeoutMs, maxJobs: s.shellMaxJobs },
+      applyGate: s.shellApplyGate,
+      guestOnlyPaths: s.shellGuestOnlyPaths,
+    })
+  }
+
+  /** The apply gate's dialog for this scope (ShellService calls it; no bypass parameter exists). */
+  gateAsker(scope: ShellScope): (g: GateSummary) => Promise<boolean> {
+    return async (g) => (await this.d.dialog({ kind: 'gate', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { ...g, message: gateMessage(g) } })).approved
+  }
+
+  async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number } = {}): Promise<ShellCallResult> {
+    if (name === 'bash_request_network') return this.requestNetwork(args, scope)
+    if (name !== 'bash') return { ok: false, text: `Unknown shell tool ${name}.` }
+    const command = typeof args.command === 'string' ? args.command : ''
+    const description = typeof args.description === 'string' ? args.description.trim() : ''
+    if (!command.trim() || !description) return { ok: false, text: 'bash needs a non-empty "command" and a one-sentence "description".' }
+    const s = this.d.settings()
+    if (!s.shell) return { ok: false, text: 'The shell is off in Settings.' }
+    const group = this.group(scope)
+    const isolation = this.profile.get(group) ?? s.shellIsolation
+    const ready = this.d.ready(isolation)
+    if (!ready.ok) return { ok: false, text: `The shell is not available: ${ready.reason}` }
+    const layers = this.d.layers(this.identity(scope).agent)
+    if (layers.blocked && isAgent(scope)) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    if (isolation === 'seatbelt' && !this.consented.has(group)) {
+      const a = await this.d.dialog({ kind: 'isolation', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope), args: { message: SEATBELT_CONSENT } })
+      if (!a.approved) return { ok: false, text: `The user did not allow commands to run directly on the Mac for this ${isAgent(scope) ? 'run' : 'chat'}.` }
+      this.consented.add(group)
+    }
+    this.profile.set(group, isolation)
+    const policy = this.policyFor(scope, isolation)
+    const decision = decide({
+      command,
+      rules: s.shellRules,
+      chatAllow: this.chatAllow.get(scope.chatId) ?? [],
+      mode: policy.approval.mode,
+      isolation,
+      bypassAll: layers.bypassAll,
+      trusted: layers.trusted,
+    })
+    let note = ''
+    if (decision.action === 'deny') return { ok: false, text: `${decision.reason} Do not retry this command.` }
+    if (decision.action === 'ask') {
+      const pattern = suggestPattern(command)
+      const writeScope = policy.roots.filter((r) => r.access === 'write').flatMap((r) => r.writeSet ?? [r.realPath])
+      const a = await this.d.dialog({
+        kind: 'command',
+        chatId: scope.chatId,
+        ...this.identity(scope),
+        timeoutMs: this.commandTimeout(scope),
+        args: { command, description, isolation, network: policy.network.mode, writeScope, decidedBy: decision.reason, pattern },
+      })
+      if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+      if (a.alwaysAllow && pattern) this.chatAllow.set(scope.chatId, [...(this.chatAllow.get(scope.chatId) ?? []), pattern])
+      note = a.userNote
+    }
+    if (args.restart === true) await this.d.shell.endScope(policy.scope)
+    const run = await this.d.shell.run(policy, command, {
+      ...(typeof args.timeout_ms === 'number' ? { timeoutMs: args.timeout_ms } : {}),
+      ...o,
+      askGate: this.gateAsker(scope),
+    })
+    // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
+    return { ok: true, text: note ? `[User note: "${note}"]\n\n${run.text}` : run.text, run }
+  }
+
+  private async requestNetwork(args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {
+    const hosts = Array.isArray(args.hosts) ? args.hosts.filter((h): h is string => typeof h === 'string') : []
+    const reason = typeof args.reason === 'string' ? args.reason.trim() : ''
+    if (!hosts.length || !reason) return { ok: false, text: 'bash_request_network needs "hosts" (bare host names) and a one-sentence "reason".' }
+    if (!this.d.settings().shellNetworkEscalation) return { ok: false, text: 'Network requests are off in Settings.' }
+    const bad = hosts.find((h) => !isBareHostName(h))
+    if (bad !== undefined) return { ok: false, text: `Refused without asking: ${bad} is not a public host name.` }
+    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    const a = await this.d.dialog({ kind: 'network', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { hosts, reason } })
+    if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+    await this.d.shell.grantNetwork(this.key(scope), hosts)
+    return { ok: true, text: `Allowed for this ${isAgent(scope) ? 'agent' : 'chat'}: ${hosts.join(', ')}.` }
+  }
+
+  /** Chat ended (cancel, switch away, delete): its profile, consent and chat rules go with it. */
+  forgetChat(chatId: string): void {
+    this.profile.delete(`chat:${chatId}`)
+    this.consented.delete(`chat:${chatId}`)
+    this.chatAllow.delete(chatId)
+  }
+
+  forgetRun(runId: string): void {
+    this.profile.delete(`run:${runId}`)
+    this.consented.delete(`run:${runId}`)
+  }
+}

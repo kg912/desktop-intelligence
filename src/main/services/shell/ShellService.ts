@@ -71,6 +71,8 @@ interface Scope {
   idle: ReturnType<typeof setTimeout> | null
   chain: Promise<unknown>
   hasSlot: boolean
+  /** Hosts approved by bash_request_network for this scope only; re-applied when its shell restarts. */
+  hosts: string[]
 }
 
 const runOf = (key: string): string | null => /^run:([^:]+):agent:/.exec(key)?.[1] ?? null
@@ -80,6 +82,7 @@ export class ShellService {
   private readonly calls = new Map<string, number>()
   private readonly waiters: { resolve: () => void }[] = []
   private live = 0
+  private readonly pendingHosts = new Map<string, string[]>()
   private tempLogChain: Promise<void> = Promise.resolve()
 
   constructor(private readonly d: ShellServiceDeps) {}
@@ -182,7 +185,8 @@ export class ShellService {
       return { text: `All ${this.d.maxLive} shells are busy and none came free within ${Math.round(this.d.queueTimeoutMs / 1000)} s. Try again shortly.\n`, exitCode: null, cwd: scope?.cwd ?? '', ...empty }
     }
     if (!scope) {
-      scope = { key: policy.scope, policy, dir: this.dirFor(policy.scope), staged: new Map(), handle: null, cwd: '', note: null, idle: null, chain: Promise.resolve(), hasSlot: false }
+      scope = { key: policy.scope, policy, dir: this.dirFor(policy.scope), staged: new Map(), handle: null, cwd: '', note: null, idle: null, chain: Promise.resolve(), hasSlot: false, hosts: this.pendingHosts.get(policy.scope) ?? [] }
+      this.pendingHosts.delete(policy.scope)
       this.scopes.set(policy.scope, scope)
       try { await this.stage(scope) } catch (e) {
         this.scopes.delete(policy.scope)
@@ -197,6 +201,7 @@ export class ShellService {
       if (scope.handle) scope.note = '[shell restarted; variables were reset]'
       scope.handle = await this.d.backends[policy.isolation]!.start(policy, this.mounts(scope))
       this.d.trace?.({ type: 'shell_start', scope: scope.key, backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash })
+      if (scope.hosts.length) await scope.handle.applyNetworkGrant(scope.hosts)
       if (scope.cwd) await scope.handle.exec(`cd ${sq(scope.cwd)}`, { timeoutMs: 10_000 })
     }
     if (scope.note) { pre.push(scope.note); scope.note = null }
@@ -312,6 +317,7 @@ export class ShellService {
     const s = this.scopes.get(key)
     if (!s) return
     this.scopes.delete(key)
+    this.pendingHosts.delete(key)
     if (s.idle) clearTimeout(s.idle)
     await s.handle?.kill()
     if (s.hasSlot) this.release()
@@ -330,6 +336,14 @@ export class ShellService {
 
   async shutdown(): Promise<void> {
     for (const k of [...this.scopes.keys()]) await this.endScope(k)
+  }
+
+  /** An approved network request (3.3): this scope only, ended with it; applied now if the shell is live. */
+  async grantNetwork(key: string, hosts: string[]): Promise<void> {
+    const s = this.scopes.get(key)
+    if (!s) { this.pendingHosts.set(key, [...new Set([...(this.pendingHosts.get(key) ?? []), ...hosts])]); return }
+    s.hosts = [...new Set([...s.hosts, ...hosts])]
+    if (s.handle?.alive) await s.handle.applyNetworkGrant(hosts)
   }
 
   /** The scope's live handle, for jobs and terminals in the same guest (U18, U19). */
