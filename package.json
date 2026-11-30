@@ -1,6 +1,6 @@
 {
   "name": "desktop-intelligence",
-  "version": "3.4.89",
+  "version": "3.4.90",
   "description": "Electron orchestration layer for local and cloud LLMs via LM Studio, Ollama, MTPLX and OpenRouter",
   "main": "out/main/index.js",
   "author": "Karan Grover",
@@ -9,8 +9,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "package": "electron-vite build && electron-builder",
-    "package:dev": "DEV_MODE=true electron-vite build && electron-builder --config.productName=\"[DEV] Desktop Intelligence\" --config.appId=\"com.local.desktopintelligence.dev\"",
+    "package": "electron-vite build && PATH=\"$PWD/scripts/codesign-retry:$PATH\" electron-builder",
+    "package:dev": "DEV_MODE=true electron-vite build && PATH=\"$PWD/scripts/codesign-retry:$PATH\" electron-builder --config.productName=\"[DEV] Desktop Intelligence\" --config.appId=\"com.local.desktopintelligence.dev\"",
     "test": "npm rebuild better-sqlite3 && vitest run",
     "test:watch": "npm rebuild better-sqlite3 && vitest",
     "test:coverage": "npm rebuild better-sqlite3 && vitest run --coverage",
@@ -25,7 +25,8 @@
     "prepackage": "rm -f node_modules/better-sqlite3/build/Release/.forge-meta && electron-builder install-app-deps",
     "prepare": "husky",
     "baseline": "tsx scripts/run-baseline.ts",
-    "replay": "node_modules/.cache/di-sidecar-venv/bin/python -W ignore resources/python/replay.py"
+    "replay": "node_modules/.cache/di-sidecar-venv/bin/python -W ignore resources/python/replay.py",
+    "smoke:packaged-vm": "node scripts/smoke-packaged-vm.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.65",
@@ -104,7 +105,10 @@
       "output": "dist"
     },
     "files": [
-      "out/**/*"
+      "out/**/*",
+      "!**/node_modules/onnxruntime-node/bin/napi-v3/{linux,win32}/**",
+      "!**/node_modules/onnxruntime-node/bin/napi-v3/darwin/x64/**",
+      "!**/node_modules/@anthropic-ai/sandbox-runtime/vendor/{seccomp,srt-win}/**"
     ],
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**",
@@ -145,7 +149,8 @@
           ]
         }
       ],
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist"
     },
     "dmg": {
       "title": "${productName} ${version}",

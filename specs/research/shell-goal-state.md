@@ -28,6 +28,6 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U20 | done | 3.4.77 | X37 trace to `shell-events.jsonl`: shell_decision, shell_profile, shell_escalation, shell_start, shell_exec (applied counts, refusals, not applied, gate, duration), shell_end, each with agent, scope, backend, VM id, policy hash; renderer run events (exec_output etc.) wait for U22 |
 | U21 | done | 3.4.87 | v2 mockups approved by the user 2026-11-30; label "Run directly on the Mac" (spec updated, copy test unchanged) |
 | N1 | done | 3.4.88 | D19 (g): named hosts and escalation hidden (`NAMED_HOSTS_HTTPS`, pin test); Public internet built behind `PUBLIC_INTERNET_X24` and NOT offered: X24 fails under the engine's public profile (host port 53 reachable), and without it no name resolves |
-| P1 | todo | | D19 (f): entitlementsInherit, exclude non-darwin binaries, fix signing, signed-build VM smoke test, clean-account checklist |
+| P1 | done | 3.4.90 | entitlementsInherit (hypervisor), non-darwin binaries excluded, signing fixed (Apple timestamp service retried per call), `npm run smoke:packaged-vm` passes on the signed build; clean-account checklist is the user's step |
 | U22 | todo | | UI |
 | U23 | todo | | close-out |
