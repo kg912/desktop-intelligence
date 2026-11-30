@@ -261,7 +261,7 @@ export function ShellToolingSettingsPanel() {
       </div>
       <input value={guestDraft} onChange={(e) => { setGuestDraft(e.target.value); setGuestError(null) }} onKeyDown={(e) => e.key === 'Enter' && addGuest()} placeholder="Add a folder name" aria-label="Add a Linux-only folder" className={`${INPUT} mt-1 w-[260px]`} style={{ border: HAIR2 }} />
       {guestError && <p className="text-[11.5px] text-red-400 mt-1">{guestError}</p>}
-      <Help>Never copied into the virtual machine or applied back (a macOS node_modules cannot run on Linux); kept per project so installs are not repeated.</Help>
+      <Help>Never copied into the virtual machine or applied back (a macOS node_modules cannot run on Linux). What a command installs there stays for the rest of that chat or agent.</Help>
 
       {error && <p role="alert" className="text-[11.5px] text-red-400 mt-3">{error}</p>}
     </div>

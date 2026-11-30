@@ -139,6 +139,39 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
     }, 240_000)
   }
 
+  it('X29: a node_modules built in the guest never reaches the real folder; the host\'s is not copied in; it stays for the scope', async () => {
+    mkdirSync(join(real(), 'node_modules', 'mac-only'), { recursive: true })
+    writeFileSync(join(real(), 'node_modules', 'mac-only', 'index.js'), 'darwin build\n')
+    const sc = 'chat:x29'
+    const a = await run('ls node_modules 2>&1 | head -1; mkdir -p node_modules/linux-only && echo linux > node_modules/linux-only/index.js; echo made', sc)
+    expect(a.text).toContain('No such file or directory')
+    const b = await run('cat node_modules/linux-only/index.js', sc)
+    expect(b.text).toContain('linux')
+    expect([existsSync(join(real(), 'node_modules', 'linux-only')), readFileSync(join(real(), 'node_modules', 'mac-only', 'index.js'), 'utf8')]).toEqual([false, 'darwin build\n'])
+    await svc.endScope(sc)
+    rmSync(join(real(), 'node_modules'), { recursive: true, force: true })
+  }, 120_000)
+
+  it('X38: the launch sweep kills and removes VMs whose owner process is dead, and leaves a live instance\'s VMs alone', async () => {
+    const sdk = await loadMicrosandbox(HOME)
+    const image = async () => ({ manifest, extrasRoot: join(DATA, 'extras', 'root') })
+    // A dead owner: a pid that cannot exist; a live owner: this test process.
+    const dead = new VmShellBackend({ sdk: async () => sdk, image, instanceId: '99999999-dead' })
+    const live = new VmShellBackend({ sdk: async () => sdk, image, instanceId: `${process.pid}-other` })
+    const p = (scope: string) => buildShellPolicy({ scope, isolation: 'vm', scratch: svc.scratchFor(scope), grants: [], blockedNames: [], network: 'none', customHosts: [], approval: 'ask' })
+    mkdirSync(svc.scratchFor('chat:orphan'), { recursive: true }); mkdirSync(svc.scratchFor('chat:keep'), { recursive: true })
+    await dead.start(p('chat:orphan'), [{ hostPath: svc.scratchFor('chat:orphan'), guestPath: '/scratch', readOnly: false }])
+    const kept = await live.start(p('chat:keep'), [{ hostPath: svc.scratchFor('chat:keep'), guestPath: '/scratch', readOnly: false }])
+    const sweeper = new VmShellBackend({ sdk: async () => sdk, image, instanceId: `${process.pid}-sweeper` })
+    const names = async () => (await sdk.Sandbox.list()).sandboxes.map((x: { name: string }) => x.name)
+    const before = await names()
+    expect(await sweeper.sweepOrphans(`${process.pid}-sweeper`)).toBeGreaterThanOrEqual(1)
+    const after = await names()
+    expect(after.length).toBeLessThan(before.length)
+    expect((await kept.exec('echo still-here', { timeoutMs: 30_000 })).output).toContain('still-here')
+    await kept.kill()
+  }, 180_000)
+
   it('X8 and X10: a timeout resets the shell (next call fresh); 10 MB is capped', async () => {
     const t = await svc.run(policy(), 'sleep 777 & sleep 30', { timeoutMs: 1000, askGate: async () => true })
     expect(t.text).toContain('Timed out after 1 s')
@@ -192,5 +225,27 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
     await svc.endScope(scope)
     expect(svc.ptyCount(scope)).toBe(0)
   }, 120_000)
+
+  // Section 7 VM budgets, measured on the dev machine only (DI_BUDGETS=1); printed for the close-out.
+  it.skipIf(!process.env.DI_BUDGETS)('budgets: cold boot, 4 scopes together, idle VM memory, apply of 100 changed files, per-command overhead with 1,000 files', async () => {
+    const med = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]
+    const time = async (f: () => Promise<unknown>) => { const t = Date.now(); await f(); return Date.now() - t }
+    const boots: number[] = []
+    for (let i = 0; i < 5; i++) { const sc = `chat:boot${i}`; boots.push(await time(() => run('true', sc))); await svc.endScope(sc) }
+    const together = await time(() => Promise.all([0, 1, 2, 3].map((i) => run('true', `chat:four${i}`))))
+    await new Promise((r) => setTimeout(r, 3000))
+    const rss = execFileSync('ps', ['-axo', 'rss=,command='], { encoding: 'utf8' }).split('\n').filter((l) => /\/msb\b/.test(l) && !/grep/.test(l)).map((l) => Number(l.trim().split(/\s+/)[0]) / 1024)
+    for (let i = 0; i < 4; i++) await svc.endScope(`chat:four${i}`)
+    const sc = 'chat:apply'
+    for (let i = 0; i < 1000; i++) writeFileSync(join(real(), 'src', `f${i}.txt`), `${i}\n`)
+    await run('true', sc)
+    const idle: number[] = []
+    for (let i = 0; i < 7; i++) idle.push(await time(() => run('true', sc)))
+    const hundred: number[] = []
+    for (let i = 0; i < 5; i++) hundred.push(await time(() => run(`for n in $(seq 0 99); do echo ${i} > src/f$n.txt; done`, sc)))
+    await svc.endScope(sc)
+    console.log(`[budget] VM cold boot to first result: median ${med(boots)} ms (${boots.join(', ')}); 4 scopes together ${together} ms; idle msb RSS per VM: ${rss.map((r) => Math.round(r)).join(', ')} MB; per command with a 1,000-file root, nothing changed: median ${med(idle)} ms; 100 files changed (command + apply): median ${med(hundred)} ms`)
+    expect(boots.length).toBe(5)
+  }, 600_000)
 })
 

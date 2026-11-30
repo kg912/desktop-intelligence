@@ -153,7 +153,8 @@ export class VmShellBackend implements ShellBackend {
     let n = 0
     for (const s of page.sandboxes) {
       const info = await s.config().catch(() => null)
-      const label = (info as { labels?: Record<string, string> } | null)?.labels?.[VM_LABEL]
+      // The engine keeps labels in the config's spec (measured on 0.8.3; X38 real-VM test).
+      const label = (info as { spec?: { labels?: Record<string, string> } } | null)?.spec?.labels?.[VM_LABEL]
       if (!label) continue
       const owner = label.split(':')[0]
       const pid = Number(owner.split('-')[0])
