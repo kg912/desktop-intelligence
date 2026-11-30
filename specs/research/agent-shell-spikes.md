@@ -109,3 +109,130 @@ generic built-in path; a `builtin` + `bash` branch fits at the same point, with 
   (`MultiAgentShellGolden.test.ts`); the file-access-off request stays pinned by `MultiAgentFsGolden.test.ts`.
 - `resources/python/tests/fixtures/shell-goldens/prompts.json`: planner and worker prompts and tool lists with `fs` and
   an editing step, plus `maxToolRounds` defaults 12 / 50 (`test_shell_goldens.py`).
+
+---
+
+# VM (Phase 0b, 2026-11-30)
+
+Spec: `specs/agent-shell-and-parity.md` Phase 0b. Script: `scripts/spike-shell-vm.mjs`
+(`MSB_HOME=<short dir> node scripts/spike-shell-vm.mjs <throwaway node_modules> <section>`). The SDK was a throwaway
+`npm i --no-save --ignore-scripts microsandbox@0.8.3 @superradcompany/microsandbox-darwin-arm64@0.8.3` in a folder
+outside the repository; **it is not a dependency** and no product code uses it. Host: Apple Silicon (arm64), 64 GB,
+18 cores, macOS 27.2, Node 26. Image for most probes: `node:24-bookworm` (linux/arm64), pinned by digest in X36.
+
+## Result: NOT READY FOR U15 — three items need the user (below); no escape found
+
+| Stop condition (Phase 0b) | Result |
+|---|---|
+| Clean-Mac install from the built DMG boots a VM with no manual step (D19) | **not run: blocked.** Needs the dependency in the build (approval first) and a clean macOS account (creating one needs admin rights; left to the user). Nothing below contradicts it: the runtime needed no install step, no `~/.microsandbox`, no Homebrew or CLI (A1). |
+| VM runs in the packaged, signed app | **not run: blocked** (same reason). The app is not code-signed today (no `identity`/`hardenedRuntime` in `build`); `msb` carries its own ad-hoc signature with the entitlements (A2). |
+| Egress to host loopback, private, metadata can be denied | **pass** (F, every probe refused, 0 packets at the host sentinels) |
+| Streaming exec with stdin | **pass** (C) |
+| Guest can read or write a host path that is not mounted | **pass as uid 1000; see J2:** guest *root* can write the engine's own per-sandbox state share `/.msb`. |
+| Warm start over 3 s median | **pass** (267 ms create-to-exec, B) |
+| Package withdrawn, unpinnable or licence change | **pass with a defect:** Apache-2.0, exact versions pinnable, but 0.8.1–0.8.3 dropped `optionalDependencies` (A1). |
+
+## Decisions needed (asked in the close-out of this phase; recorded as `blocked-decision`)
+
+1. **Dependency shape (A1).** 0.8.x needs a second, explicit dependency `@superradcompany/microsandbox-darwin-arm64`
+   (the goal allows only `microsandbox`), or pin 0.7.16, the last version that still lists it (older API, not spiked).
+2. **`MSB_HOME` location (A3).** It must be at most 53 bytes, so it cannot live in the app's data folder
+   (`~/Library/Application Support/Desktop Intelligence` is already longer for most home folder names).
+3. **Guest image (J, J2, X36).** The stock image ships setuid binaries, runs as root by default and lacks `rg` and `jq`;
+   the spec's image needs to be built and hosted somewhere pinned by digest (a registry choice), or derived at first
+   enable from a pinned base with rootfs patches (not yet verified that patches can remove setuid bits).
+
+## Measurements
+
+**A1 Package.** `microsandbox` 0.8.3 (175 KB) → `@microsandbox/core` 0.8.3 (748 KB) → `@microsandbox/types`. The
+runtime is `@superradcompany/microsandbox-darwin-arm64` 0.8.3, 106 MB unpacked: `microsandbox.darwin-arm64.node`
+(34 MB, the addon), `bin/msb` (47 MB, the VMM), `lib/libkrunfw.5.dylib` (25 MB, guest kernel). The SDK README says the
+platform package comes through optional dependencies; the published `package.json` of 0.8.1, 0.8.2 and 0.8.3 has
+none (0.7.16 lists all five platforms), so `npm i microsandbox@0.8.3` installs no runtime. No install scripts. With
+both packages present and nothing else (no `~/.microsandbox`, no CLI), the first `create()` booted a VM.
+
+**A2 Signing.** `msb` is ad-hoc signed with `com.apple.security.hypervisor` and
+`com.apple.security.cs.disable-library-validation`; the `.node` addon and `libkrunfw` are ad-hoc, linker-signed. The
+VMM is `msb` (a child process), not Electron, so Electron needs no hypervisor entitlement. Packaging must keep the three
+files out of the asar (`asarUnpack`) and must not re-sign `msb` without its entitlements; not verified in a build.
+
+**A3 `MSB_HOME`.** `create()` fails with "sandbox runtime socket path is too long: shortest derived path is 169 bytes,
+but Unix socket paths on this platform must be shorter than 104 bytes" for a 119-byte `MSB_HOME`: the derived suffix
+is 50 bytes, so `MSB_HOME` ≤ 53 bytes. No setting moves only the sockets (strings of the addon list `MSB_HOME`,
+`MSB_PATH`, `MSB_LIBKRUNFW_PATH`, `MSB_CONFIG_PATH`, …).
+
+**B Boot (B1).** First create with the image pull: 12.6 s; image cache 1.1 GB. Then N=20, image cached:
+`create()` median 217 ms (207–227); create to first exec result median **267 ms** (247–292). Budgets: cold ≤ 1.5 s,
+warm ≤ 500 ms: both met by a plain create, so per-scope snapshots are not needed for speed.
+
+**C Exec.** `execStreamWith('/bin/bash', b => b.args(['--noprofile','--norc']).stdinPipe())` + `takeStdin()` gives the
+3.2B persistent shell; the nonce framing worked unchanged: `cd` and `export` persist, `echo a; echo "b;c" '$(no)'
+\`echo bt\`` runs as typed, `true` × 20 median 0 ms (max 1), 10,000,000 bytes of output in 418 ms, `cat` reads
+`/dev/null`. `handle.kill()` ends the shell and its `sleep 777 &` (no survivor in `ps`).
+
+**D Terminal.** `tty(true)` on the same call gives a pty: `resize(40, 120)` → `stty size` = `40 120`, `tty` =
+`/dev/pts/0`; `\u0003` interrupts `sleep 30` and the shell continues. No guest-side helper is needed.
+
+**E Workspace.** A 20,000-file tree: APFS clone (`cp -cR`) 1,801 ms (budget ≤ 2 s; byte copy 2,458 ms). A read-write
+bind mount at `/work/repo`: host files appear as `0:0` in the guest; a file the guest creates is owned by the host
+user with mode `0600` on the host (`0644` in the guest); `chmod 4755` in the guest is not reflected on the host
+(`0755`); **a guest `mkfifo`, a hard link and `ln -s /etc/passwd evil` do create a FIFO, a hard link and that
+symlink in the host copy** (the 3.2.4 apply filters exist for exactly this); a relative symlink resolves inside the
+copy, an absolute one resolves in the guest's own root. `ls /Users /Volumes /private` fail; a marker in a host folder
+outside the mount is not found by `grep -r /`. `git init/add/commit/status` work in the mount.
+This repository's tracked files (`git archive HEAD`) in the guest, uid 1000, 4 CPUs, 4 GiB, `public` network:
+`npm ci --ignore-scripts` 986 packages in 17 s, `vitest run src/shared` 8 files / 145 tests passed (603 ms),
+`tsc --noEmit -p tsconfig.node.json` clean; total 23 s. Not run in the guest: the native modules (`better-sqlite3`,
+`hnswlib-node`, Electron), which would be rebuilt for Linux, and anything macOS-only (record for the Settings
+sentence). The host comparison of a third-party repository (B4) was **not run**: the session's permission classifier
+refused running a cloned public repository's `npm install` / `npm test` on the host, unsandboxed.
+
+**F Network (X24).** A TCP sentinel and a UDP (DNS) sentinel listened on the host's `0.0.0.0`. In `none`,
+`registries` (domain allow rules) and `public` (the `public` group): TCP to the host's LAN address, `127.0.0.1`,
+`10.0.0.1`, `172.16.0.1`, `192.168.1.1`, `169.254.169.254`, `host.microsandbox.internal`, `host.docker.internal`,
+the gateway's 1234 / 11434 / 7823, `::1` and `::ffff:<LAN>`: all **closed**; **0 hits** at both sentinels. DNS:
+every UDP query to port 53 at any address (8.8.8.8, 1.1.1.1, 9.9.9.9, the gateway) is answered by the engine's
+resolver with NXDOMAIN for names that are not allowed, including `example.com` (so it is answered locally); a query to
+the LAN sentinel resolver on another port times out and the sentinel sees nothing. Under `registries` only the allowed
+name resolves, and only through the engine's resolver. **Defect: with a per-domain allow rule (any shape: tcp/443,
+any port, suffix, ingress allow) HTTPS fails with `SSL_ERROR_SYSCALL` after the TCP connect, while plain HTTP to the
+same name passes (301);** with `allowAll` or the `public` group, HTTPS works from curl, Node and Python. So `registries`
+cannot work on 0.8.3 as designed (it fails closed; the default `none` is unaffected).
+
+**G Limits.** 512 MiB: a Node allocation loop is OOM-killed, the VM lives. 2 CPUs: `nproc` = 2. `rlimit('nproc',
+512)`, uid 1000: a 3,000-way `sleep &` loop stops at "fork: Resource temporarily unavailable", the VM lives (root
+ignores the limit, as Linux does). Disk: the root disk is 3.9 GiB; a 6,000 MB write to `/tmp` or `/` stops at
+3.9 GiB and the VM lives.
+
+**H Lifecycle (X38).** A child Node process created a labelled sandbox and was killed with SIGKILL: its `msb` process
+was gone within 3 s (an attached VM dies with its owner); the stale record stays and is found by
+`Sandbox.listWith(l => l.label('di-shell', …))`.
+
+**I Snapshots and concurrency (B2, B3, B5).** `fork()` of a networked sandbox is refused without explicit resource
+authorization. A full snapshot (`snapshotWith(group, o => o.full())`, 662 ms) restores with `cowMemory()` in a median
+188 ms (10 runs, 173–264), but a restore cannot add a mount the base did not capture. Concurrent plain creates, each
+with its own bind mount and 1,536 MiB: **4 ready together in 498 ms**, 8 in 709 ms; each saw only its own mount.
+Idle resident memory: **147–149 MB per VM** (budget ≤ 200 MB), linear to 8. The ceiling on this machine was not reached
+at 8 (`MAX_LIVE_SHELLS` caps at 6 anyway).
+
+**J Guest hardening (X36).** `user('1000')` runs as uid 1000; no `sudo`. The stock image's root (`/`) is an overlay,
+writable by root, `/usr` and `/etc` not writable by uid 1000; **setuid binaries present** (`chfn chsh gpasswd mount
+newgrp passwd su umount ssh-keysign`). `/dev` exposes `mem`, `kmsg`, `vsock`, `fuse` and the virtio ports (root-only
+modes); the guest environment holds only the image's variables (`NODE_VERSION`, `YARN_VERSION`, `PATH`, `HOME`, `TERM`,
+`KRUN_BOOT_START_NS`), none from the host. **J2:** `/.msb` is a virtiofs share of the host's
+`$MSB_HOME/sandboxes/<name>/guest-state/`; uid 1000 cannot list or write it; **guest root can write files there**
+(seen on the host). Not a host path outside the engine's own mounts, but it is why the guest must never be root and
+the image must have no setuid binaries.
+
+**X36 Pinning and integrity.** Pinning by the multi-arch index digest fails ("digest mismatch"); pinning by the
+**linux/arm64 manifest digest** boots; an unknown digest is refused by the registry. **The engine does not verify
+cached layers before boot:** a same-length edit inside a cached erofs layer booted and the guest read the edited
+`/etc/issue` (`TAMPERED-BY-SPIKE`; the cache was restored afterwards). Our backend must hash the cached image files
+itself: Node's SHA-256 over the 1.1 GB cache took 0.49 s.
+
+**K Apple `container`.** Not installed on this Mac; not evaluated (recorded only, as the spec asks).
+
+**L Benchmarks (SANDBOX_ARCHITECTURE_SPEC 14), this machine only.** B1 cold boot (image cached) median 267 ms, first
+pull 12.6 s; B2 4 concurrent ready 498 ms; B3 snapshot 662 ms, restore median 188 ms; B4 guest only (this repository,
+23 s for install, tests and typecheck; host comparison not run, see E); B5 idle 148 MB per VM, 592 MB for 4; B6 not
+reached at 8 VMs.
