@@ -43,6 +43,7 @@ import { runWebSearchSnapshot } from '../../shared/webSearch'
 import type { FsRunContext, ProjectContextFile } from '../../shared/fsAccess'
 import type { AgentToolsSettings } from '../../shared/agentTools'
 import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
+import { isWorkerShellTool, type WorkerShellCallContext } from './shell/workerShellTools'
 import type { ExaSearchType, RunWebSearch, WebSearchKeys, WebSearchProvider, WorkerSearchInfo } from '../../shared/webSearch'
 
 type TokenEvent = Extract<AgentEvent, { type: 'agent_token' | 'agent_reasoning' | 'synthesis_token' | 'plan_reasoning' }>
@@ -149,6 +150,16 @@ export interface CoordinatorDeps {
     changedFilesBlock?(chatId: string, runId: string): string
     /** Project instructions (CLAUDE.md, else AGENTS.md) of the chat's granted roots (agent parity part 2, 3.2). */
     projectContext?(chatId: string): Promise<ProjectContextFile[]>
+  }
+  /**
+   * The agent shell (specs/agent-shell-and-parity.md 3.4): absent, or no schemas (the setting off or its backend not
+   * ready), and runs are exactly as before. One shell per agent, ended at the agent's end and with the run.
+   */
+  shell?: {
+    schemas(): LMStudioTool[]
+    call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string }>
+    endAgent(runId: string, agentId: string): Promise<void> | void
+    endRun(runId: string): Promise<void> | void
   }
   /** Agent tool settings, read when a run starts. Absent: project instructions and web_fetch are off. */
   agentTools?(): AgentToolsSettings
@@ -304,7 +315,7 @@ export class MultiAgentRunCoordinator {
         chatId: payload.chatId,
         task: payload.task,
         config,
-        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? this.deps.fs!.schemas() : []), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
+        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? this.deps.fs!.schemas() : []), ...this.shellTools(), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
           name: tool.function.name,
           description: tool.function.description,
           parameters: tool.function.parameters as unknown as Record<string, unknown>,
@@ -345,6 +356,7 @@ export class MultiAgentRunCoordinator {
 
   abort(runId: string): Promise<void> {
     this.deps.fs?.cancelRun(runId)
+    this.endShells(runId)
     this.guard(() => this.deps.builtin.cancelRun?.(runId))
     return this.deps.sidecar.abortRun(runId)
   }
@@ -461,10 +473,11 @@ export class MultiAgentRunCoordinator {
     if (event.type === 'wave_start') run.steps = [...(run.steps ?? []), ...event.steps]
     if (event.type === 'orchestrator_plan' || event.type === 'wave_start') this.noteWrites(run, event.steps)
     // A step that runs again starts with an empty read ledger: its earlier reads may be stale (spec 3.2).
-    if (event.type === 'rerun_start') for (const id of event.steps) this.deps.fs?.forgetAgent(run.chatId, run.runId, id)
+    if (event.type === 'rerun_start') for (const id of event.steps) { this.deps.fs?.forgetAgent(run.chatId, run.runId, id); this.endShell(run.runId, id) }
     if (event.type === 'run_resumed') {
-      for (const s of run.steps ?? []) if (!event.finishedSteps.includes(s.id)) this.deps.fs?.forgetAgent(run.chatId, run.runId, s.id)
+      for (const s of run.steps ?? []) if (!event.finishedSteps.includes(s.id)) { this.deps.fs?.forgetAgent(run.chatId, run.runId, s.id); this.endShell(run.runId, s.id) }
     }
+    if (event.type === 'agent_complete' || event.type === 'agent_failed') this.endShell(run.runId, event.agentId)
     if (event.type === 'hitl_pause') run.openPauses++
     if (event.type === 'hitl_resume') run.openPauses = Math.max(0, run.openPauses - 1)
 
@@ -500,6 +513,19 @@ export class MultiAgentRunCoordinator {
   }
 
   /** builtin__web_fetch when the setting is on and the tool is wired; nothing otherwise (the request is as before). */
+  private shellTools(): LMStudioTool[] {
+    return this.guard(() => this.deps.shell?.schemas()) ?? []
+  }
+
+  /** An agent's shell ends with the agent (finished, failed, or about to run again); a failure here never fails a run. */
+  private endShell(runId: string, agentId: string): void {
+    void Promise.resolve(this.guard(() => this.deps.shell?.endAgent(runId, agentId))).catch((e) => console.warn('[MultiAgent] shell end failed:', e))
+  }
+
+  private endShells(runId: string): void {
+    void Promise.resolve(this.guard(() => this.deps.shell?.endRun(runId))).catch((e) => console.warn('[MultiAgent] shell end failed:', e))
+  }
+
   private webFetchTools(): LMStudioTool[] {
     const tool = this.deps.builtin.webFetchTool
     return tool && (this.guard(() => this.deps.agentTools?.().webFetch) ?? false) ? [tool] : []
@@ -600,6 +626,11 @@ export class MultiAgentRunCoordinator {
       hitlTimeoutMs: run.config.hitlTimeoutMs,
     }
     try {
+      if (this.deps.shell && isWorkerShellTool(pause.serverName, pause.toolName)) {
+        const r = await this.deps.shell.call(pause.toolName, pause.args, { ...ctx, writes: run.writes.get(pause.agentId) ?? [] })
+        await reply(r.approved, sanitizeToolResult(r.text))
+        return
+      }
       if (this.deps.fs && isWorkerFsTool(pause.serverName, pause.toolName)) {
         const r = await this.deps.fs.call(pause.toolName, pause.args, { ...ctx, writes: run.writes.get(pause.agentId) ?? [] })
         if (pause.callId && typeof pause.args.path === 'string') {
@@ -640,6 +671,7 @@ export class MultiAgentRunCoordinator {
     this.deps.fs?.cancelRun(run.runId)
     this.deps.fs?.forgetRun(run.chatId, run.runId)
     this.guard(() => this.deps.builtin.forgetRun?.(run.runId))
+    this.endShells(run.runId)
     this.deps.mcp.clearRunTrust(run.runId)
     try {
       const files = this.guard(() => this.deps.fs?.changedFilesBlock?.(run.chatId, run.runId)) ?? ''

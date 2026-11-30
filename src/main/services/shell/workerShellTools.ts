@@ -1,0 +1,35 @@
+// Multi-agent worker shell tools (specs/agent-shell-and-parity.md 3.4; D4, D5). The shared schemas renamed
+// builtin__<name> so the sidecar routes them to Electron as server "builtin"; the bridge runs a worker's call through
+// the agent layer (McpServerManager.authorizeWorkerExec) and ShellTools with the agent's own scope and write set.
+// Copied from fs/workerFsTools.ts.
+
+import type { LMStudioTool, MultiAgentToolContext } from '../McpServerManager'
+import { McpDeniedError } from '../McpServerManager'
+import { SHELL_TOOL_NAMES, type ShellTools } from './shellTools'
+
+export const toWorkerShellSchemas = (tools: LMStudioTool[]): LMStudioTool[] =>
+  tools.map((t) => ({ ...t, function: { ...t.function, name: `builtin__${t.function.name}` } }))
+
+/** An MCP server that happens to be called "bash" is not this. */
+export const isWorkerShellTool = (serverName: string, toolName: string): boolean => serverName === 'builtin' && SHELL_TOOL_NAMES.has(toolName)
+
+export interface WorkerShellCallContext extends MultiAgentToolContext {
+  /** The step's declared write set, resolved real paths ([] = read-only step, D5). */
+  writes: string[]
+}
+
+export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 'schemas'>; authorize: (ctx: MultiAgentToolContext) => { trusted: boolean } }) {
+  return {
+    schemas: (): LMStudioTool[] => toWorkerShellSchemas(d.tools.schemas()),
+    async call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string }> {
+      try {
+        d.authorize(ctx)
+      } catch (e) {
+        if (e instanceof McpDeniedError) return { approved: false, text: `${e.userNote}.` }
+        throw e
+      }
+      const r = await d.tools.call(toolName, args, { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs })
+      return { approved: r.ok, text: r.text }
+    },
+  }
+}

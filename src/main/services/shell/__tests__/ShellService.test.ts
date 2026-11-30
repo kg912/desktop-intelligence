@@ -224,4 +224,10 @@ describe('ShellService: launch sweep (X38 at the service level)', () => {
     expect(await svc.init()).toEqual({ copies: 1, tempFiles: 1, orphans: 2 })
     expect([existsSync(join(shellRoot, 'stale-scope')), existsSync(join(real, '.di-apply-abc.tmp')), existsSync(join(real, 'not-ours.txt')), swept]).toEqual([false, false, true, 'test'])
   })
+
+  it('with the shell never used, the sweep creates nothing (section 6)', async () => {
+    const { svc } = world()
+    expect(await svc.init()).toEqual({ copies: 0, tempFiles: 0, orphans: 0 })
+    expect(existsSync(join(base, 'shell'))).toBe(false)
+  })
 })

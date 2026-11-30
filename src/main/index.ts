@@ -17,6 +17,7 @@ import { skillService, skillImporter, skillScreener, skillDrafts, withSkills, br
 import { writeFileSync } from 'fs'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
+import { multiAgentShell, shellService } from './services/shell/shellInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
 import { modelConnectionManager, mtplxConnectionManager } from './managers/ModelConnectionManager'
@@ -99,6 +100,8 @@ async function gracefulShutdown(): Promise<void> {
     console.warn('[Sandbox] SrtBackend shutdown error:', err.message)
   })
 
+  // Agent shells (and their jobs) die with the app (specs/agent-shell-and-parity.md 3.2.8).
+  await shellService.shutdown().catch((e) => console.warn('[Shell] shutdown failed:', e))
   await lmsDaemonManager.shutdown()
   // Safe unconditionally: no-ops when start() was never called (mtplxBin stays
   // null) and when the MTPLX server was externally managed (spawnedByUs false).
@@ -203,6 +206,8 @@ app.whenReady().then(async () => {
   registerRagDiagnosticsHandlers()
   void registerFsAccessHandlers()
   void registerAgentToolsHandlers()
+  // Launch sweep (X38): working copies, crash temp files and orphan shells of earlier runs; creates nothing when unused.
+  void shellService.init().catch((e) => console.warn('[Shell] launch sweep failed:', e))
   registerSkillsHandlers({
     svc: skillService,
     importer: skillImporter,
@@ -297,6 +302,7 @@ app.whenReady().then(async () => {
     mcp: mcpServerManager,
     builtin: workerBuiltinTools,
     fs: multiAgentFs,
+    shell: multiAgentShell,
     sendEvent: (event) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.MULTI_AGENT_EVENT, event)
     },

@@ -106,6 +106,10 @@ export class ShellService {
 
   /** Launch sweep (X38): working copies with no scope, temp files a crash left mid-apply, each backend's orphans. */
   async init(): Promise<{ copies: number; tempFiles: number; orphans: number }> {
+    let orphans = 0
+    for (const b of Object.values(this.d.backends)) orphans += (await b?.sweepOrphans?.(this.d.instanceId)) ?? 0
+    // With the shell never used, nothing is created (section 6): no folder, no log.
+    if (!(await fsp.stat(this.d.shellRoot).then(() => true, () => false))) return { copies: 0, tempFiles: 0, orphans }
     await this.ensureRoot()
     let copies = 0
     for (const n of await fsp.readdir(this.d.shellRoot)) {
@@ -125,8 +129,6 @@ export class ShellService {
       if (await fsp.rm(p, { force: false }).then(() => true, () => false)) tempFiles++
     }
     await fsp.writeFile(join(this.d.shellRoot, TEMP_LOG), '', { mode: 0o600 })
-    let orphans = 0
-    for (const b of Object.values(this.d.backends)) orphans += (await b?.sweepOrphans?.(this.d.instanceId)) ?? 0
     return { copies, tempFiles, orphans }
   }
 
