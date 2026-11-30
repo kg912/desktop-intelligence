@@ -16,6 +16,8 @@ export const isWorkerShellTool = (serverName: string, toolName: string): boolean
 export interface WorkerShellCallContext extends MultiAgentToolContext {
   /** The step's declared write set, resolved real paths ([] = read-only step, D5). */
   writes: string[]
+  /** The model's tool call id (journal attribution, 3.6). */
+  callId?: string
 }
 
 export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 'schemas'>; authorize: (ctx: MultiAgentToolContext) => { trusted: boolean } }) {
@@ -28,7 +30,7 @@ export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 's
         if (e instanceof McpDeniedError) return { approved: false, text: `${e.userNote}.` }
         throw e
       }
-      const r = await d.tools.call(toolName, args, { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs })
+      const r = await d.tools.call(toolName, args, { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs }, ctx.callId ? { callId: ctx.callId } : {})
       return { approved: r.ok, text: r.text }
     },
   }

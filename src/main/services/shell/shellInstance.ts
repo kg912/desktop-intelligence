@@ -12,7 +12,8 @@ import { readSettings } from '../SettingsStore'
 import { sandboxService } from '../sandbox/sandboxServiceInstance'
 import { getSandboxStatus } from '../sandbox/sandboxStatus'
 import { mcpServerManager } from '../McpServerManager'
-import { fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
+import { fsChangeJournal, fsJournalEvents, fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
+import { createApplyJournal, revertShellCall } from './shellJournal'
 import { isInside } from '../fs/pathPolicy'
 import { sanitizeShellToolingSettings, type ShellIsolation } from '../../../shared/agentTools'
 import { ShellService } from './ShellService'
@@ -67,7 +68,21 @@ export const shellTools = new ShellTools({
   blockedNames: () => getFsAccessSettings().blockedNames,
   layers: (agent) => mcpServerManager.shellLayers(agent),
   dialog: (d) => mcpServerManager.shellDialog(d),
+  journal: (scope, callId) =>
+    'runId' in scope
+      ? createApplyJournal({ journal: fsChangeJournal, chatId: scope.chatId, runId: scope.runId, agentId: scope.agentId, callId })
+      : createApplyJournal({ journal: fsChangeJournal, chatId: scope.chatId, runId: SINGLE_CHAT_JOURNAL, agentId: 'chat', callId }),
 })
+
+/** Single-chat shell changes live under this journal run id ("Changes made by commands", 3.6). */
+export const SINGLE_CHAT_JOURNAL = 'commands'
+
+/** "Undo this command" (user-initiated, never a model tool): through path policy and the sandboxed restore op. */
+export async function revertShellCommand(chatId: string, runId: string, callId: string) {
+  const r = await revertShellCall(fsChangeJournal, chatId, runId, callId, (path, content, expected, unchanged) => fsToolService.restore(chatId, path, content, expected, unchanged))
+  fsJournalEvents.emit('changed', runId)
+  return r
+}
 
 const bridge = createWorkerShellBridge({ tools: shellTools, authorize: (ctx) => mcpServerManager.authorizeWorkerExec(ctx) })
 

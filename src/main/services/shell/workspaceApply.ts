@@ -146,10 +146,16 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
   return plan
 }
 
-export interface JournalItem { path: string; realPath: string; kind: Change['kind'] }
+export interface JournalItem { path: string; realPath: string; kind: Change['kind']; /** The copy's file (what apply will write); absent for a delete. */ copyPath?: string; symlink?: boolean }
 
-export const journalItems = (plan: ApplyPlan): JournalItem[] =>
-  plan.changes.map((c) => ({ path: c.path, realPath: join(plan.root.realPath, c.path), kind: c.kind }))
+export const journalItems = (plan: ApplyPlan, staged?: StagedRoot): JournalItem[] =>
+  plan.changes.map((c) => ({
+    path: c.path,
+    realPath: join(plan.root.realPath, c.path),
+    kind: c.kind,
+    ...(staged && c.kind !== 'deleted' ? { copyPath: join(staged.copyPath, c.path) } : {}),
+    ...(c.entry?.kind === 'symlink' ? { symlink: true } : {}),
+  }))
 
 export interface ExecuteOptions {
   /** Step 4: the journal records pre-images before anything is written; a refusal applies nothing. */

@@ -200,7 +200,7 @@ describe.skipIf(!ON)('multi-agent file access soak (real sandboxed worker, seede
         expect(commits.length).toBe(stats.committed)
         expect(entries.filter((e) => e.state === 'intent')).toEqual([])
         // No lost update: every committed post-image is the agent's own expected bytes (base = its last read).
-        for (const c of commits) expect(expectedByPost.has(c.postSha256)).toBe(true)
+        for (const c of commits) expect(expectedByPost.has(c.postSha256 ?? "")).toBe(true)
         // No write outside a step's scope.
         for (const c of commits) expect(scopeOf(Number(c.agentId.slice(1))).some((s) => c.path === s || c.path.startsWith(s + '/'))).toBe(true)
         // The aborted runs wrote nothing.
@@ -212,7 +212,7 @@ describe.skipIf(!ON)('multi-agent file access soak (real sandboxed worker, seede
         for (const p of all) {
           const mine = commits.filter((c) => c.path === p)
           const latest = Math.max(...mine.map((c) => c.ts))
-          const wants = mine.length ? mine.filter((c) => c.ts === latest).map((c) => expectedByPost.get(c.postSha256)!) : [original.get(p)!]
+          const wants = mine.length ? mine.filter((c) => c.ts === latest).map((c) => expectedByPost.get(c.postSha256 ?? "")!) : [original.get(p)!]
           expect([p, wants.includes(readFileSync(p, 'utf8'))]).toEqual([p, true])
           // No torn or partial file: every line has the fixed shape.
           expect(readFileSync(p, 'utf8').split('\n').filter(Boolean).every((l) => /^L\d:[\w-]+$/.test(l))).toBe(true)

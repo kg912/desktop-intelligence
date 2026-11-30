@@ -10,7 +10,7 @@ import { buildDeniedToolMessage } from '../McpServerManager'
 import { isBareHostName, type ShellIsolation, type ShellToolingSettings } from '../../../shared/agentTools'
 import { buildShellPolicy, shellScopeKey, type ShellPolicy } from './shellPolicy'
 import { decide, suggestPattern } from './shellRules'
-import { gateMessage, type GateSummary } from './applyGate'
+import { gateMessage, type ApplyJournal, type GateSummary } from './applyGate'
 import type { ShellService, ShellRunResult } from './ShellService'
 
 export const BASH_TOOL: LMStudioTool = {
@@ -75,6 +75,8 @@ export interface ShellToolsDeps {
   layers(agent?: AgentIdentity): { blocked: boolean; trusted: boolean; bypassAll: boolean }
   /** Show a dialog; resolves when answered or when it times out (a timeout is a denial). */
   dialog(d: ShellDialog): Promise<DialogAnswer>
+  /** The change journal for one command's apply (3.6); absent: nothing is journaled. */
+  journal?(scope: ShellScope, callId: string): ApplyJournal | undefined
 }
 
 const CHAT_TIMEOUT_MS = 60_000
@@ -139,7 +141,7 @@ export class ShellTools {
     return async (g) => (await this.d.dialog({ kind: 'gate', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { ...g, message: gateMessage(g) } })).approved
   }
 
-  async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number } = {}): Promise<ShellCallResult> {
+  async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number; callId?: string } = {}): Promise<ShellCallResult> {
     if (name === 'bash_request_network') return this.requestNetwork(args, scope)
     if (name !== 'bash') return { ok: false, text: `Unknown shell tool ${name}.` }
     const command = typeof args.command === 'string' ? args.command : ''
@@ -186,10 +188,13 @@ export class ShellTools {
       note = a.userNote
     }
     if (args.restart === true) await this.d.shell.endScope(policy.scope)
+    const { callId, ...io } = o
+    const journal = callId ? this.d.journal?.(scope, callId) : undefined
     const run = await this.d.shell.run(policy, command, {
       ...(typeof args.timeout_ms === 'number' ? { timeoutMs: args.timeout_ms } : {}),
-      ...o,
+      ...io,
       askGate: this.gateAsker(scope),
+      ...(journal ? { journal } : {}),
     })
     // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
     return { ok: true, text: note ? `[User note: "${note}"]\n\n${run.text}` : run.text, run }

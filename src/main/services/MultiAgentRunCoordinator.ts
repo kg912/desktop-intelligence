@@ -640,7 +640,7 @@ export class MultiAgentRunCoordinator {
       if (this.deps.shell && isWorkerShellTool(pause.serverName, pause.toolName)) {
         const access = run.shellAccess?.get(pause.agentId) ?? 'read'
         if (access === 'none') { await reply(false, 'This step has no shell.'); return }
-        const r = await this.deps.shell.call(pause.toolName, pause.args, { ...ctx, writes: access === 'write' ? run.writes.get(pause.agentId) ?? [] : [] })
+        const r = await this.deps.shell.call(pause.toolName, pause.args, { ...ctx, writes: access === 'write' ? run.writes.get(pause.agentId) ?? [] : [], ...(pause.callId ? { callId: pause.callId } : {}) })
         await reply(r.approved, sanitizeToolResult(r.text))
         return
       }

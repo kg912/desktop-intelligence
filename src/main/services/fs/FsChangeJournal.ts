@@ -28,7 +28,8 @@ export interface JournalEntry {
   created: boolean
   /** Hash of the file before the change; null when the run created it. */
   preSha256: string | null
-  postSha256: string
+  /** Hash of the file after the change; null when the change deleted it (agent shell apply, 3.6). */
+  postSha256: string | null
   preSize: number
   added: number
   removed: number
@@ -97,7 +98,7 @@ export class FsChangeJournal {
   }
 
   /** Before the real write: the pre-image blob, then the intent line. Throws a plain Error when it cannot (the edit is refused). */
-  intent(e: { chatId: string; runId: string; agentId: string; tool: string; path: string; pre: Buffer | null; postSha256: string; diff: string; added: number; removed: number }): number {
+  intent(e: { chatId: string; runId: string; agentId: string; tool: string; path: string; pre: Buffer | null; postSha256: string | null; diff: string; added: number; removed: number }): number {
     const preSize = e.pre?.length ?? 0
     if (preSize > this.maxFileBytes) {
       throw new Error(`${e.path} is too large to change in a multi-agent run (the undo journal keeps at most ${fmtBytes(this.maxFileBytes)} per file). Nothing was changed.`)
@@ -130,7 +131,12 @@ export class FsChangeJournal {
     appendLine(join(this.dir(chatId, runId), 'journal.jsonl'), JSON.stringify({ seq, ts: this.now(), state, ...extra }))
   }
 
-  commit(chatId: string, runId: string, seq: number, postSha256: string): void {
+  /** What one more change may hold: the per-file cap and the run's remaining pre-image bytes (3.6 apply gate). */
+  capacity(chatId: string, runId: string): { maxFileBytes: number; remainingBytes: number } {
+    return { maxFileBytes: this.maxFileBytes, remainingBytes: Math.max(0, this.maxRunBytes - this.totals(chatId, runId).bytes) }
+  }
+
+  commit(chatId: string, runId: string, seq: number, postSha256: string | null): void {
     this.mark(chatId, runId, seq, 'commit', { postSha256 })
   }
 
@@ -195,15 +201,15 @@ export class FsChangeJournal {
 
 /** Restores one file through the sandboxed worker when it still hashes to `expected`; 'unchanged' when it hashes to
  *  `unchanged` (an intent whose write never happened); throws with a plain reason otherwise. */
-export type RestoreFn = (path: string, content: Buffer | null, expected: string, unchanged?: string | null) => Promise<'restored' | 'unchanged'>
+export type RestoreFn = (path: string, content: Buffer | null, expected: string | null, unchanged?: string | null) => Promise<'restored' | 'unchanged'>
 
 /**
  * User-initiated revert of a run (never a model tool). Per file, newest change first: restore the pre-image (or remove
  * a created file) only while the file is exactly what that change wrote; otherwise leave it and say why. A crash
  * between intent and commit is resolved here by the file's hash. The restores are not journaled as changes.
  */
-export async function revertRun(journal: FsChangeJournal, chatId: string, runId: string, restore: RestoreFn, paths?: string[]): Promise<{ reverted: string[]; skipped: Array<{ path: string; reason: string }> }> {
-  const live = journal.entries(chatId, runId).filter((e) => e.state === 'commit' || e.state === 'intent')
+export async function revertRun(journal: FsChangeJournal, chatId: string, runId: string, restore: RestoreFn, paths?: string[], only?: (e: JournalEntry) => boolean): Promise<{ reverted: string[]; skipped: Array<{ path: string; reason: string }> }> {
+  const live = journal.entries(chatId, runId).filter((e) => (e.state === 'commit' || e.state === 'intent') && (!only || only(e)))
   const files = [...new Set(live.map((e) => e.path))].filter((p) => !paths || paths.includes(p))
   const reverted: string[] = []
   const skipped: Array<{ path: string; reason: string }> = []

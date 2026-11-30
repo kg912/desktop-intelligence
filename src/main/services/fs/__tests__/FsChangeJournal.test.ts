@@ -55,7 +55,7 @@ const opts = (a?: FsActor) => ({ chatId: 'c1', ...(a ? { actor: a } : {}) })
 const F = () => join(root, 'a.txt')
 const read = (a?: FsActor, p = F()) => svc.call('fs_read', { path: p }, opts(a))
 const edit = (a: FsActor | undefined, from: string, to: string, p = F()) => svc.call('fs_edit', { path: p, old_string: from, new_string: to }, opts(a))
-const restoreVia = (chatId: string) => (path: string, content: Buffer | null, expected: string, unchanged?: string | null) => svc.restore(chatId, path, content, expected, unchanged)
+const restoreVia = (chatId: string) => (path: string, content: Buffer | null, expected: string | null, unchanged?: string | null) => svc.restore(chatId, path, content, expected, unchanged)
 const fail = async (p: Promise<unknown>): Promise<string> => {
   try {
     await p

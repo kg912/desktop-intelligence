@@ -146,7 +146,7 @@ describe('workerShellTools bridge', () => {
     expect(tools.call).not.toHaveBeenCalled()
     const ok = createWorkerShellBridge({ tools, authorize: () => ({ trusted: false }) })
     expect(await ok.call('bash', { command: 'ls' }, ctx)).toEqual({ approved: true, text: 'ran' })
-    expect(tools.call).toHaveBeenCalledWith('bash', { command: 'ls' }, { chatId: 'c', runId: 'r', agentId: 'a', role: 'Coder', model: 'm', writes: ['/w'], hitlTimeoutMs: 1000 })
+    expect(tools.call).toHaveBeenCalledWith('bash', { command: 'ls' }, { chatId: 'c', runId: 'r', agentId: 'a', role: 'Coder', model: 'm', writes: ['/w'], hitlTimeoutMs: 1000 }, {})
     expect(ok.schemas().map((s) => s.function.name)).toEqual(['builtin__bash'])
     expect([isWorkerShellTool('builtin', 'bash'), isWorkerShellTool('bash', 'bash'), isWorkerShellTool('builtin', 'fs_read')]).toEqual([true, false, false])
   })

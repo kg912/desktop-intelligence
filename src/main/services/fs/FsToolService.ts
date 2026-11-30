@@ -287,7 +287,7 @@ export class FsToolService {
    * The change journal's revert (spec 3.9): put a file back through the worker's internal restore op, after the usual
    * main-process write check against the chat's grants. Not reachable from any tool name.
    */
-  async restore(chatId: string, path: string, content: Buffer | null, expectedSha256: string, unchangedSha256?: string | null): Promise<'restored' | 'unchanged'> {
+  async restore(chatId: string, path: string, content: Buffer | null, expectedSha256: string | null, unchangedSha256?: string | null): Promise<'restored' | 'unchanged'> {
     this.assertAvailable()
     const r = resolveTarget(path, this.o.policyDeps)
     if (!r.ok) throw new FsToolError(r.reason)

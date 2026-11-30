@@ -189,3 +189,18 @@ describe('the apply gate dialog', () => {
     expect(dialogs).toEqual([{ kind: 'gate', chatId: 'c1', timeoutMs: 300_000, args: { root: '/r', why: 'deletes', created: 0, modified: 0, deleted: 25, paths: ['a'], message: 'This command would delete 25 files in /r. Nothing is applied until you approve.' } }])
   })
 })
+
+describe('the change journal (3.6)', () => {
+  it('each command asks for its call\'s journal with the scope and call id, and passes it to the service', async () => {
+    const { tools, shell } = setup({ settings: { shellApproval: 'auto-in-sandbox' } })
+    const seen: unknown[] = []
+    ;(tools as unknown as { d: ShellToolsDeps }).d.journal = (scope, callId) => { seen.push([scope, callId]); return { before: async () => ({ ok: true }), after: () => {} } }
+    const run = shell.run.bind(shell)
+    const opts: unknown[] = []
+    shell.run = (p, c, o) => { opts.push(o.journal !== undefined); return run(p, c, o) }
+    await tools.call('bash', { command: 'true', description: 'x' }, chat, { callId: 'call_9' })
+    await tools.call('bash', { command: 'true', description: 'x' }, chat)
+    expect([seen, opts]).toEqual([[[chat, 'call_9']], [true, false]])
+  })
+})
+

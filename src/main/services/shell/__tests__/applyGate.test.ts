@@ -97,13 +97,13 @@ describe('gatedApply', () => {
     const { real, copy, staged, root } = await setup(10)
     writeFileSync(join(copy, 'f', '0001.txt'), 'x'); later(join(copy, 'f', '0001.txt'))
     const asked: GateSummary[] = []
-    const journal = async () => ({ ok: false as const, reason: 'over the undo cap', undoBytes: 70 * 1024 * 1024 })
-    const denied = await gatedApply(staged, await planApply(staged, root, opts), { thresholds: T, beforeWrite: journal, ask: async (s) => { asked.push(s); return false } })
+    const journal = { before: async () => ({ ok: false as const, reason: 'over the undo cap', undoBytes: 70 * 1024 * 1024 }), after: () => {} }
+    const denied = await gatedApply(staged, await planApply(staged, root, opts), { thresholds: T, journal, ask: async (s) => { asked.push(s); return false } })
     expect([denied.gate, asked[0].why, asked[0].undoBytes, gateMessage(asked[0])]).toEqual(['denied', 'undo', 70 * 1024 * 1024, `70 MB of changes in ${root.realPath} cannot be undone. Nothing is applied until you approve.`])
     expect(readFileSync(join(real, 'f', '0001.txt'), 'utf8')).toBe('1\n')
     expect(readFileSync(join(copy, 'f', '0001.txt'), 'utf8')).toBe('1\n')
     writeFileSync(join(copy, 'f', '0001.txt'), 'y'); later(join(copy, 'f', '0001.txt'))
-    const ok = await gatedApply(staged, await planApply(staged, root, opts), { thresholds: T, beforeWrite: journal, ask: async () => true })
+    const ok = await gatedApply(staged, await planApply(staged, root, opts), { thresholds: T, journal, ask: async () => true })
     expect([ok.gate, ok.modified]).toEqual(['approved', ['f/0001.txt']])
     expect(readFileSync(join(real, 'f', '0001.txt'), 'utf8')).toBe('y')
   })
@@ -111,7 +111,7 @@ describe('gatedApply', () => {
   it('a journal failure that is not about size applies nothing and reports it', async () => {
     const { real, copy, staged, root } = await setup(10)
     writeFileSync(join(copy, 'f', '0001.txt'), 'x'); later(join(copy, 'f', '0001.txt'))
-    const r = await gatedApply(staged, await planApply(staged, root, opts), { thresholds: T, beforeWrite: async () => ({ ok: false, reason: 'The undo log could not be written.' }), ask: async () => { throw new Error('must not ask') } })
+    const r = await gatedApply(staged, await planApply(staged, root, opts), { thresholds: T, journal: { before: async () => ({ ok: false, reason: 'The undo log could not be written.' }), after: () => {} }, ask: async () => { throw new Error('must not ask') } })
     expect(r).toEqual({ created: [], modified: [], deleted: [], failed: [{ path: '*', reason: 'The undo log could not be written.' }] })
     expect(readFileSync(join(real, 'f', '0001.txt'), 'utf8')).toBe('1\n')
   })

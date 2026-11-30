@@ -7,7 +7,7 @@
 import { join } from 'path'
 import { promises as fsp } from 'fs'
 import type { ApplyGateThresholds } from './shellPolicy'
-import { executeApply, journalItems, type ApplyPlan, type ApplyResult, type ExecuteOptions } from './workspaceApply'
+import { executeApply, journalItems, type ApplyPlan, type ApplyResult, type ExecuteOptions, type JournalItem } from './workspaceApply'
 import { copyEntry, statEntry, type StagedRoot } from './workspaceStage'
 
 export interface GateSummary {
@@ -59,10 +59,16 @@ export async function discardCopy(staged: StagedRoot, plan: ApplyPlan): Promise<
   }
 }
 
+/** The change journal around one root's apply (3.6): pre-images before, commit or abort after. */
+export interface ApplyJournal {
+  before(items: JournalItem[]): Promise<{ ok: true } | { ok: false; reason: string; undoBytes?: number }>
+  after(r: ApplyResult, root: string): void
+}
+
 export interface GatedOptions {
   thresholds: ApplyGateThresholds
   ask: (s: GateSummary) => Promise<boolean>
-  beforeWrite?: ExecuteOptions['beforeWrite']
+  journal?: ApplyJournal
   tempLog?: ExecuteOptions['tempLog']
 }
 
@@ -75,14 +81,16 @@ export async function gatedApply(staged: StagedRoot, plan: ApplyPlan, o: GatedOp
     if (!(await o.ask(s))) return deny()
     gate = 'approved'
   }
-  if (plan.changes.length && o.beforeWrite) {
-    const j = await o.beforeWrite(journalItems(plan))
+  let journaled = false
+  if (plan.changes.length && o.journal) {
+    const j = await o.journal.before(journalItems(plan, staged))
     if (!j.ok) {
       if (j.undoBytes === undefined) return { ...none, failed: [{ path: '*', reason: j.reason }] }
       if (!(await o.ask(summary(plan, 'undo', j.undoBytes)))) return deny()
       gate = 'approved'
-    }
+    } else journaled = true
   }
   const r = await executeApply(staged, plan, o.tempLog ? { tempLog: o.tempLog } : {})
+  if (journaled) o.journal!.after(r, plan.root.realPath)
   return gate ? { ...r, gate } : r
 }

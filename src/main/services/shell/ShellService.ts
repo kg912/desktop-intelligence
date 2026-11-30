@@ -13,8 +13,8 @@ import type { ShellPolicy } from './shellPolicy'
 import { sq } from './shellPolicy'
 import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
 import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
-import { planApply, type ApplyLimits, type ExecuteOptions } from './workspaceApply'
-import { gatedApply, type GateSummary } from './applyGate'
+import { planApply, type ApplyLimits } from './workspaceApply'
+import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 
 export const MAX_EXEC_CALLS_PER_AGENT = 60
 export const MAX_EXEC_CALLS_PER_RUN = 240
@@ -45,8 +45,8 @@ export interface RunOptions {
   outputLimit?: number
   /** The apply gate's dialog (HITL, with its auto-deny). Absent: a gated command applies nothing. */
   askGate?: (s: GateSummary) => Promise<boolean>
-  /** The journal (U16): records pre-images before apply writes anything. */
-  beforeWrite?: ExecuteOptions['beforeWrite']
+  /** The change journal (3.6): pre-images before apply writes anything, commit or abort after. */
+  journal?: ApplyJournal
 }
 
 export interface AppliedRoot { root: string; created: string[]; modified: string[]; deleted: string[] }
@@ -265,7 +265,7 @@ export class ShellService {
       const r = await gatedApply(staged, plan, {
         thresholds: scope.policy.applyGate,
         ask: async (s) => { asked.value = true; return ask(s) },
-        ...(o.beforeWrite ? { beforeWrite: o.beforeWrite } : {}),
+        ...(o.journal ? { journal: o.journal } : {}),
         tempLog: this.tempLog,
       })
       if (r.gate === 'denied') {

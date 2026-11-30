@@ -21,7 +21,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U13 | done | 3.4.72, 3.4.73 | a: `shellTools.ts`, `authorizeWorkerExec` / `shellLayers` / `shellDialog`; b: `workerShellTools.ts`, coordinator routing and shell lifecycle, `shellInstance.ts` (Seatbelt backend only; VM not ready until U15), launch sweep and quit |
 | U14 | done | 3.4.74 | `ShellRunContext` in `fs.shell`; planner and worker SHELL paragraphs; per-step `shell` access; D10 rounds via `shellToolRounds`; follow-ups without the shell; coordinator sends `fs.shell` (only with file access, recorded) |
 | U15 | waiting | | `VmShellBackend.ts`: waits on Phase 0b decisions and dependency approval |
-| U16 | todo | | journal through apply, undo |
+| U16 | done | 3.4.75 | `shellJournal.ts` (pre-images, call attribution, cap → gate, commit/abort), `revertShellCall`; wired for runs and single chat (`commands`); `revertShellCommand` (IPC and UI in U22). Not covered: the Seatbelt journal of 3.6B (no unit in Appendix A) |
 | U17 | todo | | `ChatService.ts` integration |
 | U18 | todo | | jobs |
 | U19 | todo | | terminals |
