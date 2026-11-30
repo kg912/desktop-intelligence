@@ -5,7 +5,9 @@
 // (spike, agent-shell-spikes.md). Anything else at that path is refused, never followed or replaced.
 
 import { lstatSync, mkdirSync, chmodSync, readlinkSync, symlinkSync } from 'fs'
-import { join } from 'path'
+import { join, sep } from 'path'
+import { createRequire } from 'module'
+import { pathToFileURL } from 'url'
 
 export const MSB_HOME_MAX = 53
 const LINK_NAME = '.di-vm'
@@ -26,9 +28,16 @@ export function ensureMsbHome(home: string, userData: string): { ok: true; msbHo
 type Microsandbox = typeof import('microsandbox')
 let loaded: Promise<Microsandbox> | null = null
 
+/**
+ * In a packaged app the SDK resolves inside app.asar, Electron's fs says msb exists there, and the SDK hands that
+ * path to the engine, which then finds no libkrunfw beside it (only app.asar.unpacked holds real files). So the SDK
+ * is loaded from the unpacked copy, where every path it computes is real. Unchanged in development.
+ */
+export const unpackedEntry = (resolved: string): string => resolved.replace(`${sep}app.asar${sep}`, `${sep}app.asar.unpacked${sep}`)
+
 /** Load the SDK once, with MSB_HOME set first (the native layer reads it at its first call). */
 export function loadMicrosandbox(msbHome: string): Promise<Microsandbox> {
   process.env.MSB_HOME = msbHome
-  loaded ??= (async () => await import('microsandbox'))()
+  loaded ??= import(/* @vite-ignore */ pathToFileURL(unpackedEntry(createRequire(__filename).resolve('microsandbox'))).href) as Promise<Microsandbox>
   return loaded
 }

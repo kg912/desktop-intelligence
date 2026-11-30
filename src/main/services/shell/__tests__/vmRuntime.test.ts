@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { ensureMsbHome, MSB_HOME_MAX } from '../vmRuntime'
+import { ensureMsbHome, MSB_HOME_MAX, unpackedEntry } from '../vmRuntime'
 
 let base = ''
 afterEach(() => { if (base) rmSync(base, { recursive: true, force: true }); base = '' })
@@ -55,6 +55,14 @@ describe('section 6: microsandbox is loaded lazily', () => {
     }
     walk(join(__dirname, '..', '..', '..', '..'))
     expect(hits).toEqual([])
-    expect(readFileSync(join(__dirname, '..', 'vmRuntime.ts'), 'utf8')).toContain("await import('microsandbox')")
+    expect(readFileSync(join(__dirname, '..', 'vmRuntime.ts'), 'utf8')).toContain("resolve('microsandbox')")
+  })
+})
+
+describe('packaged: the SDK loads from app.asar.unpacked', () => {
+  it('rewrites an app.asar path and leaves a development path alone', () => {
+    const r = '/Applications/Desktop Intelligence.app/Contents/Resources/app.asar/node_modules/microsandbox/dist/index.js'
+    expect(unpackedEntry(r)).toBe('/Applications/Desktop Intelligence.app/Contents/Resources/app.asar.unpacked/node_modules/microsandbox/dist/index.js')
+    expect(unpackedEntry('/src/app/node_modules/microsandbox/dist/index.js')).toBe('/src/app/node_modules/microsandbox/dist/index.js')
   })
 })
