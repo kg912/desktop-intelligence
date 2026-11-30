@@ -1531,7 +1531,7 @@ export class ChatService {
     // ── Build base messages ────────────────────────────────────────
     const projectContext = await singleChatProjectContext(payload.chatId ?? "", appSettings, isMtplx);
     // Agent shell (3.5): offered only when ShellTools offers it; never in MTPLX lite mode (payload weight, like web_fetch).
-    const shellSchemas = isMtplx ? [] : shellTools.schemas();
+    const shellSchemas = isMtplx ? [] : shellTools.schemas({ chatId: payload.chatId ?? "" });
     const shellPart = shellSchemas.length ? shellTools.systemPart(payload.chatId ?? "") : null;
     // Skills (SKILLS spec §04, §16): the index lists skills whose required tools are offered this turn. Empty index
     // → no SKILLS block and no load_skill tool, so the request is byte-identical to one without the framework.

@@ -107,3 +107,12 @@ def test_no_shell_no_paragraph_and_follow_ups_never_get_the_shell():
     names = [t["name"] for t in s.follow_up_tools(s.Run("y", request()))]
     assert "builtin__bash" not in names and "builtin__bash_request_network" not in names
     assert "builtin__fs_edit" not in names and "builtin__fs_read" in names
+
+
+def test_jobs_on_adds_the_background_line_for_workers_and_planner():
+    r, planner, workers = capture(PLAN, {**SHELL, "jobs": True})
+    assert "servers and watchers go in background jobs and are stopped before the step ends" in planner["messages"][0]["content"]
+    assert "- Servers and watchers: bash with background: true; read them with bash_output and stop them with bash_kill before you finish." in workers["1.1"]["messages"][0]["content"]
+    r2, _, workers2 = capture(PLAN)
+    assert "bash_output" not in workers2["1.1"]["messages"][0]["content"]
+

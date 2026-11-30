@@ -22,7 +22,7 @@ export interface WorkerShellCallContext extends MultiAgentToolContext {
 
 export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 'schemas'>; authorize: (ctx: MultiAgentToolContext) => { trusted: boolean } }) {
   return {
-    schemas: (): LMStudioTool[] => toWorkerShellSchemas(d.tools.schemas()),
+    schemas: (): LMStudioTool[] => toWorkerShellSchemas(d.tools.schemas('worker')),
     async call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string }> {
       try {
         d.authorize(ctx)

@@ -48,7 +48,46 @@ export const BASH_REQUEST_NETWORK_TOOL: LMStudioTool = {
   },
 }
 
-export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network'])
+/** `bash` with `background` when jobs are on (D14). */
+export function bashTool(background: boolean): LMStudioTool {
+  if (!background) return BASH_TOOL
+  const p = BASH_TOOL.function.parameters as { properties: Record<string, unknown> }
+  return {
+    ...BASH_TOOL,
+    function: {
+      ...BASH_TOOL.function,
+      parameters: { ...BASH_TOOL.function.parameters, properties: { ...p.properties, background: { type: 'boolean', description: 'Start the command as a background job (servers, watchers, long builds) and return at once with a job id.' } } },
+    },
+  } as LMStudioTool
+}
+
+export const BASH_OUTPUT_TOOL: LMStudioTool = {
+  type: 'function',
+  function: {
+    name: 'bash_output',
+    description: 'Read new output of a background job (since your last read, or from a cursor) and its state. wait_ms waits up to that long for new output or the exit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        job_id: { type: 'string', description: 'The job id bash returned.' },
+        cursor: { type: 'number', description: 'Read from this position (from a previous result); default: since the last read.' },
+        wait_ms: { type: 'number', description: 'Wait up to this many milliseconds (at most 30000) for new output or the exit.' },
+      },
+      required: ['job_id'],
+    },
+  },
+}
+
+export const BASH_KILL_TOOL: LMStudioTool = {
+  type: 'function',
+  function: {
+    name: 'bash_kill',
+    description: 'Stop a background job and everything it started.',
+    parameters: { type: 'object', properties: { job_id: { type: 'string', description: 'The job id bash returned.' } }, required: ['job_id'] },
+  },
+}
+
+export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network', 'bash_output', 'bash_kill'])
 
 export interface ChatScope { chatId: string }
 export interface AgentScope { chatId: string; runId: string; agentId: string; role: string; model: string; writes: string[]; hitlTimeoutMs: number }
@@ -56,7 +95,7 @@ export type ShellScope = ChatScope | AgentScope
 const isAgent = (s: ShellScope): s is AgentScope => 'runId' in s
 
 export type ShellDialog =
-  | { kind: 'command'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { command: string; description: string; isolation: ShellIsolation; network: string; writeScope: string[]; decidedBy: string; pattern: string | null } }
+  | { kind: 'command'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { command: string; description: string; isolation: ShellIsolation; network: string; writeScope: string[]; decidedBy: string; pattern: string | null; background?: true } }
   | { kind: 'isolation'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { message: string } }
   | { kind: 'network'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { hosts: string[]; reason: string } }
   | { kind: 'gate'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: GateSummary & { message: string } }
@@ -96,11 +135,15 @@ export class ShellTools {
 
   constructor(private readonly d: ShellToolsDeps) {}
 
-  /** Offering rules (3.1): the shell is on and the backend of the selected profile is ready. */
-  schemas(): LMStudioTool[] {
+  /**
+   * Offering rules (3.1): the shell is on and the backend of the selected profile is ready. bash_output and bash_kill:
+   * in a chat only while it has a job; for workers whenever jobs are on (a run's tool list is fixed at its start).
+   */
+  schemas(scope?: ChatScope | 'worker'): LMStudioTool[] {
     const s = this.d.settings()
     if (!s.shell || !this.d.ready(s.shellIsolation).ok) return []
-    return [BASH_TOOL, ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : [])]
+    const jobs = s.shellBackground && (scope === 'worker' || (!!scope && this.d.shell.jobCount(this.key(scope)) > 0))
+    return [bashTool(s.shellBackground), ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : []), ...(jobs ? [BASH_OUTPUT_TOOL, BASH_KILL_TOOL] : [])]
   }
 
   private group(scope: ShellScope): string {
@@ -145,12 +188,15 @@ export class ShellTools {
 
   async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number; callId?: string } = {}): Promise<ShellCallResult> {
     if (name === 'bash_request_network') return this.requestNetwork(args, scope)
+    if (name === 'bash_output' || name === 'bash_kill') return this.jobTool(name, args, scope)
     if (name !== 'bash') return { ok: false, text: `Unknown shell tool ${name}.` }
     const command = typeof args.command === 'string' ? args.command : ''
     const description = typeof args.description === 'string' ? args.description.trim() : ''
     if (!command.trim() || !description) return { ok: false, text: 'bash needs a non-empty "command" and a one-sentence "description".' }
     const s = this.d.settings()
     if (!s.shell) return { ok: false, text: 'The shell is off in Settings.' }
+    const background = args.background === true
+    if (background && !s.shellBackground) return { ok: false, text: 'Background jobs are off in Settings; run the command in the foreground or ask the user.' }
     const group = this.group(scope)
     const isolation = this.profile.get(group) ?? s.shellIsolation
     const ready = this.d.ready(isolation)
@@ -188,7 +234,7 @@ export class ShellTools {
         chatId: scope.chatId,
         ...this.identity(scope),
         timeoutMs: this.commandTimeout(scope),
-        args: { command, description, isolation, network: policy.network.mode, writeScope, decidedBy: decision.reason, pattern },
+        args: { command, description, isolation, network: policy.network.mode, writeScope, decidedBy: decision.reason, pattern, ...(background ? { background: true } : {}) },
       })
       if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
       if (a.alwaysAllow && pattern) this.chatAllow.set(scope.chatId, [...(this.chatAllow.get(scope.chatId) ?? []), pattern])
@@ -202,9 +248,21 @@ export class ShellTools {
       ...io,
       askGate: this.gateAsker(scope),
       ...(journal ? { journal } : {}),
+      ...(background ? { background: true, description } : {}),
     })
     // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
     return { ok: true, text: note ? `[User note: "${note}"]\n\n${run.text}` : run.text, run }
+  }
+
+  /** bash_output and bash_kill (3.2.6): never prompt; a blocked agent is still refused. */
+  private async jobTool(name: string, args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {
+    const id = typeof args.job_id === 'string' ? args.job_id.trim() : ''
+    if (!id) return { ok: false, text: `${name} needs a "job_id".` }
+    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    const key = this.key(scope)
+    return name === 'bash_kill'
+      ? this.d.shell.killJob(key, id)
+      : this.d.shell.readJob(key, id, typeof args.cursor === 'number' ? args.cursor : undefined, typeof args.wait_ms === 'number' ? Math.max(0, Math.min(30_000, args.wait_ms)) : 0)
   }
 
   private async requestNetwork(args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {

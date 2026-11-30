@@ -15,6 +15,7 @@ import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
 import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
 import { planApply, type ApplyLimits } from './workspaceApply'
 import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
+import { JobTable } from './JobTable'
 
 export const MAX_EXEC_CALLS_PER_AGENT = 60
 export const MAX_EXEC_CALLS_PER_RUN = 240
@@ -35,6 +36,8 @@ export interface ShellServiceDeps {
   stageLimits?: { maxFiles?: number; maxByteCopy?: number }
   applyLimits?: ApplyLimits
   trace?: (e: Record<string, unknown>) => void
+  /** Background job lifetime (3.2.6): 30 minutes by default. */
+  jobLifetimeMs?: number
 }
 
 export interface RunOptions {
@@ -47,6 +50,9 @@ export interface RunOptions {
   askGate?: (s: GateSummary) => Promise<boolean>
   /** The change journal (3.6): pre-images before apply writes anything, commit or abort after. */
   journal?: ApplyJournal
+  /** D14: start the command as a background job in this scope's shell instead of waiting for it. */
+  background?: boolean
+  description?: string
 }
 
 export interface AppliedRoot { root: string; created: string[]; modified: string[]; deleted: string[] }
@@ -87,7 +93,16 @@ export class ShellService {
   private readonly pendingHosts = new Map<string, string[]>()
   private tempLogChain: Promise<void> = Promise.resolve()
 
-  constructor(private readonly d: ShellServiceDeps) {}
+  private readonly jobs: JobTable
+
+  constructor(private readonly d: ShellServiceDeps) {
+    this.jobs = new JobTable({ maxJobs: 4, lifetimeMs: d.jobLifetimeMs ?? 30 * 60_000, ringChars: 1024 * 1024, readChars: 30_000 })
+  }
+
+  /** Live background jobs of a scope (offering of bash_output / bash_kill; idle stop). */
+  jobCount(key: string): number {
+    return this.jobs.count(key)
+  }
 
   /** Scope folder: a hash of the key (keys hold chat and run ids); 0700 like its parent. */
   private dirFor(key: string): string {
@@ -209,6 +224,7 @@ export class ShellService {
       if (scope.cwd) await scope.handle.exec(`cd ${sq(scope.cwd)}`, { timeoutMs: 10_000 })
     }
     if (scope.note) { pre.push(scope.note); scope.note = null }
+    pre.push(...this.jobs.exitLines(scope.key))
     for (const [real, staged] of scope.staged) {
       const guest = policy.roots.find((r) => r.realPath === real)!.guestPath
       const pulled = await pullRoot(staged, this.stageOptions(policy))
@@ -216,6 +232,16 @@ export class ShellService {
     }
     const timeoutMs = Math.min(600_000, Math.max(1000, o.timeoutMs ?? policy.limits.commandTimeoutMs))
     const started = Date.now()
+    if (o.background) {
+      const j = await this.jobs.start(scope.key, scope.handle, command, policy.limits.maxJobs)
+      const after = await this.apply(scope, o)
+      const line = j.ok
+        ? `Started job ${j.jobId}${o.description ? ` (${o.description})` : ''}. Read its output with bash_output { "job_id": "${j.jobId}" }; stop it with bash_kill.`
+        : j.reason
+      this.d.trace?.({ type: 'shell_job', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, ...(j.ok ? { jobId: j.jobId, state: 'running' } : { refused: j.reason }) })
+      this.armIdle(scope)
+      return { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, ...(after.gate ? { gate: after.gate } : {}) }
+    }
     const r = await scope.handle.exec(command, { timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.onOutput ? { onOutput: o.onOutput } : {}), ...(o.outputLimit ? { outputLimit: o.outputLimit } : {}) })
     if (r.exitCode !== null) scope.cwd = r.cwd
     const lines = [...pre]
@@ -313,7 +339,25 @@ export class ShellService {
 
   private armIdle(scope: Scope): void {
     const ms = runOf(scope.key) ? this.d.idleMs.run : this.d.idleMs.chat
-    scope.idle = setTimeout(() => void this.stopIdle(scope), ms)
+    // A running background job keeps its shell (a dev server between commands is not idle).
+    scope.idle = setTimeout(() => (this.jobs.count(scope.key) > 0 ? this.armIdle(scope) : void this.stopIdle(scope)), ms)
+  }
+
+  /** bash_output (3.2.6): never prompts; exit lines of other jobs first. */
+  async readJob(key: string, jobId: string, cursor?: number, waitMs?: number): Promise<{ ok: boolean; text: string }> {
+    const r = await this.jobs.read(key, jobId, cursor, waitMs)
+    if (!r.ok) return { ok: false, text: r.reason }
+    const lines = [...this.jobs.exitLines(key), `job ${jobId}: ${r.state}; next cursor ${r.cursor}`, ...(r.dropped ? ['[... older output was dropped ...]'] : [])]
+    const body = r.output ? (r.output.endsWith('\n') ? r.output : `${r.output}\n`) : '(no new output)\n'
+    return { ok: true, text: `${lines.join('\n')}\n${body}` }
+  }
+
+  /** bash_kill (3.2.6): never prompts. */
+  async killJob(key: string, jobId: string): Promise<{ ok: boolean; text: string }> {
+    const r = await this.jobs.kill(key, jobId)
+    if (!r.ok) return { ok: false, text: r.reason }
+    this.d.trace?.({ type: 'shell_job', scope: key, agentId: agentOf(key), jobId, state: r.state })
+    return { ok: true, text: [...this.jobs.exitLines(key), `job ${jobId}: ${r.state}`].join('\n') + '\n' }
   }
 
   private async stopIdle(scope: Scope): Promise<void> {
@@ -330,6 +374,7 @@ export class ShellService {
     this.scopes.delete(key)
     this.pendingHosts.delete(key)
     if (s.idle) clearTimeout(s.idle)
+    await this.jobs.endScope(key)
     await s.handle?.kill()
     if (s.hasSlot) this.release()
     await fsp.rm(s.dir, { recursive: true, force: true })
