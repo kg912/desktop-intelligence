@@ -9,7 +9,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U1 | done | 3.4.60 | `buildShellPolicy` (neutral `ShellPolicy`, hash), `shellScopeKey`, `isBareHostName`; v1 `buildShellSpec` unchanged |
 | U2 | done | 3.4.62 | `ShellBackend` / `ShellHandle` (mounts at start; jobs and ptys stream to sinks; the job ring and `readJob` belong to JobTable, U18), `FakeShellBackend` |
 | U3 | done | 3.4.61 | `frameCommand` (builtin printf), `FrameParser` (streams, holds a possible frame prefix), `OutputCap` / `capOutput` |
-| U4 | todo | | `ShellSession.ts` (interrupted in row 486; the v2 goal schedules it again) |
+| U4 | done | 3.4.63 | `ShellSession.ts` over an injected process (ChildProcess or a VM adapter); the parked test returned unchanged (14) plus 6; written once, no interruption this time |
 | U5 | todo | | `SeatbeltShellBackend.ts` |
 | U6 | todo | | `workspaceStage.ts` |
 | U7 | todo | | `workspaceApply.ts` |
