@@ -7,7 +7,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 |---|---|---|---|
 | Phase 0b | blocked-decision | (this commit) | Spikes done (`agent-shell-spikes.md`, "VM"); no escape. Needs the user: dependency shape (0.8.3 + platform package, or 0.7.16), `MSB_HOME` location (≤ 53 bytes), guest image source; DMG clean-account proof and packaged-app run not run (need the dependency and a clean account). |
 | U1 | done | 3.4.60 | `buildShellPolicy` (neutral `ShellPolicy`, hash), `shellScopeKey`, `isBareHostName`; v1 `buildShellSpec` unchanged |
-| U2 | todo | | `ShellBackend.ts`, `FakeShellBackend.ts` |
+| U2 | done | 3.4.62 | `ShellBackend` / `ShellHandle` (mounts at start; jobs and ptys stream to sinks; the job ring and `readJob` belong to JobTable, U18), `FakeShellBackend` |
 | U3 | done | 3.4.61 | `frameCommand` (builtin printf), `FrameParser` (streams, holds a possible frame prefix), `OutputCap` / `capOutput` |
 | U4 | todo | | `ShellSession.ts` (interrupted in row 486; the v2 goal schedules it again) |
 | U5 | todo | | `SeatbeltShellBackend.ts` |
