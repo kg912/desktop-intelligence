@@ -186,17 +186,18 @@ describe('ShellService: caps, scopes and the fair queue', () => {
   })
 
   it('X35 at the service level: with a cap of 3 and 8 scopes, the 4th waits and boots in order as slots free; a wait over the limit fails plainly', async () => {
-    const { svc, policy } = world({ maxLive: 3, queueTimeoutMs: 200 })
+    const { svc, vm, policy } = world({ maxLive: 3, queueTimeoutMs: 200 })
     for (let i = 1; i <= 3; i++) await svc.run(policy(`chat:c${i}`), 'true', {})
-    const order: number[] = []
-    const waiting = [4, 5, 6].map((i) => svc.run(policy(`chat:c${i}`), 'true', {}).then(() => order.push(i)))
+    // The property is boot order (the queue's), not completion order (that depends on each scope's staging time).
+    const waiting = [4, 5, 6].map((i) => svc.run(policy(`chat:c${i}`), 'true', {}))
     await new Promise((r) => setTimeout(r, 20))
     expect(svc.waitingCount()).toBe(3)
-    await svc.endScope('chat:c1')
-    await svc.endScope('chat:c2')
-    await svc.endScope('chat:c3')
-    await Promise.all(waiting)
-    expect(order).toEqual([4, 5, 6])
+    // One slot at a time: the waiter that called first must get it (else it times out with the busy text).
+    for (let k = 0; k < 3; k++) {
+      await svc.endScope(`chat:c${k + 1}`)
+      expect((await waiting[k]).text).toBe('exit 0 in /work/app\n')
+    }
+    expect(vm.starts.slice(3).map((x) => x.policy.scope)).toEqual(['chat:c4', 'chat:c5', 'chat:c6'])
     const late = await svc.run(policy('chat:c7'), 'true', {})
     expect(late.text).toBe('All 3 shells are busy and none came free within 0 s. Try again shortly.\n')
   })

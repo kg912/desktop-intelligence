@@ -5,7 +5,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 
 | Unit | Status | Commit | Note |
 |---|---|---|---|
-| Phase 0b | blocked-decision | (this commit) | Spikes done (`agent-shell-spikes.md`, "VM"); no escape. Needs the user: dependency shape (0.8.3 + platform package, or 0.7.16), `MSB_HOME` location (≤ 53 bytes), guest image source; DMG clean-account proof and packaged-app run not run (need the dependency and a clean account). |
+| Phase 0b | done | 3.4.79 | Spikes done (`agent-shell-spikes.md`, "VM"). User decisions 2026-11-30 recorded in D19: pinned pair microsandbox@0.8.3 + platform package; image derived locally from a digest-pinned base and patched; MSB_HOME via a short symlink. Remaining spikes for U15: symlink socket path, setuid removal by patching. User step: clean-account DMG install check. B4 third-party run: not run (skipped by the user). |
 | U1 | done | 3.4.60 | `buildShellPolicy` (neutral `ShellPolicy`, hash), `shellScopeKey`, `isBareHostName`; v1 `buildShellSpec` unchanged |
 | U2 | done | 3.4.62 | `ShellBackend` / `ShellHandle` (mounts at start; jobs and ptys stream to sinks; the job ring and `readJob` belong to JobTable, U18), `FakeShellBackend` |
 | U3 | done | 3.4.61 | `frameCommand` (builtin printf), `FrameParser` (streams, holds a possible frame prefix), `OutputCap` / `capOutput` |
@@ -20,7 +20,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U12 | done | 3.4.71 | `ShellService` (scopes, staging, pull/apply/gate per command, caps 60/240, FIFO cap queue, idle stop, end of scope/chat/run, launch sweep with a temp-file log); `kept` set for unapplied guest changes |
 | U13 | done | 3.4.72, 3.4.73 | a: `shellTools.ts`, `authorizeWorkerExec` / `shellLayers` / `shellDialog`; b: `workerShellTools.ts`, coordinator routing and shell lifecycle, `shellInstance.ts` (Seatbelt backend only; VM not ready until U15), launch sweep and quit |
 | U14 | done | 3.4.74 | `ShellRunContext` in `fs.shell`; planner and worker SHELL paragraphs; per-step `shell` access; D10 rounds via `shellToolRounds`; follow-ups without the shell; coordinator sends `fs.shell` (only with file access, recorded) |
-| U15 | waiting | | `VmShellBackend.ts`: waits on Phase 0b decisions and dependency approval |
+| U15 | todo | | `VmShellBackend.ts`: decisions in; first the two spikes (symlink MSB_HOME, setuid removal by patching) |
 | U16 | done | 3.4.75 | `shellJournal.ts` (pre-images, call attribution, cap → gate, commit/abort), `revertShellCall`; wired for runs and single chat (`commands`); `revertShellCommand` (IPC and UI in U22). Not covered: the Seatbelt journal of 3.6B (no unit in Appendix A) |
 | U17 | done | 3.4.76 | ChatService: shell schemas after the file tools (not in MTPLX lite), SHELL part after FILE ACCESS, dispatch (native and mid-stream) through ShellTools with the turn signal and call id, `CHAT_STREAM_TOOL_OUTPUT`; chat delete ends the shell. Acceptance run (real provider) not run: VM not ready, keys are the user's |
 | U18 | done | 3.4.78 | `JobTable.ts` (1 MB ring, cursor, cap, lifetime, exit lines), `bash { background }`, `bash_output`, `bash_kill` (never prompt), idle stop deferred while jobs run, jobs end with the scope; dev-server acceptance not run (needs the VM; Seatbelt forbids binding) |
