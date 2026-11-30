@@ -10,7 +10,7 @@ import { basename } from 'path'
 import type { SandboxRunSpec } from '../sandbox/types'
 import type { FsGrant } from '../fs/pathPolicy'
 import { isInside } from '../fs/pathPolicy'
-import { isBareHostName, type ShellApprovalMode, type ShellIsolation, type ShellNetworkMode } from '../../../shared/agentTools'
+import { DEFAULT_GUEST_ONLY_PATHS, isBareHostName, isGuestOnlyEntry, type ShellApprovalMode, type ShellIsolation, type ShellNetworkMode } from '../../../shared/agentTools'
 
 export const SHELL_COMMAND = '/bin/bash --noprofile --norc'
 export type ShellNetwork = 'none' | 'registries' | 'custom'
@@ -136,8 +136,7 @@ export function shellInitScript(i: ShellPolicyInput): string {
 
 /** Guest home folder (VM). Never a host path. */
 export const VM_GUEST_HOME = '/home/agent'
-/** Never copied into the guest and never applied back (a macOS node_modules cannot run on a Linux guest; 3.2.4). */
-export const DEFAULT_GUEST_ONLY_PATHS: readonly string[] = ['node_modules', '.venv', 'venv', '__pycache__', '.tox', 'target', '.gradle', '.next/cache']
+export { DEFAULT_GUEST_ONLY_PATHS }
 
 export interface ShellRoot {
   realPath: string
@@ -192,8 +191,6 @@ export const shellScopeKey = (s: { chatId: string } | { runId: string; agentId: 
 const clamp = (v: number | undefined, lo: number, hi: number, dflt: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : dflt
 
-const GUEST_ONLY_ENTRY = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
-
 /** `/work/<name>`: the folder name with every character outside [A-Za-z0-9._-] replaced, a leading dot escaped, numbered on collision. */
 function guestPaths(roots: string[]): string[] {
   const used = new Set<string>()
@@ -239,7 +236,7 @@ export function buildShellPolicy(i: ShellPolicyV2Input): ShellPolicy {
     },
     blockedNames: [...i.blockedNames],
     guestOnlyPaths: i.guestOnlyPaths
-      ? i.guestOnlyPaths.filter((e) => GUEST_ONLY_ENTRY.test(e) && !e.split('/').some((s) => s === '.' || s === '..'))
+      ? i.guestOnlyPaths.filter(isGuestOnlyEntry)
       : [...DEFAULT_GUEST_ONLY_PATHS],
     applyGate: {
       deleteFiles: clamp(gate.deleteFiles, 1, 1_000_000, 20),

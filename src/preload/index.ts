@@ -7,7 +7,7 @@ import { IPC_CHANNELS } from '../shared/types'
 import type { OpenRouterModelInfo } from '../shared/multiAgentModels'
 import type { ExaUsageSummary, WebSearchMeta, WebSearchSettingsPayload } from '../shared/webSearch'
 import type { FsAccessRequestEvent, FsAccessResponse, FsAccessSettings, FsChatGrantView, FsFileChange, FsPickResult, FsRevertResult, FsSaveResult, FsSettingsView } from '../shared/fsAccess'
-import type { AgentToolsSettings } from '../shared/agentTools'
+import type { AgentToolsSettings, ShellToolingSettings } from '../shared/agentTools'
 import type { SkillBlock, SkillCommandRow, SkillFileInfo, SkillImportChoice, SkillDraft, SkillImportPreview, SkillScanFinding, SkillScanProgress, SkillScanView, SkillSummary, SkillsSettings, ScreenerStatus, LlmPreflight } from '../shared/skills'
 import type {
   ConnectionState,
@@ -282,6 +282,8 @@ const api = {
   fsSaveSettings: (settings: FsAccessSettings): Promise<FsSaveResult> => ipcRenderer.invoke(IPC_CHANNELS.FS_SAVE_SETTINGS, settings),
   agentToolsGetSettings: (): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_GET_SETTINGS),
   agentToolsSaveSettings: (settings: AgentToolsSettings): Promise<AgentToolsSettings> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TOOLS_SAVE_SETTINGS, settings),
+  shellGetSettings: (): Promise<ShellToolingSettings> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_GET_SETTINGS),
+  shellSaveSettings: (settings: ShellToolingSettings): Promise<ShellToolingSettings> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_SAVE_SETTINGS, settings),
 
   // ── Agent Skills (SKILLS spec §11) ─────────────────────────────
   skillsList: (): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST),

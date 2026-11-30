@@ -16,7 +16,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U8 | done | 3.4.67 | `gateCheck`, `gateMessage`, `gatedApply` (thresholds, journal-cap ask, approve or discard), `discardCopy` |
 | U9 | done | 3.4.68 | `parseCommand` (strict lexer, simple commands, redirects, wrapper forms), `visibleWords` |
 | U10 | done | 3.4.69 | `decide` (deny → bypass → ask → allow → trust → mode), `matchesRule`, `isSafe`, `suggestPattern`, `sanitizeAgentRules`; X32 corpus 66, fuzz 10,000 |
-| U11 | todo | | settings types, sanitiser, IPC, preload |
+| U11 | done | 3.4.70 | `ShellToolingSettings` in its own record `AppSettings.shellTooling` (contradiction recorded in row 548: Phase 2 lists the fields in AgentToolsSettings but also requires the existing two-key tests to pass), `sanitizeShellToolingSettings`, IPC `shell:getSettings` / `shell:saveSettings`, preload |
 | U12 | todo | | `ShellService.ts` |
 | U13 | todo | | `shellTools.ts`, `workerShellTools.ts`, `authorizeWorkerExec`, routing |
 | U14 | todo | | sidecar |

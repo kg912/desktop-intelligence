@@ -1,7 +1,7 @@
 // Agent tool settings IPC (specs/agent-parity-part-2.md 3.1), following the fs settings pattern: main sanitises.
 import { ipcMain } from 'electron'
 import { IPC_CHANNELS } from '../../shared/types'
-import { sanitizeAgentToolsSettings, type AgentToolsSettings } from '../../shared/agentTools'
+import { sanitizeAgentToolsSettings, sanitizeShellToolingSettings, type AgentToolsSettings, type ShellToolingSettings } from '../../shared/agentTools'
 
 export function createAgentToolsHandlers(d: { read: () => unknown; write: (s: AgentToolsSettings) => void }) {
   return {
@@ -14,9 +14,24 @@ export function createAgentToolsHandlers(d: { read: () => unknown; write: (s: Ag
   }
 }
 
+/** Shell Tooling settings (specs/agent-shell-and-parity.md Phase 2): the same pattern, its own record. */
+export function createShellToolingHandlers(d: { read: () => unknown; write: (s: ShellToolingSettings) => void }) {
+  return {
+    get: (): ShellToolingSettings => sanitizeShellToolingSettings(d.read()),
+    save(raw: unknown): ShellToolingSettings {
+      const s = sanitizeShellToolingSettings(raw)
+      d.write(s)
+      return s
+    },
+  }
+}
+
 export async function registerAgentToolsHandlers(): Promise<void> {
   const { readSettings, writeSettings } = await import('../services/SettingsStore')
   const h = createAgentToolsHandlers({ read: () => readSettings().agentTools, write: (agentTools) => writeSettings({ agentTools }) })
   ipcMain.handle(IPC_CHANNELS.AGENT_TOOLS_GET_SETTINGS, () => h.get())
   ipcMain.handle(IPC_CHANNELS.AGENT_TOOLS_SAVE_SETTINGS, (_e, raw: unknown) => h.save(raw))
+  const shell = createShellToolingHandlers({ read: () => readSettings().shellTooling, write: (shellTooling) => writeSettings({ shellTooling }) })
+  ipcMain.handle(IPC_CHANNELS.SHELL_GET_SETTINGS, () => shell.get())
+  ipcMain.handle(IPC_CHANNELS.SHELL_SAVE_SETTINGS, (_e, raw: unknown) => shell.save(raw))
 }

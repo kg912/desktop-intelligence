@@ -17,7 +17,7 @@ import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import { DISABLED_PROVIDERS, type BackendProvider, type MultiAgentConfig } from '../../shared/types'
 import type { FsAccessSettings } from '../../shared/fsAccess'
-import type { AgentToolsSettings } from '../../shared/agentTools'
+import type { AgentToolsSettings, ShellToolingSettings } from '../../shared/agentTools'
 import type { ExaContentMode, ExaFreshness, ExaSearchType, ExaStartingCredit, WebSearchProvider } from '../../shared/webSearch'
 
 export interface AppSettings {
@@ -116,6 +116,8 @@ export interface AppSettings {
   fsAccess?: FsAccessSettings
   /** Project instructions and web_fetch (sanitizeAgentToolsSettings fills defaults: both on). */
   agentTools?: AgentToolsSettings
+  /** Shell Tooling (sanitizeShellToolingSettings fills defaults: off). */
+  shellTooling?: ShellToolingSettings
   /**
    * MCP tool deferral (toolDeferral.ts): 'auto' (default) sends only a name index plus load_tools when the MCP schemas
    * would cost more than ~1,500 tokens; 'on' always defers; 'off' sends every schema every request (the old behaviour).

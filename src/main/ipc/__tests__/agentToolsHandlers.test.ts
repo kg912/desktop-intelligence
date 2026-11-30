@@ -16,3 +16,17 @@ describe('agent tools settings IPC', () => {
     expect(h.save(null)).toEqual({ projectContext: true, webFetch: true })
   })
 })
+
+import { createShellToolingHandlers } from '../agentToolsHandlers'
+
+describe('shell tooling settings IPC (Phase 2)', () => {
+  it('get returns the sanitised stored value; save sanitises, stores and returns it', () => {
+    let stored: unknown = undefined
+    const h = createShellToolingHandlers({ read: () => stored, write: (s) => (stored = s) })
+    expect(h.get()).toMatchObject({ shell: false, shellIsolation: 'vm' })
+    const saved = h.save({ shell: true, shellNetwork: 'custom', shellNetworkHosts: ['example.com', '127.0.0.1'], junk: 1 })
+    expect(saved).toMatchObject({ shell: true, shellNetwork: 'custom', shellNetworkHosts: ['example.com'] })
+    expect(stored).toEqual(saved)
+    expect('junk' in (stored as object)).toBe(false)
+  })
+})

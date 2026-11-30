@@ -535,6 +535,9 @@ export const IPC_CHANNELS = {
   // Agent tool settings (specs/agent-parity-part-2.md 3.1)
   AGENT_TOOLS_GET_SETTINGS:  'agentTools:getSettings',
   AGENT_TOOLS_SAVE_SETTINGS: 'agentTools:saveSettings',
+  // Shell Tooling settings (specs/agent-shell-and-parity.md Phase 2)
+  SHELL_GET_SETTINGS:  'shell:getSettings',
+  SHELL_SAVE_SETTINGS: 'shell:saveSettings',
   // Agent Skills (specs/SKILLS_FRAMEWORK_SPEC.html §11)
   SKILLS_LIST:             'skills:list',
   SKILLS_GET:              'skills:get',
