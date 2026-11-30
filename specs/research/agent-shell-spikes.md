@@ -275,3 +275,15 @@ is a 0-byte regular host file with st_mode 0x11a4, a guest `chmod 4755` is st_mo
 links stay real host hard links. So apply reads the guest mode to refuse FIFOs and setuid files and to keep execute
 bits (without it every guest-written file would be applied 0644). The engine refuses a bind path that passes through
 a symlink (`/tmp` → `/private/tmp`), so binds use resolved paths.
+
+**Packaged app (D19).** `CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 --dir` (identity discovery
+off; see the signing finding below): `msb`, `libkrunfw.5.dylib` and the SDK are in `app.asar.unpacked`; `msb` keeps its
+ad-hoc signature with `com.apple.security.hypervisor` and `disable-library-validation`; the packaged app's own Electron
+binary (`ELECTRON_RUN_AS_NODE=1`) loading the packaged SDK booted a VM and ran a command in 291 ms with an `MSB_HOME`
+that holds no runtime (so the platform package's `msb` was used; no `~/.microsandbox`, CLI or Homebrew involved).
+**Signing finding (not changed, for the user):** with a signing identity in the keychain, electron-builder signs every
+nested binary with its template entitlements (`app-builder-lib/templates/entitlements.mac.plist`), which do not include
+`com.apple.security.hypervisor`; a signed build would therefore strip `msb`'s entitlement and the VM would not boot. A
+signed build needs `build.mac.entitlementsInherit` with that key (or `msb` signed separately with its own). Not
+verified: signing currently fails earlier, on `onnxruntime-node`'s Linux `onnxruntime_binding.node` (unrelated to the
+shell). The clean-macOS-account DMG install check is the user's step (decision 4).
