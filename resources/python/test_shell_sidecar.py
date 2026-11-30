@@ -116,3 +116,8 @@ def test_jobs_on_adds_the_background_line_for_workers_and_planner():
     r2, _, workers2 = capture(PLAN)
     assert "bash_output" not in workers2["1.1"]["messages"][0]["content"]
 
+
+def test_public_network_is_accepted_and_stated():
+    # D19 (g): not offered on 0.8.3, but the sidecar must accept it when the app's flag allows it.
+    r, planner, workers = capture(PLAN, {**SHELL, "network": "public"})
+    assert "The shell can reach the public internet (not the user's Mac or local network)." in workers["1.1"]["messages"][0]["content"]

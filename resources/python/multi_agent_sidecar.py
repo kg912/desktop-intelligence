@@ -152,7 +152,7 @@ class ShellApproval(BaseModel):
 class ShellRunContext(BaseModel):
     """Agent shell (specs/agent-shell-and-parity.md 3.4): present only when Electron offers the shell tools. Approval and
     isolation are Electron's; the sidecar uses them for prompt wording only."""
-    network: Literal["none", "registries", "custom"] = "none"
+    network: Literal["none", "registries", "custom", "public"] = "none"
     isolation: Literal["vm", "seatbelt"] = "vm"
     approval: ShellApproval = Field(default_factory=ShellApproval)
     jobs: bool = False
@@ -1374,7 +1374,8 @@ def worker_shell(run: Run, step: dict[str, Any]) -> str:
                     else "Changes you make there are never applied back (this step is read-only); use them to run tests and builds.")
                  + " Git configuration, hooks and secret files are never applied.")
     network = {"none": "The shell is offline.", "registries": "The shell can reach the package registries (npm, PyPI, GitHub) only.",
-               "custom": "The shell can reach only the hosts the user allowed."}[sh.network]
+               "custom": "The shell can reach only the hosts the user allowed.",
+               "public": "The shell can reach the public internet (not the user's Mac or local network)."}[sh.network]
     return ("\n\nSHELL\n" + where + " " + network + "\n"
             "- Read before you edit. After editing, run the project's tests or typecheck and read the failure before changing anything.\n"
             "- Do not repeat a failing command more than twice without changing something. Pipe verbose commands through tail or grep.\n"
