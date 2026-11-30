@@ -385,6 +385,19 @@ export class ObservabilityService {
   }
 
   /**
+   * Emit an agent shell event (specs/agent-shell-and-parity.md X37): commands, decisions, apply counts and refusals,
+   * gates, escalation, profile choice, with agent, scope, backend, VM id and policy hash. Callers never put
+   * environment values in it.
+   */
+  emitShellEvent(event: Record<string, unknown>): void {
+    if (!this.isEnabled()) return
+    const line = JSON.stringify({ ...event, ts: Date.now() }) + '\n'
+    fs.mkdir(this.logsDir, { recursive: true })
+      .then(() => fs.appendFile(path.join(this.logsDir, 'shell-events.jsonl'), line, 'utf8'))
+      .catch((err) => console.warn('[ObservabilityService] shell event write failed:', err))
+  }
+
+  /**
    * Emit a skill_scan event (SKILL_SCREENER_SPEC §10): layer, model, locality, request counts, status, timings.
    * Callers never put file text in it.
    */

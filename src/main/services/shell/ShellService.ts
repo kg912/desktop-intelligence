@@ -76,6 +76,8 @@ interface Scope {
 }
 
 const runOf = (key: string): string | null => /^run:([^:]+):agent:/.exec(key)?.[1] ?? null
+/** The agent of a worker scope (null for a chat): every trace event carries it (X37). */
+export const agentOf = (key: string): string | null => /^run:[^:]+:agent:(.+)$/.exec(key)?.[1] ?? null
 
 export class ShellService {
   private readonly scopes = new Map<string, Scope>()
@@ -202,7 +204,7 @@ export class ShellService {
     if (!scope.handle?.alive) {
       if (scope.handle) scope.note = '[shell restarted; variables were reset]'
       scope.handle = await this.d.backends[policy.isolation]!.start(policy, this.mounts(scope))
-      this.d.trace?.({ type: 'shell_start', scope: scope.key, backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash })
+      this.d.trace?.({ type: 'shell_start', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash })
       if (scope.hosts.length) await scope.handle.applyNetworkGrant(scope.hosts)
       if (scope.cwd) await scope.handle.exec(`cd ${sq(scope.cwd)}`, { timeoutMs: 10_000 })
     }
@@ -213,6 +215,7 @@ export class ShellService {
       pre.push(...pulled.notes.map((n) => n.replace(/^\[/, `[${guest}/`)))
     }
     const timeoutMs = Math.min(600_000, Math.max(1000, o.timeoutMs ?? policy.limits.commandTimeoutMs))
+    const started = Date.now()
     const r = await scope.handle.exec(command, { timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.onOutput ? { onOutput: o.onOutput } : {}), ...(o.outputLimit ? { outputLimit: o.outputLimit } : {}) })
     if (r.exitCode !== null) scope.cwd = r.cwd
     const lines = [...pre]
@@ -226,7 +229,12 @@ export class ShellService {
     if (r.timedOut || r.memoryExceeded || r.cancelled) scope.cwd = ''
     const after = await this.apply(scope, o)
     text += after.lines.map((l) => `${l}\n`).join('')
-    this.d.trace?.({ type: 'shell_exec', scope: scope.key, backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, exitCode: r.exitCode, timedOut: !!r.timedOut })
+    this.d.trace?.({
+      type: 'shell_exec', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash,
+      exitCode: r.exitCode, timedOut: !!r.timedOut, durationMs: Date.now() - started,
+      applied: after.applied.map((a) => ({ root: a.root, created: a.created.length, modified: a.modified.length, deleted: a.deleted.length })),
+      refused: after.refused.map((x) => ({ path: x.path, reason: x.reason })), notApplied: after.notApplied, ...(after.gate ? { gate: after.gate } : {}),
+    })
     this.armIdle(scope)
     return { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, ...(after.gate ? { gate: after.gate } : {}) }
   }
@@ -254,8 +262,8 @@ export class ShellService {
     return [...copies, { hostPath: scope.policy.scratch, guestPath: SCRATCH_GUEST, readOnly: false }]
   }
 
-  private async apply(scope: Scope, o: RunOptions): Promise<{ lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; gate?: 'approved' | 'denied' }> {
-    const out: { lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; gate?: 'approved' | 'denied' } = { lines: [], applied: [], refused: [] }
+  private async apply(scope: Scope, o: RunOptions): Promise<{ lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied' }> {
+    const out: { lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied' } = { lines: [], applied: [], refused: [], notApplied: 0 }
     for (const root of scope.policy.roots) {
       const staged = scope.staged.get(root.realPath)
       if (!staged) continue
@@ -283,6 +291,7 @@ export class ShellService {
       if (plan.refused.length > REFUSED_LINES) out.lines.push(`[refused: ${plan.refused.length - REFUSED_LINES} more]`)
       out.refused.push(...plan.refused.map((x) => ({ root: root.realPath, ...x })))
       out.lines.push(...plan.notApplied, ...plan.notes)
+      out.notApplied += plan.notApplied.reduce((n, l) => n + Number(/not applied: (\d+)/.exec(l)?.[1] ?? 0), 0)
     }
     return out
   }
@@ -324,7 +333,7 @@ export class ShellService {
     await s.handle?.kill()
     if (s.hasSlot) this.release()
     await fsp.rm(s.dir, { recursive: true, force: true })
-    this.d.trace?.({ type: 'shell_end', scope: key })
+    this.d.trace?.({ type: 'shell_end', scope: key, agentId: agentOf(key) })
   }
 
   cancelChat(chatId: string): Promise<void> {

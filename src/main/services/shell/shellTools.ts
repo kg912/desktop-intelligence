@@ -11,7 +11,7 @@ import { isBareHostName, type ShellIsolation, type ShellToolingSettings } from '
 import { buildShellPolicy, shellScopeKey, type ShellPolicy } from './shellPolicy'
 import { decide, suggestPattern } from './shellRules'
 import { gateMessage, type ApplyJournal, type GateSummary } from './applyGate'
-import type { ShellService, ShellRunResult } from './ShellService'
+import { agentOf, type ShellService, type ShellRunResult } from './ShellService'
 
 export const BASH_TOOL: LMStudioTool = {
   type: 'function',
@@ -77,6 +77,8 @@ export interface ShellToolsDeps {
   dialog(d: ShellDialog): Promise<DialogAnswer>
   /** The change journal for one command's apply (3.6); absent: nothing is journaled. */
   journal?(scope: ShellScope, callId: string): ApplyJournal | undefined
+  /** Trace (X37): decisions, profile consent, escalation. Never environment values. */
+  trace?(e: Record<string, unknown>): void
 }
 
 const CHAT_TIMEOUT_MS = 60_000
@@ -157,6 +159,7 @@ export class ShellTools {
     if (layers.blocked && isAgent(scope)) return { ok: false, text: `${scope.role} is blocked for this run.` }
     if (isolation === 'seatbelt' && !this.consented.has(group)) {
       const a = await this.d.dialog({ kind: 'isolation', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope), args: { message: SEATBELT_CONSENT } })
+      this.d.trace?.({ type: 'shell_profile', scope: group, agentId: isAgent(scope) ? scope.agentId : null, isolation, consented: a.approved })
       if (!a.approved) return { ok: false, text: `The user did not allow commands to run directly on the Mac for this ${isAgent(scope) ? 'run' : 'chat'}.` }
       this.consented.add(group)
     }
@@ -170,6 +173,10 @@ export class ShellTools {
       isolation,
       bypassAll: layers.bypassAll,
       trusted: layers.trusted,
+    })
+    this.d.trace?.({
+      type: 'shell_decision', scope: policy.scope, agentId: agentOf(policy.scope), ...(o.callId ? { callId: o.callId } : {}), action: decision.action, source: decision.source,
+      ...(decision.rule ? { rule: decision.rule } : {}), ...(decision.unparsed ? { unparsed: decision.unparsed } : {}), mode: policy.approval.mode, isolation, command, policyHash: policy.hash,
     })
     let note = ''
     if (decision.action === 'deny') return { ok: false, text: `${decision.reason} Do not retry this command.` }
@@ -209,6 +216,7 @@ export class ShellTools {
     if (bad !== undefined) return { ok: false, text: `Refused without asking: ${bad} is not a public host name.` }
     if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
     const a = await this.d.dialog({ kind: 'network', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { hosts, reason } })
+    this.d.trace?.({ type: 'shell_escalation', scope: this.key(scope), agentId: isAgent(scope) ? scope.agentId : null, hosts, approved: a.approved })
     if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
     await this.d.shell.grantNetwork(this.key(scope), hosts)
     return { ok: true, text: `Allowed for this ${isAgent(scope) ? 'agent' : 'chat'}: ${hosts.join(', ')}.` }

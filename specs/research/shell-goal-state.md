@@ -25,7 +25,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U17 | done | 3.4.76 | ChatService: shell schemas after the file tools (not in MTPLX lite), SHELL part after FILE ACCESS, dispatch (native and mid-stream) through ShellTools with the turn signal and call id, `CHAT_STREAM_TOOL_OUTPUT`; chat delete ends the shell. Acceptance run (real provider) not run: VM not ready, keys are the user's |
 | U18 | todo | | jobs |
 | U19 | todo | | terminals |
-| U20 | todo | | observability |
+| U20 | done | 3.4.77 | X37 trace to `shell-events.jsonl`: shell_decision, shell_profile, shell_escalation, shell_start, shell_exec (applied counts, refusals, not applied, gate, duration), shell_end, each with agent, scope, backend, VM id, policy hash; renderer run events (exec_output etc.) wait for U22 |
 | U21 | todo | | v2 mockups (user approval is a stop). Conflict to raise: the spec's label "Run on this Mac" (3.2.3, 3.9) is forbidden in sources by the existing copy-sweep test in `llmScan.test.ts` ("on this " + "Mac"). |
 | U22 | todo | | UI |
 | U23 | todo | | close-out |

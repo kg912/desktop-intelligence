@@ -12,6 +12,7 @@ import { readSettings } from '../SettingsStore'
 import { sandboxService } from '../sandbox/sandboxServiceInstance'
 import { getSandboxStatus } from '../sandbox/sandboxStatus'
 import { mcpServerManager } from '../McpServerManager'
+import { observabilityService } from '../ObservabilityService'
 import { fsChangeJournal, fsJournalEvents, fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
 import { createApplyJournal, revertShellCall } from './shellJournal'
 import { isInside } from '../fs/pathPolicy'
@@ -53,6 +54,7 @@ export const shellService = new ShellService({
   maxLive: 6,
   queueTimeoutMs: 60_000,
   idleMs: { chat: 15 * 60_000, run: 120_000 },
+  trace: (e) => observabilityService.emitShellEvent(e),
 })
 
 function ready(isolation: ShellIsolation): { ok: true } | { ok: false; reason: string } {
@@ -69,6 +71,7 @@ export const shellTools = new ShellTools({
   blockedNames: () => getFsAccessSettings().blockedNames,
   layers: (agent) => mcpServerManager.shellLayers(agent),
   dialog: (d) => mcpServerManager.shellDialog(d),
+  trace: (e) => observabilityService.emitShellEvent(e),
   journal: (scope, callId) =>
     'runId' in scope
       ? createApplyJournal({ journal: fsChangeJournal, chatId: scope.chatId, runId: scope.runId, agentId: scope.agentId, callId })
