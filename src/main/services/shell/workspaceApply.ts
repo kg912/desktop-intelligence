@@ -19,7 +19,8 @@ export type ApplyLimits = typeof APPLY_LIMITS
 
 const CONTROL = 'git configuration, hooks and Claude Code settings are never applied'
 
-interface RawEntry extends Entry { nlink: number; rawMode: number }
+/** `guest`: the guest's own st_mode when the backend records one (VM); used for the filters and the written mode only. */
+interface RawEntry extends Entry { nlink: number; rawMode: number; guest?: number }
 
 export interface Change { path: string; kind: 'created' | 'modified' | 'deleted'; entry?: RawEntry }
 
@@ -95,12 +96,12 @@ async function filterReason(path: string, now: RawEntry | undefined, root: Shell
     const siblings = await fsp.readdir(join(root.realPath, ...seg.slice(0, -1))).catch(() => [] as string[])
     const clash = siblings.find((s) => s !== name && s.toLowerCase() === name.toLowerCase())
     if (clash) return `differs only by letter case from ${[...seg.slice(0, -1), clash].join('/')}`
-    if (now.kind === 'other') return 'not a regular file or symlink'
+    if (now.kind === 'other' || (now.guest !== undefined && (now.guest & 0o170000) !== 0o100000)) return 'not a regular file or symlink'
     if (now.kind === 'symlink') {
       if (now.link!.startsWith('/') || !isInside(root.realPath, resolve(join(root.realPath, ...seg.slice(0, -1)), now.link!))) return 'a symlink that points outside the folder'
     } else {
       if (now.nlink > 1) return 'a hard link'
-      if (now.rawMode & 0o6000) return 'has setuid or setgid bits'
+      if ((now.guest ?? now.rawMode) & 0o6000) return 'has setuid or setgid bits'
       if (now.size > limits.maxFileBytes) return `larger than ${Math.round(limits.maxFileBytes / 1024 / 1024)} MB`
     }
   }
@@ -109,11 +110,20 @@ async function filterReason(path: string, now: RawEntry | undefined, root: Shell
 
 const inWriteSet = (root: ShellRoot, real: string) => !root.writeSet || root.writeSet.some((w) => isInside(w, real))
 
-export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOptions & { limits?: ApplyLimits }): Promise<ApplyPlan> {
+export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOptions & { limits?: ApplyLimits; guestMode?: (copyFile: string) => Promise<number | null> }): Promise<ApplyPlan> {
   const limits = o.limits ?? APPLY_LIMITS
   const blocked = blockedNameMatcher(o.blockedNames)
   const now = await rawWalk(staged.copyPath, o)
   const paths = [...new Set([...staged.copy.keys(), ...now.keys()])].filter((p) => !same(staged.copy.get(p), now.get(p))).sort()
+  // VM: the guest's own type and mode for changed files (the engine keeps host files 0600 and records st_mode).
+  if (o.guestMode) {
+    for (const p of paths) {
+      const e = now.get(p)
+      if (e?.kind !== 'file') continue
+      const m = await o.guestMode(join(staged.copyPath, p))
+      if (m !== null) now.set(p, { ...e, guest: m })
+    }
+  }
   const plan: ApplyPlan = { root, changes: [], refused: [], notApplied: [], notes: [], seen: new Map(), options: o }
   const skipped = { readOnly: 0, writeSet: 0 }
   let bytes = 0
@@ -186,7 +196,7 @@ export async function executeApply(staged: StagedRoot, plan: ApplyPlan, x: Execu
         if (c.entry!.kind === 'symlink') await fsp.symlink(c.entry!.link!, tmp)
         else {
           await fsp.copyFile(join(staged.copyPath, c.path), tmp, constants.COPYFILE_FICLONE)
-          await fsp.chmod(tmp, c.entry!.mode & 0o111 ? 0o755 : 0o644)
+          await fsp.chmod(tmp, (c.entry!.guest ?? c.entry!.mode) & 0o111 ? 0o755 : 0o644)
         }
         await fsp.rename(tmp, real)
         await x.tempLog?.remove(tmp)

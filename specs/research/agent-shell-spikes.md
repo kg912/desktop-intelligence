@@ -266,3 +266,12 @@ derivation uses the domain rule alone).
 **What we hash (X36).** `Image.inspect(ref).layers` gives each layer's `diffId`; the engine keeps them as
 `$MSB_HOME/cache/layers/sha256_<diffId>.erofs` and the image's metadata as `cache/fsmeta/sha256_<manifest digest>.erofs`.
 The image reference is `node@sha256:<linux/arm64 manifest digest>` (the tag is dropped once pinned by digest).
+
+**Guest file types and modes on the host (found by the X26 VM test).** With the sandbox running as uid 1000, bind
+mounts appear owned by 1000:1000 (no `owner()` needed; `owner()` is refused on tmpfs, which stays root-owned). Every
+file the guest creates is stored on the host as a regular file with mode 0600; the guest's view is kept in the xattr
+`user.msb.override_stat` (20 bytes, little-endian u32: version 1, uid, gid, st_mode, then 4 zero bytes): a guest FIFO
+is a 0-byte regular host file with st_mode 0x11a4, a guest `chmod 4755` is st_mode 0x89ed, a 0755 file 0x81ed. Hard
+links stay real host hard links. So apply reads the guest mode to refuse FIFOs and setuid files and to keep execute
+bits (without it every guest-written file would be applied 0644). The engine refuses a bind path that passes through
+a symlink (`/tmp` → `/private/tmp`), so binds use resolved paths.

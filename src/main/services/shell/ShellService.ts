@@ -16,6 +16,7 @@ import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './works
 import { planApply, type ApplyLimits } from './workspaceApply'
 import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 import { JobTable } from './JobTable'
+import { NeedsRestart } from './VmShellBackend'
 
 export const MAX_EXEC_CALLS_PER_AGENT = 60
 export const MAX_EXEC_CALLS_PER_RUN = 240
@@ -218,9 +219,8 @@ export class ShellService {
     if (scope.idle) { clearTimeout(scope.idle); scope.idle = null }
     if (!scope.handle?.alive) {
       if (scope.handle) scope.note = '[shell restarted; variables were reset]'
-      scope.handle = await this.d.backends[policy.isolation]!.start(policy, this.mounts(scope))
+      scope.handle = await this.d.backends[policy.isolation]!.start(policy, this.mounts(scope), scope.hosts)
       this.d.trace?.({ type: 'shell_start', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash })
-      if (scope.hosts.length) await scope.handle.applyNetworkGrant(scope.hosts)
       if (scope.cwd) await scope.handle.exec(`cd ${sq(scope.cwd)}`, { timeoutMs: 10_000 })
     }
     if (scope.note) { pre.push(scope.note); scope.note = null }
@@ -293,7 +293,12 @@ export class ShellService {
     for (const root of scope.policy.roots) {
       const staged = scope.staged.get(root.realPath)
       if (!staged) continue
-      const plan = await planApply(staged, root, { ...this.stageOptions(scope.policy), ...(this.d.applyLimits ? { limits: this.d.applyLimits } : {}) })
+      const backend = this.d.backends[scope.policy.isolation]
+      const plan = await planApply(staged, root, {
+        ...this.stageOptions(scope.policy),
+        ...(this.d.applyLimits ? { limits: this.d.applyLimits } : {}),
+        ...(backend?.guestMode ? { guestMode: (f: string) => backend.guestMode!(f) } : {}),
+      })
       const asked = { value: false }
       const ask = o.askGate ?? (async () => false)
       const r = await gatedApply(staged, plan, {
@@ -399,7 +404,15 @@ export class ShellService {
     const s = this.scopes.get(key)
     if (!s) { this.pendingHosts.set(key, [...new Set([...(this.pendingHosts.get(key) ?? []), ...hosts])]); return }
     s.hosts = [...new Set([...s.hosts, ...hosts])]
-    if (s.handle?.alive) await s.handle.applyNetworkGrant(hosts)
+    if (!s.handle?.alive) return
+    try {
+      await s.handle.applyNetworkGrant(hosts)
+    } catch (e) {
+      if (!(e instanceof NeedsRestart)) throw e
+      // The VM cannot change a live policy: the next command starts a shell with the hosts (3.3).
+      await s.handle.kill()
+      s.note = '[shell restarted to apply the network change; variables were reset]'
+    }
   }
 
   /** The scope's live handle, for jobs and terminals in the same guest (U18, U19). */

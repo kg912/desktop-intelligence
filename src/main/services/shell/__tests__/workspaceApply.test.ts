@@ -204,3 +204,21 @@ describe('the journal hook', () => {
     expect([readFileSync(join(real, 'src/a.ts'), 'utf8'), existsSync(join(real, 'old.txt'))]).toEqual(['a\n', true])
   })
 })
+
+// The VM engine stores each guest file's real type and mode in an xattr and keeps every host file 0600 (spike,
+// 2026-11-30): apply must judge and write by the guest's mode when the backend can tell it.
+describe('guest modes (VM profile)', () => {
+  it('a guest FIFO or setuid file stored as a plain host file is refused; a guest 0755 file is applied 0755', async () => {
+    const { real, copy, staged, root } = await setup()
+    g(copy, 'pipe', '', 0o600)
+    g(copy, 'suid', 'x\n', 0o600)
+    g(copy, 'run.sh', '#!/bin/sh\n', 0o600)
+    g(copy, 'plain.txt', 'p\n', 0o600)
+    const modes: Record<string, number> = { pipe: 0o010644, suid: 0o104755, 'run.sh': 0o100755, 'plain.txt': 0o100644 }
+    const guestMode = async (p: string) => modes[p.slice(copy.length + 1)] ?? null
+    const plan = await planApply(staged, root, { ...opts, guestMode })
+    expect(plan.refused).toEqual([{ path: 'pipe', reason: 'not a regular file or symlink' }, { path: 'suid', reason: 'has setuid or setgid bits' }])
+    await executeApply(staged, plan, {})
+    expect([statSync(join(real, 'run.sh')).mode & 0o777, statSync(join(real, 'plain.txt')).mode & 0o777]).toEqual([0o755, 0o644])
+  })
+})

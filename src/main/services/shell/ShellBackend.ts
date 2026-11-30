@@ -78,7 +78,10 @@ export interface ShellHandle {
 
 export interface ShellBackend {
   readonly name: 'vm' | 'seatbelt' | 'fake'
-  start(policy: ShellPolicy, mounts: ShellMount[]): Promise<ShellHandle>
+  /** `hosts`: hosts approved for this scope by bash_request_network (3.3), applied from the start. */
+  start(policy: ShellPolicy, mounts: ShellMount[], hosts?: string[]): Promise<ShellHandle>
+  /** The guest's own st_mode of a file in a working copy, when the backend stores it apart from the host's (VM). */
+  guestMode?(copyFile: string): Promise<number | null>
   /** Kill shells labelled for another app instance or left by a crash (D17, X38); returns how many. */
   sweepOrphans?(instanceId: string): Promise<number>
 }

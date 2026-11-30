@@ -276,7 +276,11 @@ export class ShellTools {
     const a = await this.d.dialog({ kind: 'network', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { hosts, reason } })
     this.d.trace?.({ type: 'shell_escalation', scope: this.key(scope), agentId: isAgent(scope) ? scope.agentId : null, hosts, approved: a.approved })
     if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
-    await this.d.shell.grantNetwork(this.key(scope), hosts)
+    try {
+      await this.d.shell.grantNetwork(this.key(scope), hosts)
+    } catch (e) {
+      return { ok: false, text: (e as Error).message }
+    }
     return { ok: true, text: `Allowed for this ${isAgent(scope) ? 'agent' : 'chat'}: ${hosts.join(', ')}.` }
   }
 
