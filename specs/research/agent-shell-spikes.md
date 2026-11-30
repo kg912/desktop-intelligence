@@ -236,3 +236,19 @@ itself: Node's SHA-256 over the 1.1 GB cache took 0.49 s.
 pull 12.6 s; B2 4 concurrent ready 498 ms; B3 snapshot 662 ms, restore median 188 ms; B4 guest only (this repository,
 23 s for install, tests and typecheck; host comparison not run, see E); B5 idle 148 MB per VM, 592 MB for 4; B6 not
 reached at 8 VMs.
+
+## VM, after the user's decisions (2026-11-30)
+
+**MSB_HOME through a short symlink (decision 3): works.** The real data folder was a 175-character path; the engine
+got `MSB_HOME=~/.di-vm-spike` (31 characters), a symlink to it. The first create pulled the image (4.5 s for
+alpine) and 20 creates booted (create to first exec median 276 ms, 241–293); the database, cache, run folder and
+sandboxes were written in the real folder. The engine does not resolve the symlink before building its socket paths,
+so only the symlink's length counts (≤ 53 characters). The spike symlink was removed afterwards.
+
+**Setuid removal by local patching (decision 2): works.** Booting the base image (`node:24-bookworm`, pinned
+linux/arm64 digest) once, offline, as root, `find / -xdev \( -perm -4000 -o -perm -2000 \) -type f` listed 13 files:
+`chage chfn chsh expiry gpasswd mount newgrp passwd ssh-agent su umount` in /usr/bin, `ssh-keysign`,
+`unix_chkpwd`. A sandbox created with one `patch.remove(<file>)` per file found none of them, both as root and as
+uid 1000 (`su: not found`). The patch builder has no chmod (only text, file, copyFile, copyDir, symlink, mkdir,
+remove, append), so removal is the mechanism; the patches apply to each sandbox's overlay at create, the base layers
+stay as pulled (and hashed). `security('restricted')` changed neither the setuid files nor the root mount.

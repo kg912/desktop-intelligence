@@ -419,6 +419,26 @@ python3 -c "import urllib.request as u;print(u.urlopen('https://registry.npmjs.o
     }
   },
 
+  /** (j3) decision 2026-11-30: can local rootfs patches remove the setuid bits? Discover, patch, verify. */
+  async desetuid() {
+    const find = 'find / -xdev \\( -perm -4000 -o -perm -2000 \\) -type f 2>/dev/null | sort'
+    const probe = await builder('spike-suid-probe').create()
+    const files = (await sh(probe, find)).out.split('\n').filter(Boolean)
+    await probe.stop()
+    log('j3.found', files)
+    const patched = await builder('spike-suid-patched').patch((p) => { for (const f of files) p.remove(f); return p }).create()
+    log('j3.after-root', await sh(patched, `${find}; echo end; ls -l /usr/bin/passwd 2>&1`))
+    await patched.stop()
+    const asUser = await builder('spike-suid-user').user('1000').patch((p) => { for (const f of files) p.remove(f); return p }).create()
+    log('j3.after-uid1000', await sh(asUser, `id -u; ${find}; echo end; su -c true 2>&1 | head -1`))
+    await asUser.stop()
+    try {
+      const r = await builder('spike-suid-restricted').security('restricted').create()
+      log('j3.restricted', await sh(r, `id -u; mount | grep ' / '; ${find} | head -3; echo end`))
+      await r.stop()
+    } catch (e) { log('j3.restricted.err', String(e).slice(0, 200)) }
+  },
+
   /** (j) guest hardening: user, setuid, root fs, /proc, /sys, devices. */
   async harden() {
     const sb = await builder('spike-harden').user('1000').create()
