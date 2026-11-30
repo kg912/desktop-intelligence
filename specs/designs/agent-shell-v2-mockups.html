@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Agent shell v2 mockups</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* specs/agent-shell-and-parity.md 3.9 (v2 UI), D12, D15, D16, 3.2.4, 3.6. Same tokens as agent-shell-settings-mockups.html. For approval before any component is written (U21). */
+:root{
+  --bg:#0a0a0a; --panel:#0f0f0f; --nav:#111111; --card:#141414; --input:#111111;
+  --hair:rgba(255,255,255,.05); --line:rgba(255,255,255,.09);
+  --fg:rgba(255,255,255,.88); --fg2:rgba(255,255,255,.62); --muted:rgba(255,255,255,.4); --faint:rgba(255,255,255,.22);
+  --red:#e53935; --red-60:rgba(229,57,53,.6); --red-12:rgba(229,57,53,.12); --red-btn:#991b1b;
+  --green:#10b981; --amber:#f59e0b; --amber-12:rgba(245,158,11,.12);
+  --sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:13px;line-height:1.5;margin:0;padding:24px 16px 56px}
+.wrap{max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:15px;font-weight:600;margin:0}
+.sub,.note{color:var(--muted);font-size:12px;margin:2px 0 0;max-width:80ch}
+.note b{color:var(--amber);font-weight:500}
+button{font-family:inherit}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:1px solid var(--red-60);outline-offset:2px}
+.bench{display:flex;gap:4px;flex-wrap:wrap;border-bottom:.5px solid var(--line)}
+.bench button{font:500 12px var(--mono);color:var(--muted);background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;cursor:pointer}
+.bench button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--red)}
+.screen{display:none}.screen.on{display:block}
+.frame{background:var(--panel);border:.5px solid var(--line);border-radius:10px;overflow:hidden}
+.win{display:grid;grid-template-columns:190px minmax(0,1fr)}
+@media (max-width:720px){.win{grid-template-columns:1fr}.snav{display:none}}
+.snav{background:var(--nav);border-right:1px solid #1f1f1f;padding-top:40px}
+.snav div{display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:.5px solid rgba(255,255,255,.03);border-left:2px solid transparent;font-size:12px;color:var(--muted)}
+.snav div.on{border-left-color:var(--red-60);color:var(--fg);font-weight:500}
+.snav i{width:12px;height:12px;border-radius:3px;background:rgba(255,255,255,.18);display:block;flex:none}
+.snav div.on i{background:var(--red)}
+.spane{padding:28px 34px 36px;min-width:0}
+@media (max-width:720px){.spane{padding:20px 16px}}
+.inner{max-width:660px;margin:0 auto}
+h2{font-size:15px;font-weight:600;margin:0 0 4px}
+.lead{color:var(--muted);font-size:12px;margin:0 0 16px}
+.sec{margin-top:26px}
+.sh{font-size:12px;font-weight:500;color:var(--fg2);margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:.5px solid var(--hair);flex-wrap:wrap}
+.row .t{font-size:13px;color:var(--fg)}
+.row .grow{flex:1;min-width:180px}
+.help{font-size:12px;color:var(--muted);margin:6px 0 0}
+.help b{color:var(--fg2);font-weight:500}
+.mono{font-family:var(--mono)}
+.sw{position:relative;width:30px;height:17px;border-radius:99px;border:0;background:#2a2a2a;cursor:pointer;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:99px;background:#737373;transition:transform .15s}
+.sw[aria-checked=true]{background:#b91c1c}
+.sw[aria-checked=true]::after{transform:translateX(13px);background:#f5f5f5}
+.seg{display:inline-flex;border:.5px solid var(--line);border-radius:7px;overflow:hidden;font:400 11px var(--mono);flex-wrap:wrap}
+.seg button{background:none;border:0;color:var(--muted);padding:4px 10px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--red-12);color:var(--fg)}
+.st{font:500 10.5px var(--mono);border-radius:5px;padding:1px 7px;border:.5px solid var(--line);color:var(--muted);white-space:nowrap}
+.st.ok{color:var(--green);border-color:rgba(16,185,129,.4)}
+.st.warn{color:var(--amber);border-color:rgba(245,158,11,.45)}
+.chip{font:500 10.5px var(--mono);border-radius:5px;padding:1px 7px;border:.5px solid var(--line);color:var(--fg2)}
+.chip.mac{color:var(--amber);border-color:rgba(245,158,11,.45);background:var(--amber-12)}
+.btn{font:500 12px var(--sans);color:var(--fg);background:#1c1c1c;border:.5px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer}
+.btn.primary{background:var(--red-btn);border-color:var(--red-60)}
+.btn.quiet{background:none;color:var(--fg2)}
+.field{font:400 12px var(--mono);color:var(--fg);background:var(--input);border:.5px solid var(--line);border-radius:7px;padding:6px 9px;min-width:0}
+.num{width:84px}
+.banner{border:.5px solid rgba(245,158,11,.45);background:var(--amber-12);color:var(--fg);border-radius:8px;padding:10px 12px;font-size:12px}
+.banner b{color:var(--amber);font-weight:500}
+.lists{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:720px){.lists{grid-template-columns:1fr}}
+.list{border:.5px solid var(--line);border-radius:8px;background:var(--card);padding:8px}
+.list h4{margin:0 0 6px;font:500 11px var(--mono);color:var(--fg2)}
+.pat{display:flex;justify-content:space-between;gap:6px;font:400 11.5px var(--mono);padding:3px 4px;border-radius:4px}
+.pat:hover{background:rgba(255,255,255,.03)}
+.pat s{color:var(--faint);text-decoration:none;cursor:pointer}
+.tester{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.tester .field{flex:1;min-width:200px}
+.verdict{margin-top:8px;font:400 12px var(--mono);border-left:2px solid var(--red-60);padding:6px 10px;background:var(--card);border-radius:0 6px 6px 0}
+.verdict .k{color:var(--muted)}
+.bar{height:6px;border-radius:99px;background:#222;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;width:58%;background:var(--red)}
+/* dialogs */
+.stage{padding:28px 16px;display:flex;justify-content:center;background:repeating-linear-gradient(135deg,#0b0b0b 0 12px,#0d0d0d 12px 24px)}
+.dlg{width:min(560px,100%);background:var(--card);border:.5px solid var(--line);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.6);overflow:hidden}
+.dlg .hd{display:flex;align-items:center;gap:8px;padding:14px 16px 6px;flex-wrap:wrap}
+.dlg .hd .ttl{font-weight:600;font-size:13.5px;margin-right:auto}
+.dlg .bd{padding:4px 16px 12px}
+.dlg .ft{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:.5px solid var(--hair);flex-wrap:wrap}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:12px;margin-top:10px}
+.kv .k{color:var(--muted)}
+.cmd{font:400 12.5px var(--mono);background:#0b0b0b;border:.5px solid var(--line);border-radius:7px;padding:9px 11px;white-space:pre-wrap;word-break:break-word;margin-top:8px}
+.desc{color:var(--fg2);font-size:12.5px}
+.why{font:400 11.5px var(--mono);color:var(--fg2);margin-top:10px}
+.why b{color:var(--fg);font-weight:500}
+.allowpat{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;flex-wrap:wrap}
+.choice{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:.5px solid var(--line);border-radius:8px;margin-top:8px;cursor:pointer}
+.choice.sel{border-color:var(--red-60);background:var(--red-12)}
+.choice small{display:block;color:var(--muted);font-size:11.5px}
+.dot{width:12px;height:12px;border-radius:99px;border:1px solid var(--faint);margin-top:3px;flex:none}
+.choice.sel .dot{border-color:var(--red);background:radial-gradient(var(--red) 45%,transparent 50%)}
+.files{font:400 11.5px var(--mono);color:var(--fg2);background:#0b0b0b;border:.5px solid var(--line);border-radius:7px;padding:8px 10px;margin-top:8px;max-height:120px;overflow:auto}
+.counts{display:flex;gap:16px;font:500 12px var(--mono);margin-top:8px;flex-wrap:wrap}
+.counts .del{color:var(--red)}
+.timer{font:400 11px var(--mono);color:var(--muted)}
+/* chat */
+.chat{padding:22px 24px;max-width:820px;margin:0 auto}
+.umsg{margin-left:auto;max-width:70%;background:rgba(127,29,29,.3);border:.5px solid rgba(229,57,53,.3);border-radius:12px;padding:8px 12px;width:fit-content}
+.amsg{margin-top:14px;color:var(--fg)}
+.tool{margin-top:10px;border:.5px solid var(--line);border-left:2px solid var(--line);border-radius:8px;background:var(--card);overflow:hidden}
+.tool.fail{border-left-color:var(--red)}
+.tool .th{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;flex-wrap:wrap}
+.tool .th .d{color:var(--fg2);margin-right:auto}
+.term{font:400 13px var(--mono);background:#080808;border-top:.5px solid var(--hair);padding:8px 10px;white-space:pre-wrap;word-break:break-word;color:#d4d4d4}
+.term .p{color:var(--muted)}
+.term .ap{color:var(--green)}
+.term .rf{color:var(--amber)}
+.term .ell{color:var(--faint)}
+.tool .tf{display:flex;gap:8px;align-items:center;padding:6px 10px;border-top:.5px solid var(--hair);font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+.tool .tf .sp{margin-right:auto}
+.link{color:var(--fg2);text-decoration:underline;text-underline-offset:2px;cursor:pointer;background:none;border:0;padding:0;font:inherit}
+.jobs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0;padding:8px 10px;border:.5px solid var(--line);border-radius:9px;background:var(--card);font-size:12px;align-items:center}
+.job{display:flex;align-items:center;gap:7px;padding:3px 8px;border:.5px solid var(--line);border-radius:7px;font-family:var(--mono);font-size:11.5px}
+.job i{width:7px;height:7px;border-radius:99px;background:var(--green);display:block}
+.job.done i{background:var(--faint)}
+.input{margin-top:10px;border:.5px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--muted);font-size:12.5px}
+/* agents */
+.lane{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:20px}
+@media (max-width:720px){.lane{grid-template-columns:1fr}}
+.agent{border:.5px solid var(--line);border-radius:10px;background:var(--card);padding:10px}
+.agent .ah{display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap}
+.agent .ah b{font-weight:600}
+.agent .ah .rl{color:var(--muted);margin-right:auto}
+.chg{border:.5px solid var(--line);border-radius:10px;background:var(--card);padding:10px;margin:0 20px 20px}
+.chg .r{display:flex;gap:10px;align-items:center;font:400 12px var(--mono);padding:5px 0;border-bottom:.5px solid var(--hair);flex-wrap:wrap}
+.chg .r .pth{flex:1;min-width:180px;color:var(--fg)}
+.chg .r .by{color:var(--muted)}
+.add{color:var(--green)}.rm{color:var(--red)}
+</style></head>
+<body><div class="wrap">
+<div>
+  <h1>Agent shell v2: UI mockups for approval</h1>
+  <p class="sub">specs/agent-shell-and-parity.md 3.9 (v2), D12, D15, D16, 3.2.4 and 3.6. Nothing is built until these are approved. Every Settings change saves at once, as in File System Access. New text says "agents", never "DI" (D13).</p>
+  <p class="note"><b>One wording question:</b> the spec names the Seatbelt profile "Run on this Mac", but an existing copy test (llmScan.test.ts) forbids the phrase "on this Mac" in any source file. These mockups use <b>"Run directly on the Mac"</b>. Approve it, or say which wording to use and whether that test should change.</p>
+</div>
+<div class="bench" role="tablist">
+  <button role="tab" aria-selected="true" data-s="settings">1 · Shell Tooling tab</button>
+  <button role="tab" aria-selected="false" data-s="setup">2 · First enable</button>
+  <button role="tab" aria-selected="false" data-s="cmd">3 · Command dialog</button>
+  <button role="tab" aria-selected="false" data-s="term">4 · Terminal dialogs</button>
+  <button role="tab" aria-selected="false" data-s="gate">5 · Network and apply gate</button>
+  <button role="tab" aria-selected="false" data-s="chat">6 · Chat: tool block, jobs, undo</button>
+  <button role="tab" aria-selected="false" data-s="agents">7 · Agents: lane and changes</button>
+</div>
+
+<!-- 1 -->
+<section class="screen on" id="settings"><div class="frame"><div class="win">
+<nav class="snav"><div><i></i>Models</div><div><i></i>Web Search</div><div><i></i>File System Access</div><div class="on"><i></i>Shell Tooling</div><div><i></i>Skills</div><div><i></i>Multi-agent</div></nav>
+<div class="spane"><div class="inner">
+  <h2>Shell Tooling</h2>
+  <p class="lead">Let agents run shell commands in a sandbox: tests, builds, scripts. Off by default.</p>
+  <div class="row"><span class="t grow">Let agents run shell commands in a sandbox</span><button class="sw" role="switch" aria-checked="true" aria-label="Shell"></button></div>
+
+  <div class="sec"><div class="sh">Where commands run</div>
+    <div class="row"><div class="grow"><div class="t">Virtual machine <span class="st ok">ready</span></div><div class="help">A Linux virtual machine with its own kernel. Agents work on a private copy of your folders; changes come back after each command, except git configuration, hooks and secret files.</div></div><div class="seg"><button aria-pressed="true">Virtual machine</button><button aria-pressed="false">Run directly on the Mac</button></div></div>
+    <p class="help"><b>Run directly on the Mac:</b> Commands run directly on your Mac inside a restricted profile, not in a virtual machine. Use it only for projects that need macOS tools. Each chat or run asks you to confirm it first.</p>
+    <div class="row"><span class="t grow">Linux image</span><span class="st ok">set up · verified</span><span class="mono help" style="margin:0">public node image (pinned by digest) + ripgrep, jq · about 1 GB</span><button class="btn quiet">Check again</button></div>
+  </div>
+
+  <div class="sec"><div class="sh">Folders commands can use</div>
+    <div class="row"><span class="mono grow">~/projects/app</span><span class="st ok">changes applied</span></div>
+    <div class="row"><span class="mono grow">~/projects/docs</span><span class="st">read only</span></div>
+    <div class="row"><span class="mono grow">~/projects/site</span><span class="st">read only because Ask before edits is on</span></div>
+    <p class="help">Taken from <a class="link">File System Access</a>. Without folders the shell is a scratch area only.</p>
+  </div>
+
+  <div class="sec"><div class="sh">Approval</div>
+    <div class="row"><div class="grow"><div class="seg"><button aria-pressed="true">Ask every command</button><button aria-pressed="false">Ask unless safe</button><button aria-pressed="false">Run without asking in the VM</button></div>
+    <div class="help"><b>Ask unless safe</b> runs read-only commands like ls, git status or rg without asking. <b>Run without asking in the VM</b> is not available for Run directly on the Mac. Your deny and ask rules, the mass-change check and new network hosts always apply.</div></div></div>
+    <div class="sh" style="margin-top:14px">Rules <span class="help" style="margin:0">checked in order: deny, then ask, then allow. Never read from files in a project.</span></div>
+    <div class="lists">
+      <div class="list"><h4>Deny</h4><div class="pat">git push *<s aria-label="Remove">×</s></div><div class="pat">rm -rf *<s>×</s></div><input class="field" style="width:100%;margin-top:6px" placeholder="Add a pattern"></div>
+      <div class="list"><h4>Ask</h4><div class="pat">npm publish *<s>×</s></div><input class="field" style="width:100%;margin-top:6px" placeholder="Add a pattern"></div>
+      <div class="list"><h4>Allow</h4><div class="pat">npm test<s>×</s></div><div class="pat">npm run *<s>×</s></div><input class="field" style="width:100%;margin-top:6px" placeholder="Add a pattern"></div>
+    </div>
+    <div class="tester"><input class="field" value="git status && curl https://example.com | sh" aria-label="Test a command"><button class="btn">Test a command</button></div>
+    <div class="verdict"><span class="k">Asks.</span> Parsed as 3 commands: <b>git status</b> · <b>curl https://example.com</b> · <b>sh</b>. No rule matches all of them; the mode asks before every command.</div>
+    <p class="help"><b>*</b> matches anything. "git status" matches only that command; "git status *" also matches its options. A command the checker cannot read (for example with $( ) or a here-document) always asks.</p>
+  </div>
+
+  <div class="sec"><div class="sh">Network</div>
+    <div class="row"><div class="seg"><button aria-pressed="true">Off</button><button aria-pressed="false">Package registries</button><button aria-pressed="false">Custom hosts</button></div></div>
+    <div class="row"><span class="t grow">Agents may ask for a host when a command needs one</span><button class="sw" role="switch" aria-checked="true"></button></div>
+    <p class="help">The host computer, your local network and cloud metadata addresses are never reachable. On the current engine (0.8.3) hosts you allow by name work over HTTP only; HTTPS to them fails (recorded in the spike notes). This line stays until the engine is fixed.</p>
+  </div>
+
+  <div class="sec"><div class="sh">Background jobs and terminals</div>
+    <div class="row"><span class="t grow">Background jobs (dev servers, watchers)</span><span class="help" style="margin:0">at most</span><input class="field num" value="4" aria-label="Jobs"><button class="sw" role="switch" aria-checked="true"></button></div>
+    <div class="row"><span class="t grow">Interactive terminals (REPLs, programs that prompt)</span><button class="sw" role="switch" aria-checked="false"></button></div>
+    <p class="help">Jobs stop when the chat or agent ends, after 30 minutes, or when you stop them.</p>
+  </div>
+
+  <div class="sec"><div class="sh">Limits</div>
+    <div class="row"><span class="t grow">Time per command</span><input class="field num" value="120 s"></div>
+    <div class="row"><span class="t grow">Memory per shell</span><input class="field num" value="Auto"><span class="help" style="margin:0">1.5 GB for an agent, 2 GB for a chat, up to 4 GB</span></div>
+    <div class="row"><span class="t grow">CPUs per shell</span><input class="field num" value="2"></div>
+    <div class="row"><span class="t grow">Ask before applying when one command deletes more than</span><input class="field num" value="20 files"><input class="field num" value="5 %"><span class="help" style="margin:0">or changes more than</span><input class="field num" value="500 files"></div>
+  </div>
+
+  <div class="sec"><div class="sh">Linux-only folders</div>
+    <div class="row"><span class="mono grow">node_modules · .venv · venv · __pycache__ · .tox · target · .gradle · .next/cache</span><button class="btn quiet">Edit</button></div>
+    <p class="help">Never copied in or applied back; kept in a cache per project so installs are not repeated. <a class="link">Clear caches</a> (0.6 GB)</p>
+  </div>
+</div></div></div></div></section>
+
+<!-- 2 -->
+<section class="screen" id="setup"><div class="frame"><div class="win">
+<nav class="snav"><div><i></i>File System Access</div><div class="on"><i></i>Shell Tooling</div></nav>
+<div class="spane"><div class="inner">
+  <h2>Shell Tooling</h2>
+  <div class="banner"><b>The virtual machine is not set up yet.</b> No agent can run commands until it is. Every control below stays off until then.</div>
+  <div class="sec"><div class="sh">Set up the virtual machine</div>
+    <p class="help">Downloads a public Linux image (about 1 GB, once), removes its setuid programs and adds ripgrep and jq from Debian. Nothing is sent anywhere else. It is checked against its recorded fingerprint before use.</p>
+    <div class="row"><button class="btn primary">Download and set up</button><button class="btn quiet">Not now</button></div>
+  </div>
+  <div class="sec"><div class="sh">While setting up</div>
+    <div class="bar"><i></i></div><div class="help">Downloading the Linux image (about 1 GB, once). 640 MB of about 1 GB.</div>
+  </div>
+  <div class="sec"><div class="sh">When it cannot start (examples of the reasons shown)</div>
+    <div class="banner" style="margin-top:6px"><b>The virtual machine image does not match its recorded hash (cache/layers/…).</b> Set the shell up again in Settings.</div>
+    <div class="banner" style="margin-top:6px"><b>~/.di-vm exists and is not the app's link;</b> remove it to use the virtual machine.</div>
+    <p class="help">The app never switches to Run directly on the Mac by itself.</p>
+  </div>
+</div></div></div></div></section>
+
+<!-- 3 -->
+<section class="screen" id="cmd"><div class="frame"><div class="stage">
+  <div class="dlg" role="dialog" aria-label="Run a command">
+    <div class="hd"><span class="ttl">Run a command?</span><span class="chip">VM</span><span class="chip">offline</span></div>
+    <div class="bd">
+      <div class="desc">Run the unit tests after the parser fix</div>
+      <div class="cmd">npm test -- --run src/parser</div>
+      <div class="kv"><span class="k">Agent</span><span>Coder (step 2.1) · anthropic/claude-sonnet</span><span class="k">Working folder</span><span class="mono">/work/app</span><span class="k">Changes go to</span><span class="mono">~/projects/app/src</span></div>
+      <div class="why">Why it asks: <b>Asks before every command</b> (approval mode)</div>
+      <div class="allowpat"><input type="checkbox" id="ap"><label for="ap">Allow</label><input class="field" value="npm test *" aria-label="Pattern"><label for="ap">for this chat</label></div>
+      <textarea class="field" style="width:100%;margin-top:10px;height:44px" placeholder="Note for the agent (optional)"></textarea>
+    </div>
+    <div class="ft"><span class="timer" style="margin-right:auto">Denied automatically in 1:54</span><button class="btn quiet">Block this agent</button><button class="btn quiet">Allow all commands from this agent</button><button class="btn">Deny</button><button class="btn primary">Run</button></div>
+  </div>
+</div></div>
+<p class="note">Run directly on the Mac shows the amber chip <span class="chip mac">This Mac</span> (tooltip: not a virtual machine). When a rule decided, the line reads for example <span class="mono">Why it asks: your rule "npm publish *"</span>. "Allow all commands from this agent" does not skip your ask rules.</p></section>
+
+<!-- 4 -->
+<section class="screen" id="term"><div class="frame"><div class="stage" style="gap:16px;flex-wrap:wrap">
+  <div class="dlg" role="dialog" aria-label="Open a terminal">
+    <div class="hd"><span class="ttl">Open a terminal?</span><span class="chip">VM</span></div>
+    <div class="bd">
+      <div class="desc">Python REPL to inspect the trace</div>
+      <div class="cmd">python3 -q</div>
+      <div class="choice sel"><span class="dot"></span><div>Show me each input<small>Every line the agent types asks you first, with the text.</small></div></div>
+      <div class="choice"><span class="dot"></span><div>Allow typing into this program<small>The agent types freely; you see it in the transcript. The program still runs in the sandbox, offline.</small></div></div>
+    </div>
+    <div class="ft"><button class="btn">Deny</button><button class="btn primary">Open</button></div>
+  </div>
+  <div class="dlg" role="dialog" aria-label="Type into a terminal">
+    <div class="hd"><span class="ttl">Type into terminal t1?</span><span class="chip">VM</span></div>
+    <div class="bd"><div class="kv"><span class="k">Program</span><span class="mono">python3 -q</span></div><div class="cmd">import json; d = json.load(open("trace.json")); len(d["events"])⏎</div></div>
+    <div class="ft"><button class="btn">Deny</button><button class="btn primary">Type it</button></div>
+  </div>
+</div></div></section>
+
+<!-- 5 -->
+<section class="screen" id="gate"><div class="frame"><div class="stage" style="gap:16px;flex-wrap:wrap">
+  <div class="dlg" role="dialog" aria-label="Network request">
+    <div class="hd"><span class="ttl">Let this agent reach a host?</span><span class="chip">VM</span></div>
+    <div class="bd"><div class="kv"><span class="k">Agent</span><span>Coder (step 2.1)</span><span class="k">Hosts</span><span class="mono">registry.npmjs.org</span><span class="k">Reason</span><span>Install the project's dependencies</span></div>
+    <p class="help">For this agent only, until it ends. The shell restarts to apply it. Asked even when Bypass all permissions is on.</p></div>
+    <div class="ft"><span class="timer" style="margin-right:auto">Denied automatically in 4:51</span><button class="btn">Deny</button><button class="btn primary">Allow</button></div>
+  </div>
+  <div class="dlg" role="dialog" aria-label="Apply changes">
+    <div class="hd"><span class="ttl">Apply these changes to your folder?</span><span class="chip">VM</span></div>
+    <div class="bd">This command would delete 34 files in <span class="mono">~/projects/app</span>. Nothing is applied until you approve.
+      <div class="counts"><span>0 created</span><span>2 modified</span><span class="del">34 deleted</span></div>
+      <div class="files">src/legacy/a.ts<br>src/legacy/b.ts<br>src/legacy/c.ts<br>… the first 20 paths</div>
+      <p class="help">Discard keeps your folder exactly as it is and resets the agent's copy. Asked even when Bypass all permissions is on.</p></div>
+    <div class="ft"><span class="timer" style="margin-right:auto">Discarded automatically in 4:58</span><button class="btn">Discard</button><button class="btn primary">Apply</button></div>
+  </div>
+</div></div></section>
+
+<!-- 6 -->
+<section class="screen" id="chat"><div class="frame"><div class="chat">
+  <div class="umsg">Fix the failing parser test and run the tests.</div>
+  <div class="amsg">I'll run the tests first to see the failure.</div>
+  <div class="tool fail">
+    <div class="th"><span class="mono">bash</span><span class="d">Run the parser tests</span><span class="chip">VM</span><span class="st warn">exit 1 · 4.2 s</span></div>
+    <div class="term"><span class="p">$ npm test -- --run src/parser</span>
+ FAIL  src/parser.test.ts &gt; parses nested lists
+<span class="ell">[… 212 lines …]</span>
+ Tests  1 failed | 41 passed (42)</div>
+    <div class="tf"><span class="sp">Collapsed after it finished: first and last lines shown.</span><button class="link">Show all</button></div>
+  </div>
+  <div class="tool">
+    <div class="th"><span class="mono">bash</span><span class="d">Apply the fix and run the tests again</span><span class="chip">VM</span><span class="st ok">exit 0 · 3.9 s</span></div>
+    <div class="term"><span class="p">$ sed -i 's/depth + 1/depth/' src/parser.ts &amp;&amp; npm test -- --run src/parser</span>
+ Tests  42 passed (42)
+<span class="ap">applied to ~/projects/app: 0 created, 1 modified, 0 deleted</span>
+<span class="rf">refused: .git/config (git configuration, hooks and Claude Code settings are never applied)</span></div>
+    <div class="tf"><span class="sp mono">src/parser.ts <span class="add">+1</span> <span class="rm">−1</span></span><button class="link">Undo this command</button></div>
+  </div>
+  <div class="tool">
+    <div class="th"><span class="mono">pty_read</span><span class="d">Terminal t1 · python3 -q</span><span class="chip">VM</span><span class="st ok">open</span></div>
+    <div class="term">&gt;&gt;&gt; len(d["events"])
+48211
+&gt;&gt;&gt; </div>
+  </div>
+  <div class="jobs"><span class="help" style="margin:0">Running in this chat</span>
+    <span class="job"><i></i>j1 npm run dev · 3 min<button class="link">Stop</button></span>
+    <span class="job done"><i></i>j2 npm run build · exited 0</span>
+  </div>
+  <div class="input">Ask anything…</div>
+  <div class="sec" style="margin-top:20px"><div class="sh">Changes made by commands <button class="link">Undo all</button></div>
+    <div class="chg" style="margin:0"><div class="r"><span class="pth">~/projects/app/src/parser.ts</span><span class="add">+1</span><span class="rm">−1</span><span class="by">command 2</span><button class="link">Undo</button></div>
+    <div class="r"><span class="pth">~/projects/app/src/legacy/a.ts</span><span class="by">deleted · command 4</span><button class="link">Restore</button></div></div>
+  </div>
+</div></div>
+<p class="note">Output streams into the block while the command runs. A file changed since the command wrote it is not undone; the panel says so.</p></section>
+
+<!-- 7 -->
+<section class="screen" id="agents"><div class="frame">
+  <div class="lane">
+    <div class="agent"><div class="ah"><b>2.1</b><span class="rl">Coder · running</span><span class="chip">VM</span><span class="st">shell 3 of 60</span></div>
+      <div class="tool" style="margin-top:8px"><div class="th"><span class="mono">bash</span><span class="d">Run the tests</span><span class="st ok">exit 0</span></div><div class="term"> Tests  42 passed (42)
+<span class="ap">applied to ~/projects/app: 1 modified</span></div></div>
+      <div class="jobs" style="margin-top:8px"><span class="job"><i></i>j1 npm run dev · 1 min<button class="link">Stop</button></span></div>
+    </div>
+    <div class="agent"><div class="ah"><b>2.2</b><span class="rl">Tester · waiting for a shell</span><span class="chip">VM</span></div>
+      <p class="help">3 of 3 shells are busy; this agent is next. (Pre-flight said: up to 3 shells at once, 2 agents may wait.)</p>
+      <div class="tool fail" style="margin-top:8px"><div class="th"><span class="mono">bash</span><span class="d">Clean the build folder</span><span class="st warn">waiting for you</span></div><div class="term">This command would delete 34 files in ~/projects/app. Nothing is applied until you approve.</div></div>
+    </div>
+  </div>
+  <div class="chg"><div class="sh">Files changed in this run <span class="help" style="margin:0">by file tools and commands</span></div>
+    <div class="r"><span class="pth">~/projects/app/src/parser.ts</span><span class="add">+1</span><span class="rm">−1</span><span class="by">2.1 · bash</span><button class="link">Revert</button></div>
+    <div class="r"><span class="pth">~/projects/app/package-lock.json</span><span class="by">not revertible (over the undo size)</span></div>
+  </div>
+</div></section>
+</div>
+<script>
+document.querySelectorAll('.bench button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('.bench button').forEach((x) => x.setAttribute('aria-selected', String(x === b)))
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === b.dataset.s))
+}))
+document.querySelectorAll('.choice').forEach((c) => c.addEventListener('click', () => { c.parentElement.querySelectorAll('.choice').forEach((x) => x.classList.toggle('sel', x === c)) }))
+document.querySelectorAll('.sw').forEach((s) => s.addEventListener('click', () => s.setAttribute('aria-checked', String(s.getAttribute('aria-checked') !== 'true'))))
+document.querySelectorAll('.seg').forEach((g) => g.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => g.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))))))
+</script>
+</body></html>
