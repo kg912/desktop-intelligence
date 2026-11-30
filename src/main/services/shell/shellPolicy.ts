@@ -5,9 +5,12 @@
 // shell, so quoting is not the boundary — the kernel sandbox below is (write scope, read confinement, network,
 // replaced environment, denied control files).
 
+import { createHash } from 'crypto'
+import { basename } from 'path'
 import type { SandboxRunSpec } from '../sandbox/types'
 import type { FsGrant } from '../fs/pathPolicy'
 import { isInside } from '../fs/pathPolicy'
+import { isBareHostName, type ShellApprovalMode, type ShellIsolation, type ShellNetworkMode } from '../../../shared/agentTools'
 
 export const SHELL_COMMAND = '/bin/bash --noprofile --norc'
 export type ShellNetwork = 'none' | 'registries' | 'custom'
@@ -123,4 +126,125 @@ export const sq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 export function shellInitScript(i: ShellPolicyInput): string {
   const start = shellWriteRoots(i).roots[0] ?? i.grants[0]?.path ?? i.scratch
   return `cd ${sq(start)} && ulimit -u ${i.userProcessCount + SHELL_EXTRA_PROCESSES} && set +o history && export TMPDIR="$HOME"`
+}
+
+// ---- v2 (3.2.1): the backend-neutral policy. Each backend translates it; nothing else decides roots, network, env or
+// limits. The Seatbelt translator above (buildShellSpec) is the v1 design kept for the Seatbelt profile (D2). ----
+
+/** Guest home folder (VM). Never a host path. */
+export const VM_GUEST_HOME = '/home/agent'
+/** Never copied into the guest and never applied back (a macOS node_modules cannot run on a Linux guest; 3.2.4). */
+export const DEFAULT_GUEST_ONLY_PATHS: readonly string[] = ['node_modules', '.venv', 'venv', '__pycache__', '.tox', 'target', '.gradle', '.next/cache']
+
+export interface ShellRoot {
+  realPath: string
+  /** write: changes may be applied back (subject to the apply filters); read: never applied back (D5, D6). */
+  access: 'write' | 'read'
+  /** Mount point of this root's working copy in the guest; app-built from the folder name, never model text. */
+  guestPath: string
+  /** Worker only: the declared write-set entries inside this root (what apply may change). */
+  writeSet?: string[]
+}
+
+export interface ShellLimits { cpus: number; memoryMb: number; pids: number; diskMb: number; commandTimeoutMs: number; maxJobs: number; maxPty: number }
+export interface ApplyGateThresholds { deleteFiles: number; deletePercent: number; changedFiles: number }
+
+export interface ShellPolicy {
+  scope: string
+  isolation: ShellIsolation
+  roots: ShellRoot[]
+  scratch: string
+  network: { mode: ShellNetworkMode; hosts: string[] }
+  /** The guest's whole environment (VM). Seatbelt: {}; buildShellSpec adds its toolchain PATH and scratch paths. */
+  env: Record<string, string>
+  limits: ShellLimits
+  /** File-access blocked names: left out of working copies and never applied (3.2.4). */
+  blockedNames: string[]
+  guestOnlyPaths: string[]
+  applyGate: ApplyGateThresholds
+  approval: { mode: ShellApprovalMode }
+  /** Stable hash of everything above; every trace event and dialog carries it (X37). */
+  hash: string
+}
+
+export interface ShellPolicyV2Input {
+  scope: string
+  isolation: ShellIsolation
+  scratch: string
+  grants: FsGrant[]
+  /** Worker: the step's resolved write set (real paths; [] = read-only step). Undefined = single chat. */
+  writeSet?: string[]
+  blockedNames: string[]
+  network: ShellNetworkMode
+  customHosts: string[]
+  approval: ShellApprovalMode
+  limits?: Partial<Pick<ShellLimits, 'cpus' | 'memoryMb' | 'commandTimeoutMs' | 'maxJobs'>>
+  applyGate?: Partial<ApplyGateThresholds>
+  guestOnlyPaths?: string[]
+}
+
+export const shellScopeKey = (s: { chatId: string } | { runId: string; agentId: string }): string =>
+  'chatId' in s ? `chat:${s.chatId}` : `run:${s.runId}:agent:${s.agentId}`
+
+const clamp = (v: number | undefined, lo: number, hi: number, dflt: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : dflt
+
+const GUEST_ONLY_ENTRY = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
+
+/** `/work/<name>`: the folder name with every character outside [A-Za-z0-9._-] replaced, a leading dot escaped, numbered on collision. */
+function guestPaths(roots: string[]): string[] {
+  const used = new Set<string>()
+  return roots.map((r) => {
+    let name = [...basename(r)].map((c) => (/^[A-Za-z0-9._-]$/.test(c) ? c : '_')).join('') || '_'
+    if (name.startsWith('.')) name = `_${name}`
+    let candidate = name
+    for (let n = 2; used.has(candidate); n++) candidate = `${name}-${n}`
+    used.add(candidate)
+    return `/work/${candidate}`
+  })
+}
+
+export function buildShellPolicy(i: ShellPolicyV2Input): ShellPolicy {
+  const worker = i.writeSet !== undefined
+  const guest = guestPaths(i.grants.map((g) => g.path))
+  const roots: ShellRoot[] = i.grants.map((g, n) => {
+    const writable = g.access === 'write' && !g.askBeforeEdit
+    const entries = worker ? i.writeSet!.filter((p) => isInside(g.path, p)) : []
+    const access = writable && (!worker || entries.length > 0) ? 'write' : 'read'
+    return { realPath: g.path, access, guestPath: guest[n], ...(worker && access === 'write' ? { writeSet: entries } : {}) }
+  })
+  const hosts = i.network === 'registries' ? [...REGISTRY_HOSTS] : i.network === 'custom' ? [...new Set(i.customHosts.map((h) => h.toLowerCase()).filter(isBareHostName))] : []
+  const lim = i.limits ?? {}
+  const gate = i.applyGate ?? {}
+  const policy: Omit<ShellPolicy, 'hash'> = {
+    scope: i.scope,
+    isolation: i.isolation,
+    roots,
+    scratch: i.scratch,
+    network: { mode: i.network, hosts },
+    env: i.isolation === 'vm'
+      ? { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: VM_GUEST_HOME, TMPDIR: '/tmp', LANG: 'C.UTF-8', TERM: 'dumb', CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', GIT_CONFIG_GLOBAL: `${VM_GUEST_HOME}/.gitconfig` }
+      : {},
+    limits: {
+      cpus: clamp(lim.cpus, 1, 4, 2),
+      memoryMb: clamp(lim.memoryMb, 512, 4096, worker ? 1536 : 2048),
+      pids: 1024,
+      diskMb: 4096,
+      commandTimeoutMs: clamp(lim.commandTimeoutMs, 1000, 600_000, 120_000),
+      maxJobs: clamp(lim.maxJobs, 1, 4, 4),
+      maxPty: 2,
+    },
+    blockedNames: [...i.blockedNames],
+    guestOnlyPaths: i.guestOnlyPaths
+      ? i.guestOnlyPaths.filter((e) => GUEST_ONLY_ENTRY.test(e) && !e.split('/').some((s) => s === '.' || s === '..'))
+      : [...DEFAULT_GUEST_ONLY_PATHS],
+    applyGate: {
+      deleteFiles: clamp(gate.deleteFiles, 1, 1_000_000, 20),
+      deletePercent: clamp(gate.deletePercent, 1, 100, 5),
+      changedFiles: clamp(gate.changedFiles, 1, 1_000_000, 500),
+    },
+    // auto-in-sandbox is refused outside the VM (3.3): the mode falls back to asking, never to running.
+    approval: { mode: i.approval === 'auto-in-sandbox' && i.isolation !== 'vm' ? 'ask' : i.approval },
+  }
+  return { ...policy, hash: createHash('sha256').update(JSON.stringify(policy)).digest('hex').slice(0, 16) }
 }

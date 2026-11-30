@@ -6,7 +6,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | Unit | Status | Commit | Note |
 |---|---|---|---|
 | Phase 0b | blocked-decision | (this commit) | Spikes done (`agent-shell-spikes.md`, "VM"); no escape. Needs the user: dependency shape (0.8.3 + platform package, or 0.7.16), `MSB_HOME` location (≤ 53 bytes), guest image source; DMG clean-account proof and packaged-app run not run (need the dependency and a clean account). |
-| U1 | todo | | `ShellPolicy` neutral type, `shellPolicy.ts` extension |
+| U1 | done | 3.4.60 | `buildShellPolicy` (neutral `ShellPolicy`, hash), `shellScopeKey`, `isBareHostName`; v1 `buildShellSpec` unchanged |
 | U2 | todo | | `ShellBackend.ts`, `FakeShellBackend.ts` |
 | U3 | todo | | `framing.ts` |
 | U4 | todo | | `ShellSession.ts` (interrupted in row 486; the v2 goal schedules it again) |
@@ -26,6 +26,6 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U18 | todo | | jobs |
 | U19 | todo | | terminals |
 | U20 | todo | | observability |
-| U21 | todo | | v2 mockups (user approval is a stop) |
+| U21 | todo | | v2 mockups (user approval is a stop). Conflict to raise: the spec's label "Run on this Mac" (3.2.3, 3.9) is forbidden in sources by the existing copy-sweep test in `llmScan.test.ts` ("on this " + "Mac"). |
 | U22 | todo | | UI |
 | U23 | todo | | close-out |
