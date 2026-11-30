@@ -11,7 +11,7 @@ import { blockedNameMatcher } from '../../../shared/fsAccess'
 import { isInside } from '../fs/pathPolicy'
 
 export interface Entry {
-  kind: 'file' | 'symlink'
+  kind: 'file' | 'symlink' | 'other'
   size: number
   mtimeMs: number
   /** Permission bits only (setuid, setgid and sticky are never carried). */
@@ -72,7 +72,7 @@ const entryOf = (st: Stats, link?: string): Entry =>
  * Regular files and symlinks below `root` (relative POSIX paths). A symlink is kept only when it is relative and
  * resolves inside `root`; others are left out with a note. Devices, sockets and FIFOs are left out.
  */
-export async function walkTree(root: string, o: StageOptions, notes: string[] = []): Promise<Manifest> {
+export async function walkTree(root: string, o: StageOptions, notes: string[] = [], dirs: string[] = []): Promise<Manifest> {
   const out: Manifest = new Map()
   const max = o.maxFiles ?? MAX_FILES
   const visit = async (dirRel: string): Promise<void> => {
@@ -83,7 +83,7 @@ export async function walkTree(root: string, o: StageOptions, notes: string[] = 
       const rel = dirRel ? `${dirRel}/${d.name}` : d.name
       if (excluded(rel, o)) continue
       const abs = join(root, rel)
-      if (d.isDirectory()) { subdirs.push(rel); continue }
+      if (d.isDirectory()) { subdirs.push(rel); dirs.push(rel); continue }
       if (d.isSymbolicLink()) {
         const link = await fsp.readlink(abs)
         if (link.startsWith('/') || !isInside(root, resolve(dirname(abs), link))) {
@@ -137,7 +137,8 @@ export async function stageRoot(
   const max = o.maxFiles ?? MAX_FILES
   const cap = o.maxByteCopy ?? MAX_BYTE_COPY
   let real: Manifest
-  try { real = await walkTree(realPath, o, notes) } catch (e) {
+  const dirs: string[] = []
+  try { real = await walkTree(realPath, o, notes, dirs) } catch (e) {
     if (e instanceof TooMany) return { ok: false, reason: `${realPath} has more than ${max} files, too many to copy for the shell. Grant a subfolder instead.` }
     throw e
   }
@@ -148,6 +149,8 @@ export async function stageRoot(
   if (!clone && bytes > cap) return { ok: false, reason: tooLarge(realPath, cap) }
   await fsp.mkdir(copyPath, { mode: 0o700 })
   try {
+    // Folders first, empty ones included (git needs .git/refs/heads and .git/objects even when empty).
+    for (const d of dirs.sort()) await fsp.mkdir(join(copyPath, d), { recursive: true })
     await pool([...real], ([rel, e]) => copyEntry(realPath, copyPath, rel, e))
   } catch (err) {
     await fsp.rm(copyPath, { recursive: true, force: true })

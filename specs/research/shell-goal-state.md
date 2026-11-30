@@ -12,7 +12,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U4 | done | 3.4.63 | `ShellSession.ts` over an injected process (ChildProcess or a VM adapter); the parked test returned unchanged (14) plus 6; written once, no interruption this time |
 | U5 | done | 3.4.64 | `SeatbeltShellBackend` (ShellSession over spawnPersistent, jobs as sibling sandboxed shells, RSS watch; no pty or escalation on this profile). Real-sandbox X1–X5, X8, X9, X14, X18, X23 pass; found and fixed the hooks deny glob (srt strips a trailing `/**`). |
 | U6 | done | 3.4.65 | `stageRoot` (clone, `cp -c` probe, caps, filters), `pullRoot` (real side wins), `walkTree`, `excluded` |
-| U7 | todo | | `workspaceApply.ts` |
+| U7 | done | 3.4.66 | `planApply` (filters, consent, ledger, per-command caps) and `executeApply` (journal hook, temp+rename, manifests); staging now recreates empty folders |
 | U8 | todo | | `applyGate.ts` |
 | U9 | todo | | `commandGrammar.ts` |
 | U10 | todo | | `shellRules.ts` |

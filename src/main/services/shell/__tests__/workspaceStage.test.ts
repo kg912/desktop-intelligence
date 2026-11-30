@@ -57,6 +57,8 @@ describe('stageRoot (clone)', () => {
     expect([...r.root.copy.keys()].filter((k) => !k.startsWith('.git/')).sort()).toEqual(['.next/build.txt', 'link-inside', 'run.sh', 'src/a.ts'])
     expect([...r.root.real.keys()].filter((k) => !k.startsWith('.git/')).sort()).toEqual(['.next/build.txt', 'link-inside', 'run.sh', 'src/a.ts'])
     expect(r.root.copy.has('.git/HEAD')).toBe(true)
+    expect(existsSync(join(copy, '.git/refs/heads'))).toBe(true)
+    expect(execFileSync('git', ['-C', copy, 'status', '--short'], { encoding: 'utf8' })).toContain('src/')
     expect(readFileSync(join(copy, 'src/a.ts'), 'utf8')).toBe('export const a = 1\n')
     expect(statSync(join(copy, 'run.sh')).mode & 0o777).toBe(0o755)
     expect(readlinkSync(join(copy, 'link-inside'))).toBe('src/a.ts')
