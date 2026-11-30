@@ -19,7 +19,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U11 | done | 3.4.70 | `ShellToolingSettings` in its own record `AppSettings.shellTooling` (contradiction recorded in row 548: Phase 2 lists the fields in AgentToolsSettings but also requires the existing two-key tests to pass), `sanitizeShellToolingSettings`, IPC `shell:getSettings` / `shell:saveSettings`, preload |
 | U12 | done | 3.4.71 | `ShellService` (scopes, staging, pull/apply/gate per command, caps 60/240, FIFO cap queue, idle stop, end of scope/chat/run, launch sweep with a temp-file log); `kept` set for unapplied guest changes |
 | U13 | done | 3.4.72, 3.4.73 | a: `shellTools.ts`, `authorizeWorkerExec` / `shellLayers` / `shellDialog`; b: `workerShellTools.ts`, coordinator routing and shell lifecycle, `shellInstance.ts` (Seatbelt backend only; VM not ready until U15), launch sweep and quit |
-| U14 | todo | | sidecar |
+| U14 | done | 3.4.74 | `ShellRunContext` in `fs.shell`; planner and worker SHELL paragraphs; per-step `shell` access; D10 rounds via `shellToolRounds`; follow-ups without the shell; coordinator sends `fs.shell` (only with file access, recorded) |
 | U15 | waiting | | `VmShellBackend.ts`: waits on Phase 0b decisions and dependency approval |
 | U16 | todo | | journal through apply, undo |
 | U17 | todo | | `ChatService.ts` integration |

@@ -44,6 +44,8 @@ import type { FsRunContext, ProjectContextFile } from '../../shared/fsAccess'
 import type { AgentToolsSettings } from '../../shared/agentTools'
 import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
 import { isWorkerShellTool, type WorkerShellCallContext } from './shell/workerShellTools'
+import type { ShellRunContext } from '../../shared/fsAccess'
+import { shellToolRounds } from '../../shared/multiAgentModels'
 import type { ExaSearchType, RunWebSearch, WebSearchKeys, WebSearchProvider, WorkerSearchInfo } from '../../shared/webSearch'
 
 type TokenEvent = Extract<AgentEvent, { type: 'agent_token' | 'agent_reasoning' | 'synthesis_token' | 'plan_reasoning' }>
@@ -160,6 +162,8 @@ export interface CoordinatorDeps {
     call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string }>
     endAgent(runId: string, agentId: string): Promise<void> | void
     endRun(runId: string): Promise<void> | void
+    /** The run's shell context for the sidecar (prompt wording); the round limit is added here (D10). */
+    context(): Omit<ShellRunContext, 'maxToolRounds'>
   }
   /** Agent tool settings, read when a run starts. Absent: project instructions and web_fetch are off. */
   agentTools?(): AgentToolsSettings
@@ -201,6 +205,8 @@ interface RunContext {
   searches: Map<string, WorkerSearchInfo>
   /** stepId → its declared write set, resolved (multi-agent file access spec 3.5). No entry: read-only. */
   writes: Map<string, string[]>
+  /** Agent shell (3.4): each step's shell access, declared or derived from its writes. */
+  shellAccess?: Map<string, 'none' | 'read' | 'write'>
   /** callId → a worker file call's path and counts, until the sidecar's tool_done for it arrives (the agent view's pill). */
   fsCalls?: Map<string, { path: string; added?: number; removed?: number }>
 }
@@ -309,13 +315,16 @@ export class MultiAgentRunCoordinator {
     // File tools are offered only while file access is on and the sandbox is ready; otherwise the request is as before (R1).
     const fs = this.deps.fs?.available() ? this.deps.fs.context(payload.chatId) : null
     this.starting.set(payload.chatId, { config, task: payload.task, observe, search: this.searchSnapshot() })
+    // The shell rides on file access (RunRequest.fs.shell): without it, no shell tool and no shell context.
+    const shellTools = fs ? this.shellTools() : []
+    const fsShell = shellTools.length && this.deps.shell ? { shell: { ...this.deps.shell.context(), maxToolRounds: shellToolRounds(config.maxToolRounds) } } : {}
     try {
       const projectContext = fs ? await this.projectContext(payload.chatId) : []
       const result = await this.deps.sidecar.startRun({
         chatId: payload.chatId,
         task: payload.task,
         config,
-        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? this.deps.fs!.schemas() : []), ...this.shellTools(), ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
+        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? this.deps.fs!.schemas() : []), ...shellTools, ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
           name: tool.function.name,
           description: tool.function.description,
           parameters: tool.function.parameters as unknown as Record<string, unknown>,
@@ -328,7 +337,7 @@ export class MultiAgentRunCoordinator {
         observe,
         currentDateTime: currentDateTimeLine(),
         excludedServers,
-        ...(fs ? { fs: projectContext.length ? { ...fs, projectContext } : fs } : {}),
+        ...(fs ? { fs: { ...fs, ...(projectContext.length ? { projectContext } : {}), ...fsShell } } : {}),
       })
       if (!result.ok) return result
       // runStarted fired inside startRun, so this run is already in the history.
@@ -551,6 +560,8 @@ export class MultiAgentRunCoordinator {
   /** The steps' declared write sets, resolved to real paths; a step without one is read-only (spec 3.5). */
   private noteWrites(run: RunContext, steps: AgentStep[]): void {
     for (const s of steps) {
+      run.shellAccess = run.shellAccess ?? new Map()
+      run.shellAccess.set(s.id, s.shell ?? (s.writes?.length ? 'write' : 'read'))
       const writes = s.writes?.length && this.deps.fs?.resolveWrites ? this.deps.fs.resolveWrites(s.writes) : []
       if (writes.length) run.writes.set(s.id, writes)
       else run.writes.delete(s.id)
@@ -627,7 +638,9 @@ export class MultiAgentRunCoordinator {
     }
     try {
       if (this.deps.shell && isWorkerShellTool(pause.serverName, pause.toolName)) {
-        const r = await this.deps.shell.call(pause.toolName, pause.args, { ...ctx, writes: run.writes.get(pause.agentId) ?? [] })
+        const access = run.shellAccess?.get(pause.agentId) ?? 'read'
+        if (access === 'none') { await reply(false, 'This step has no shell.'); return }
+        const r = await this.deps.shell.call(pause.toolName, pause.args, { ...ctx, writes: access === 'write' ? run.writes.get(pause.agentId) ?? [] : [] })
         await reply(r.approved, sanitizeToolResult(r.text))
         return
       }

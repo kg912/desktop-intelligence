@@ -158,3 +158,12 @@ describe('resolveRoleModels', () => {
     expect(resolveRoleModels(models, 'active/m', null).synthesizer).toEqual({ model: 'gone/model', source: 'saved' })
   })
 })
+
+// specs/agent-shell-and-parity.md D10: with the shell offered the round limit defaults to 30 and may go to 100.
+import { shellToolRounds } from '../multiAgentModels'
+
+describe('shellToolRounds (D10)', () => {
+  it('the default 12 becomes 30; another value is kept, at most 100; unlimited stays unlimited', () => {
+    expect([shellToolRounds(12), shellToolRounds(undefined), shellToolRounds(20), shellToolRounds(50), shellToolRounds(150), shellToolRounds(null)]).toEqual([30, 30, 20, 50, 100, null])
+  })
+})

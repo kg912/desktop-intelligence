@@ -39,6 +39,7 @@ function setup(shellOn = true) {
     call: vi.fn(async () => ({ approved: true, text: 'exit 0 in /work/p\nok\n' })),
     endAgent: vi.fn(async () => {}),
     endRun: vi.fn(async () => {}),
+    context: vi.fn(() => ({ network: 'none' as const, isolation: 'vm' as const, approval: { mode: 'ask' as const }, jobs: false, pty: false, networkEscalation: true })),
   }
   const coordinator = new MultiAgentRunCoordinator({
     sidecar: sidecar as unknown as CoordinatorDeps['sidecar'], mcp: mcp as unknown as CoordinatorDeps['mcp'],
@@ -47,8 +48,9 @@ function setup(shellOn = true) {
     sendEvent: () => {}, db: { begin: vi.fn(), saveTrace: vi.fn(), saveAssistantMessage: vi.fn(), getRun: vi.fn(() => null), claimMode: vi.fn(() => null) },
     observe: () => {}, settings: () => ({ backendProvider: 'openrouter', openRouterApiKey: 'k', openRouterModel: 'm/w' }), catalogue: async () => [], flushDelayMs: 5,
   })
-  const start = () => coordinator.start({ chatId: 'chat-1', task: 't', config: { ...DEFAULT_MULTI_AGENT_CONFIG, models: { orchestrator: 'm/o', worker: 'm/w', reflection: 'm/r', synthesizer: 'm/s' } } })
-  const sent = () => sidecar.startRun.mock.calls[0][0] as unknown as { tools: Array<{ name: string }> }
+  const start = (maxToolRounds: number | null = DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds) =>
+    coordinator.start({ chatId: 'chat-1', task: 't', config: { ...DEFAULT_MULTI_AGENT_CONFIG, maxToolRounds, models: { orchestrator: 'm/o', worker: 'm/w', reflection: 'm/r', synthesizer: 'm/s' } } })
+  const sent = () => sidecar.startRun.mock.calls[0][0] as unknown as { tools: Array<{ name: string }>; fs?: { roots: unknown[]; shell?: Record<string, unknown> } }
   return { coordinator, sidecar, push, mcp, fs, shell, start, sent }
 }
 const pause = (toolName: string, args: Record<string, unknown> = { command: 'npm test', description: 'Run tests' }) =>
@@ -67,7 +69,36 @@ describe('offering (3.4)', () => {
   })
 })
 
+describe('the request (3.4, D10)', () => {
+  it('fs.shell carries the profile, approval, jobs, terminals, escalation and the shell round limit (12 by default becomes 30)', async () => {
+    const t = setup(true)
+    await t.start()
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }], shell: { network: 'none', isolation: 'vm', approval: { mode: 'ask' }, jobs: false, pty: false, networkEscalation: true, maxToolRounds: 30 } })
+  })
+  it('a user-set round limit is kept (capped at 100); unlimited stays unlimited', async () => {
+    const a = setup(true); await a.start(20); expect(a.sent().fs?.shell?.maxToolRounds).toBe(20)
+    const b = setup(true); await b.start(null); expect(b.sent().fs?.shell?.maxToolRounds).toBe(null)
+  })
+  it('no shell offered: no fs.shell, and the file access part is unchanged', async () => {
+    const t = setup(false)
+    await t.start()
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }] })
+  })
+})
+
 describe('routing and lifecycle', () => {
+  it('a step declared shell "read" gets a read-only shell; "none" is refused', async () => {
+    const t = setup()
+    await t.start()
+    t.push({ type: 'orchestrator_plan', seq: 2, steps: [{ ...step('1.1', ['src']), shell: 'read' }, { ...step('1.2', ['lib']), shell: 'none' }] })
+    t.push(pause('bash'))
+    t.push({ ...pause('bash'), agentId: '1.2', seq: 6 })
+    await tick(5)
+    expect(t.shell.call).toHaveBeenCalledTimes(1)
+    expect((t.shell.call.mock.calls[0] as unknown[])[2]).toMatchObject({ agentId: '1.1', writes: [] })
+    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.2', approved: false, result: 'This step has no shell.' })
+  })
+
   it('builtin__bash goes to the shell bridge with the agent and its resolved write set, never the generic built-in path', async () => {
     const t = setup()
     await t.start()

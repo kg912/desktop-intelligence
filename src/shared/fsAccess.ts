@@ -126,6 +126,19 @@ export interface FsRunContext {
   roots: Array<{ path: string; access: FsAccessLevel }>
   /** Project instructions (agent parity part 2, 3.2); present only when at least one file was loaded. */
   projectContext?: ProjectContextFile[]
+  /** Agent shell (specs/agent-shell-and-parity.md 3.4); present only when the shell tools are offered. */
+  shell?: ShellRunContext
+}
+
+export interface ShellRunContext {
+  network: 'none' | 'registries' | 'custom'
+  isolation: 'vm' | 'seatbelt'
+  approval: { mode: 'ask' | 'ask-unless-safe' | 'auto-in-sandbox' }
+  jobs: boolean
+  pty: boolean
+  networkEscalation: boolean
+  /** D10: the workers' round limit with the shell (null = unlimited). */
+  maxToolRounds: number | null
 }
 
 /** One project instructions file (CLAUDE.md, else AGENTS.md, directly in a granted root). */

@@ -75,6 +75,11 @@ const bridge = createWorkerShellBridge({ tools: shellTools, authorize: (ctx) => 
 export const multiAgentShell = {
   schemas: bridge.schemas,
   call: bridge.call,
+  context: () => {
+    const s = sanitizeShellToolingSettings(readSettings().shellTooling)
+    // ponytail: jobs and terminals are reported off until U18 and U19 ship their tools.
+    return { network: s.shellNetwork, isolation: s.shellIsolation, approval: { mode: s.shellApproval }, jobs: false, pty: false, networkEscalation: s.shellNetworkEscalation }
+  },
   endAgent: (runId: string, agentId: string) => shellService.endScope(`run:${runId}:agent:${agentId}`),
   endRun: async (runId: string) => {
     await shellService.endRun(runId)

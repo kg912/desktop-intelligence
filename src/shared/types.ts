@@ -664,6 +664,8 @@ export interface AgentStep {
   budgetUsd?: number
   /** Multi-agent file access (spec 3.5): absolute files or folders this step may modify ([] / absent: read-only). */
   writes?: string[]
+  /** Agent shell (3.4): the planner's declared shell access; absent = write when `writes` is set, else read. */
+  shell?: 'none' | 'read' | 'write'
   /** Declared entries the sidecar refused (not absolute, a pattern, "..", outside every write grant, past 8). */
   writesDropped?: string[]
   /** Why a dependency was added after planning, e.g. "edits files that 1.1 also edits". */

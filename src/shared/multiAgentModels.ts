@@ -124,11 +124,23 @@ export interface CostEstimate {
 
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4)
 
+/**
+ * D10 (specs/agent-shell-and-parity.md): with the shell offered, the workers' round limit defaults to 30 (was 12) and
+ * may go to 100 (was 50). The setting holds the user's value; while it is still the default 12 it means 30.
+ */
+export function shellToolRounds(configured: number | null | undefined): number | null {
+  if (configured === null) return null
+  const v = configured ?? DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds ?? 12
+  return v === DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds ? 30 : Math.min(100, v)
+}
+
 export function estimateRunCost(input: {
   task: string
   steps: AgentStep[]
   config: MultiAgentConfig
   pricing: Record<string, ModelPricing | undefined>
+  /** The run offers the shell: the D10 round limit applies. */
+  shell?: boolean
 }): CostEstimate {
   const { task, steps, config, pricing } = input
   const unpriced = new Set<string>()
@@ -150,7 +162,8 @@ export function estimateRunCost(input: {
   let max = 0
   const attemptsMax = config.maxRetriesPerAgent + 1
   // Configs saved before the setting existed have no maxToolRounds: the default applies, as in the sidecar.
-  const toolRounds = config.maxToolRounds === null ? ESTIMATE.nominalToolRounds : (config.maxToolRounds ?? DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds ?? 1)
+  const rounds = input.shell ? shellToolRounds(config.maxToolRounds) : config.maxToolRounds
+  const toolRounds = rounds === null ? ESTIMATE.nominalToolRounds : (rounds ?? DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds ?? 1)
 
   for (const step of steps) {
     // A conditional step may be skipped: it counts at 50% in both bounds (spec B Phase 3), and the pre-flight says so.
