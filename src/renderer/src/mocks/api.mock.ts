@@ -196,6 +196,7 @@ export const mockApi: ElectronAPI = {
   onChatStreamToolStart: () => () => {},
   onChatStreamToolDone:  () => () => {},
   onChatStreamToolError: () => () => {},
+  onChatStreamToolOutput: () => () => {},
 
   // ── File processing (mock — no real FS access in browser) ────
   processFile: async (_payload: AttachmentFilePayload): Promise<ProcessedAttachment> => {

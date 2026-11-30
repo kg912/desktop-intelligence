@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { FileText, FilePen, Search, FolderOpen, FolderLock, Globe } from 'lucide-react'
+import { FileText, FilePen, Search, FolderOpen, FolderLock, Globe, SquareTerminal } from 'lucide-react'
 import { DiffView } from './DiffView'
 import { fsToolLabel, isLabelledTool, type FsPillIcon } from '../../lib/fsToolLabel'
 import { cn } from '../../lib/utils'
@@ -264,6 +264,7 @@ const FS_ICONS: Record<FsPillIcon, typeof FileText> = {
   list: FolderOpen,
   access: FolderLock,
   web: Globe,
+  shell: SquareTerminal,
 }
 
 // ── ToolCallNotification ─────────────────────────────────────────

@@ -2387,8 +2387,9 @@ export class ChatService {
                     for (const [k, v] of Object.entries(detectedArgs)) {
                       try { shellArgs[k] = JSON.parse(v); } catch { shellArgs[k] = v; }
                     }
-                    midStreamResult = (await this.runShellTool(detectedName, shellArgs, payload.chatId ?? "", `mid-${randomUUID()}`, getToolResultLimit(), send)).text;
-                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs });
+                    const midCallId = `mid-${randomUUID()}`;
+                    midStreamResult = (await this.runShellTool(detectedName, shellArgs, payload.chatId ?? "", midCallId, getToolResultLimit(), send)).text;
+                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs, callId: midCallId, shellIsolation: shellTools.isolationOf(payload.chatId ?? "") });
                   } else if (isMidFetch) {
                     const fetchArgs: Record<string, unknown> = {};
                     for (const [k, v] of Object.entries(detectedArgs)) {
@@ -3001,7 +3002,7 @@ export class ChatService {
                     /* use empty args: bash answers that a command is needed */
                   }
                   toolResult = (await this.runShellTool(toolName, shellArgs, payload.chatId ?? "", id, getToolResultLimit(), send)).text;
-                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs });
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs, callId: id, shellIsolation: shellTools.isolationOf(payload.chatId ?? "") });
                 } else if (isFetch) {
                   // ── web_fetch (SSRF-checked, main process) ────────────────
                   let fetchArgs: Record<string, unknown> = {};

@@ -96,3 +96,17 @@ describe('JobTable', () => {
 })
 
 export type { JobEnd }
+
+describe('list (the chat jobs strip)', () => {
+  it('lists a scope\'s jobs with command, state and start time, newest last', async () => {
+    const t = new JobTable({ maxJobs: 4, lifetimeMs: 60_000, ringChars: 1000, readChars: 1000, now: () => 5 })
+    let exit: ((e: { kind: 'exited'; code: number }) => void) | undefined
+    const handle = { startJob: async (_id: string, _c: string, s: { onExit: (e: { kind: 'exited'; code: number }) => void }) => { exit ??= s.onExit }, killJob: async () => {} }
+    await t.start('s', handle as never, 'npm run dev')
+    await t.start('s', handle as never, 'npm run build')
+    exit!({ kind: 'exited', code: 0 })
+    expect(t.list('s')).toEqual([{ id: 'j1', command: 'npm run dev', state: 'exited 0', startedAt: 5 }, { id: 'j2', command: 'npm run build', state: 'running', startedAt: 5 }])
+    expect(t.list('other')).toEqual([])
+    await t.endScope('s')
+  })
+})

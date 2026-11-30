@@ -39,6 +39,7 @@ vi.mock('../shell/shellInstance', async () => {
       schemas: () => (shellOn.value ? [BASH_TOOL] : []),
       call: (...a: unknown[]) => shellCall(...a),
       systemPart: (chatId: string) => (shellOn.value ? `SHELL\nfor ${chatId}` : null),
+      isolationOf: () => 'vm',
     },
   }
 })
@@ -108,7 +109,7 @@ describe('a bash call', () => {
     await send()
     expect(shellCall).toHaveBeenCalledWith('bash', { command: 'npm test', description: 'Run the tests' }, { chatId: 'chat-s' }, expect.objectContaining({ callId: 'call_1', signal: expect.any(AbortSignal) }))
     expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_OUTPUT)).toEqual([{ toolName: 'bash', callId: 'call_1', chunk: 'PASS 3 tests\n' }])
-    expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE).at(-1)).toMatchObject({ toolName: 'bash', formattedContent: 'exit 0 in /work/p\nPASS 3 tests\n<|endoftext|>', toolArgs: { command: 'npm test', description: 'Run the tests' } })
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE).at(-1)).toMatchObject({ toolName: 'bash', formattedContent: 'exit 0 in /work/p\nPASS 3 tests\n<|endoftext|>', toolArgs: { command: 'npm test', description: 'Run the tests' }, callId: 'call_1', shellIsolation: 'vm' })
     const tool = bodies()[1].messages.find((m: any) => m.role === 'tool')
     expect(tool.content).toBe('exit 0 in /work/p\nPASS 3 tests\n')
   })

@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Settings, Globe, Info, Plug, Server, Bug, Database, Workflow, FolderLock, BookOpen } from "lucide-react";
+import { Settings, Globe, Info, Plug, Server, Bug, Database, Workflow, FolderLock, BookOpen, SquareTerminal } from "lucide-react";
 import { SkillsSettingsPanel } from "./SkillsSettingsPanel";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { MCPSettingsPanel } from "./MCPSettingsPanel";
@@ -9,9 +9,10 @@ import { DebugSettings } from "./DebugSettings";
 import { RagSettings } from "./RagSettings";
 import { MultiAgentSettingsPanel } from "./MultiAgentSettingsPanel";
 import { FsAccessSettingsPanel } from "./FsAccessSettingsPanel";
+import { ShellToolingSettingsPanel } from "./ShellToolingSettingsPanel";
 import { version, author } from "../../../../../package.json";
 
-export type SettingsTab = "model" | "websearch" | "tools" | "files" | "skills" | "backend" | "rag" | "agents" | "debug" | "about";
+export type SettingsTab = "model" | "websearch" | "tools" | "files" | "shell" | "skills" | "backend" | "rag" | "agents" | "debug" | "about";
 
 interface SettingsPageProps {
   onClose: () => void;
@@ -246,6 +247,12 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
               onClick={() => setTab("files")}
             />
             <TabItem
+              icon={<SquareTerminal size={15} />}
+              label="Shell Tooling"
+              active={tab === "shell"}
+              onClick={() => setTab("shell")}
+            />
+            <TabItem
               icon={<BookOpen size={15} />}
               label="Skills"
               active={tab === "skills"}
@@ -295,6 +302,7 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
           {tab === "websearch" && <MCPSettingsPanel />}
           {tab === "tools"     && <McpToolsPanel />}
           {tab === "files"     && <FsAccessSettingsPanel />}
+          {tab === "shell"     && <ShellToolingSettingsPanel />}
           {tab === "skills"    && <SkillsSettingsPanel />}
           {tab === "backend"   && <InferenceProviderSettingsPanel />}
           {tab === "rag"       && <RagSettings />}

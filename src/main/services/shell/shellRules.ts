@@ -186,3 +186,10 @@ export const sanitizeAgentRules = (raw: unknown): Required<AgentRules> => {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return { deny: strings(r.deny), ask: strings(r.ask) }
 }
+
+/** Settings → "Test a command": what the saved rules and mode decide, never with bypass or trust; the parsed commands. */
+export function testCommand(command: string, o: { rules: ShellRules; mode: ShellApprovalMode; isolation: ShellIsolation }): { action: Decision['action']; reason: string; commands: string[] | null; unparsed?: string } {
+  const d = decide({ command, rules: o.rules, mode: o.mode, isolation: o.isolation, bypassAll: false, trusted: false })
+  const p = parseCommand(command)
+  return { action: d.action, reason: d.reason, commands: p.kind === 'parsed' ? p.commands.map((c) => [...c.assignments, ...c.words].join(' ')) : null, ...(d.unparsed ? { unparsed: d.unparsed } : {}) }
+}

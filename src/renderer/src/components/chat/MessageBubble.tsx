@@ -19,6 +19,8 @@ import { StatsBar } from './StatsBar'
 import { CopyMessageButton } from './CopyMessageButton'
 import { messageCopyText } from '../../lib/markdownUtils'
 import { ToolCallNotification, ResultRows, ProviderChip, SearchingIndicator, SearchSynthesis, SearchDetailToggle, CHIP_IN_HEADER } from './ToolCallNotification'
+import { ShellToolBlock } from './ShellToolBlock'
+import { isShellTool } from '../../lib/shellResult'
 import { isWebSearchToolName } from '../../../../shared/webSearch'
 import { ChevronIcon } from './ChevronIcon'
 import { cn } from '../../lib/utils'
@@ -799,7 +801,8 @@ function RailSegment({
               )}
               {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} expanded={isExpanded} onToggle={handleToggle} />}
               {group.kind === 'merged-skill' && <MergedSkillGroup blocks={group.blocks} expanded={isExpanded} onToggle={handleToggle} />}
-              {group.kind === 'single' && group.block.type === 'search' && (
+              {group.kind === 'single' && group.block.type === 'search' && isShellTool(group.block.toolName) && <ShellToolBlock block={group.block} />}
+              {group.kind === 'single' && group.block.type === 'search' && !isShellTool(group.block.toolName) && (
                 <ToolCallNotification
                   phase={group.block.phase}
                   query={group.block.query}

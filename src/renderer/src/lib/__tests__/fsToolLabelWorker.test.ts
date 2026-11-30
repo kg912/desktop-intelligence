@@ -24,3 +24,13 @@ describe('workerFsLabel', () => {
     expect(workerFsLabel({ tool: 'fs_write', server: 'builtin', argsPreview: 'not json' })?.text).toBe('Wrote file')
   })
 })
+
+describe('worker shell rows (agent shell U22)', () => {
+  it('bash shows its description and exit; jobs and terminals say what they did', () => {
+    expect(workerFsLabel({ tool: 'bash', server: 'builtin', argsPreview: '{"command":"npm test","description":"Run the tests"}', done: { resultPreview: 'exit 1 in /work/app\nFAIL' } }))
+      .toEqual({ icon: 'shell', text: 'Ran: Run the tests · exit 1' })
+    expect(workerFsLabel({ tool: 'bash', server: 'builtin', argsPreview: '{"command":"npm test"}' })).toEqual({ icon: 'shell', text: 'Ran: npm test' })
+    expect(workerFsLabel({ tool: 'bash_output', server: 'builtin', argsPreview: '{"job_id":"j1"}' })).toEqual({ icon: 'shell', text: 'Read job j1' })
+    expect(workerFsLabel({ tool: 'pty_write', server: 'builtin', argsPreview: '{"pty_id":"t1","input":"x"}' })).toEqual({ icon: 'shell', text: 'Typed into terminal t1' })
+  })
+})

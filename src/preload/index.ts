@@ -127,6 +127,13 @@ const api = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, h)
   },
 
+  /** Agent shell: output of the running command, as it arrives (spec 3.5). */
+  onChatStreamToolOutput: (cb: (payload: { toolName: string; callId: string; chunk: string }) => void): (() => void) => {
+    const h = (_: Electron.IpcRendererEvent, p: { toolName: string; callId: string; chunk: string }): void => cb(p)
+    ipcRenderer.on(IPC_CHANNELS.CHAT_STREAM_TOOL_OUTPUT, h)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.CHAT_STREAM_TOOL_OUTPUT, h)
+  },
+
   onChatStreamToolError: (cb: (payload: { query: string; error: string } & WebSearchMeta) => void): (() => void) => {
     const h = (_: Electron.IpcRendererEvent, p: { query: string; error: string } & WebSearchMeta): void => cb(p)
     ipcRenderer.on(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR, h)
@@ -292,6 +299,12 @@ const api = {
     ipcRenderer.on(IPC_CHANNELS.SHELL_VM_PROGRESS, h)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SHELL_VM_PROGRESS, h)
   },
+  shellTestCommand: (command: string): Promise<{ action: 'deny' | 'ask' | 'allow'; reason: string; commands: string[] | null; unparsed?: string }> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_TEST_COMMAND, command),
+  shellChatChanges: (chatId: string): Promise<FsFileChange[]> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_CHAT_CHANGES, chatId),
+  shellRevertCommand: (chatId: string, callId: string): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_REVERT_COMMAND, { chatId, callId }),
+  shellRevertChat: (chatId: string, paths?: string[]): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_REVERT_CHAT, { chatId, ...(paths ? { paths } : {}) }),
+  shellJobs: (chatId: string): Promise<Array<{ id: string; command: string; state: string; startedAt: number }>> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_JOBS, chatId),
+  shellKillJob: (chatId: string, jobId: string): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_KILL_JOB, { chatId, jobId }),
 
   // ── Agent Skills (SKILLS spec §11) ─────────────────────────────
   skillsList: (): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST),

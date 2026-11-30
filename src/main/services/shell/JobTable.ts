@@ -7,6 +7,7 @@ import type { JobEnd, JobSink } from './ShellBackend'
 
 interface Job {
   id: string
+  command: string
   chunks: string[]
   held: number
   /** Characters ever received (the cursor space). */
@@ -51,7 +52,7 @@ export class JobTable {
     this.scopes.set(scope, s)
     if (this.count(scope) >= maxJobs) return { ok: false, reason: this.o.capReason?.(maxJobs) ?? `At most ${maxJobs} background jobs can run at once; stop one with bash_kill first.` }
     const id = `${this.o.prefix ?? 'j'}${s.next++}`
-    const job: Job = { id, chunks: [], held: 0, total: 0, readAt: 0, state: 'running', startedAt: this.now(), reported: false, wake: [], timer: setTimeout(() => void this.expire(scope, id), this.o.lifetimeMs) }
+    const job: Job = { id, command, chunks: [], held: 0, total: 0, readAt: 0, state: 'running', startedAt: this.now(), reported: false, wake: [], timer: setTimeout(() => void this.expire(scope, id), this.o.lifetimeMs) }
     s.jobs.set(id, job)
     await handle.startJob(id, command, {
       onOutput: (c) => this.append(job, c),
@@ -92,6 +93,11 @@ export class JobTable {
     if (!s || !job || job.state !== 'running') return
     this.finish(job, 'timed out')
     await s.handle.killJob(id)
+  }
+
+  /** The chat's jobs strip: every job of a scope, in start order. */
+  list(scope: string): { id: string; command: string; state: string; startedAt: number }[] {
+    return [...(this.scopes.get(scope)?.jobs.values() ?? [])].map((j) => ({ id: j.id, command: j.command, state: j.state, startedAt: j.startedAt }))
   }
 
   /** Restart the lifetime clock (terminals: the idle timeout counts from the last input). */

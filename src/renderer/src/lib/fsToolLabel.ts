@@ -3,8 +3,9 @@
 // (fs_read's fixed header, the unified diff, the broker's fixed sentences).
 
 import { FS_TOOL_NAME_LIST, displayPath } from '../../../shared/fsAccess'
+import { isShellTool } from './shellResult'
 
-export type FsPillIcon = 'read' | 'edit' | 'search' | 'list' | 'access' | 'web'
+export type FsPillIcon = 'read' | 'edit' | 'search' | 'list' | 'access' | 'web' | 'shell'
 
 export interface FsPillLabel {
   icon: FsPillIcon
@@ -18,7 +19,7 @@ const FS_NAMES = new Set(FS_TOOL_NAME_LIST)
 export const isFsTool = (name: string | undefined): boolean => !!name && FS_NAMES.has(name)
 const isWebFetch = (name: string | undefined): boolean => !!name && name.replace(/^builtin__/, '') === 'web_fetch'
 /** Tools that get a pill label: the file tools and web_fetch (agent parity part 2, 3.4). */
-export const isLabelledTool = (name: string | undefined): boolean => isFsTool(name) || isWebFetch(name)
+export const isLabelledTool = (name: string | undefined): boolean => isFsTool(name) || isWebFetch(name) || isShellTool(name?.replace(/^builtin__/, ''))
 
 /** "Read docs.example.com/guide" — host and path, no query; long paths cut. */
 function webFetchLabel(url: unknown): string {
@@ -67,6 +68,19 @@ export function fsToolLabel(
   switch (toolName) {
     case 'web_fetch':
       return { icon: 'web', text: webFetchLabel(args.url) }
+    // Agent shell (U22): a worker's shell calls; the chat has its own block (ShellToolBlock).
+    case 'bash': {
+      const exit = /^exit (\d+|signal) in /m.exec(out)
+      const what = str(args.description) || str(args.command).slice(0, 60)
+      return { icon: 'shell', text: `Ran: ${what}${exit ? ` · exit ${exit[1]}` : ''}` }
+    }
+    case 'bash_output': return { icon: 'shell', text: `Read job ${str(args.job_id)}` }
+    case 'bash_kill': return { icon: 'shell', text: `Stopped job ${str(args.job_id)}` }
+    case 'bash_request_network': return { icon: 'shell', text: 'Asked for network access' }
+    case 'pty_start': return { icon: 'shell', text: `Opened a terminal: ${str(args.description) || str(args.command).slice(0, 60)}` }
+    case 'pty_write': return { icon: 'shell', text: `Typed into terminal ${str(args.pty_id)}` }
+    case 'pty_read': return { icon: 'shell', text: `Read terminal ${str(args.pty_id)}` }
+    case 'pty_close': return { icon: 'shell', text: `Closed terminal ${str(args.pty_id)}` }
     case 'fs_read': {
       const head = out.split('\n')[0]
       const range = head.match(/ — lines (\d+)–(\d+) of \d+\. /)

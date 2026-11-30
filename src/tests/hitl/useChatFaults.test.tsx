@@ -21,7 +21,7 @@ function installApi() {
   const on = (name: string) => vi.fn((cb: Handler) => { handlers[name] = cb; return () => { delete handlers[name] } })
   api = {
     onChatStreamChunk: on('chunk'), onChatStreamEnd: on('end'), onChatError: on('error'),
-    onChatStreamToolStart: on('toolStart'), onChatStreamToolDone: on('toolDone'), onChatStreamToolError: on('toolError'),
+    onChatStreamToolStart: on('toolStart'), onChatStreamToolDone: on('toolDone'), onChatStreamToolError: on('toolError'), onChatStreamToolOutput: on('toolOutput'),
     onChatStreamSkill: on('skill'), onChatStreamStockChartReady: on('chart'),
     sendChatMessage: vi.fn(async () => {}), abortChat: vi.fn(), saveMessage: vi.fn(async () => {}),
     newChat: vi.fn(async (id: string, title: string) => ({ id, title })),

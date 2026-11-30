@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ShieldQuestion, Plug, ChevronDown, ChevronUp, Bot, FilePen, Terminal } from 'lucide-react'
 import { DiffView } from './DiffView'
+import { ShellPermissionDialog } from './ShellPermissionDialog'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { displayPath } from '../../../../shared/fsAccess'
 import type { McpToolPermissionRequest, McpToolPermissionResponse } from '../../../../shared/types'
@@ -29,6 +30,8 @@ export function McpPermissionDialog({ request, onRespond, inline = false }: McpP
   const fileEdit    = request.serverName === 'fs' && isFsTool(request.toolName)
   // Skill script (SKILLS_SPEC_V2 §08): the exact file, its hash and the arguments; approval is pinned to the hash.
   if (request.serverName === 'skill-script') return <ScriptApproval request={request} onRespond={onRespond} inline={inline} />
+  // Agent shell (spec 3.9 v2): its own dialogs, one per kind.
+  if (request.serverName === 'shell') return <ShellPermissionDialog request={request} onRespond={onRespond} inline={inline} />
 
   const respond = async (
     approved: boolean,

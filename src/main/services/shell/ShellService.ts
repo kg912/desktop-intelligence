@@ -111,6 +111,11 @@ export class ShellService {
     })
   }
 
+  /** Jobs of a scope for the chat's jobs strip (never read by the model). */
+  listJobs(key: string): { id: string; command: string; state: string; startedAt: number }[] {
+    return this.jobs.list(key)
+  }
+
   ptyCount(key: string): number {
     return this.ptys.count(key)
   }

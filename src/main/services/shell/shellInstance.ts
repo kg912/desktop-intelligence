@@ -14,6 +14,7 @@ import { getSandboxStatus } from '../sandbox/sandboxStatus'
 import { mcpServerManager } from '../McpServerManager'
 import { observabilityService } from '../ObservabilityService'
 import { fsChangeJournal, fsJournalEvents, fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
+import { revertRun } from '../fs/FsChangeJournal'
 import { createApplyJournal, revertShellCall } from './shellJournal'
 import { isInside } from '../fs/pathPolicy'
 import { sanitizeShellToolingSettings, type ShellIsolation } from '../../../shared/agentTools'
@@ -84,7 +85,7 @@ export const vmStatus = new VmStatus({
     if (!h.ok) throw new Error(h.reason)
     return setupImage(await sdk(), { msbHome: h.msbHome, extrasDir: join(userData(), 'vm-extras'), manifestPath: manifestPath(), onProgress })
   },
-})
+}, { imageSetUp: () => existsSync(manifestPath()) })
 
 const vm = new VmShellBackend({
   sdk,
@@ -136,6 +137,16 @@ export const SINGLE_CHAT_JOURNAL = 'commands'
 export async function revertShellCommand(chatId: string, runId: string, callId: string) {
   const r = await revertShellCall(fsChangeJournal, chatId, runId, callId, (path, content, expected, unchanged) => fsToolService.restore(chatId, path, content, expected, unchanged))
   fsJournalEvents.emit('changed', runId)
+  return r
+}
+
+/** "Changes made by commands" in a single chat: the journal is keyed by chat and run, so this never mixes chats. */
+export const shellChatChanges = (chatId: string) => fsChangeJournal.changes(chatId, SINGLE_CHAT_JOURNAL)
+
+/** "Undo all" / a file's Undo in that panel (user-initiated, through the sandboxed restore op). */
+export async function revertShellChat(chatId: string, paths?: string[]) {
+  const r = await revertRun(fsChangeJournal, chatId, SINGLE_CHAT_JOURNAL, (path, content, expected, unchanged) => fsToolService.restore(chatId, path, content, expected, unchanged), paths)
+  fsJournalEvents.emit('changed', SINGLE_CHAT_JOURNAL)
   return r
 }
 

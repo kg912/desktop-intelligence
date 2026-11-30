@@ -167,6 +167,12 @@ export type MessageBlock =
       synthesis?:       { text: string; citations?: Array<{ title: string; url: string }> }
       /** The exact tool text the model got, when it differs from formattedContent (provider truncation). */
       sentToModel?:     string
+      /** Agent shell (U22): the call id (Undo this command), output streamed while it runs, and its timing. */
+      callId?:          string
+      liveOutput?:      string
+      shellIsolation?:  'vm' | 'seatbelt'
+      startedAt?:       number
+      endedAt?:         number
     }
   | {
       id:      string
@@ -545,6 +551,12 @@ export const IPC_CHANNELS = {
   SHELL_VM_CHECK:    'shell:vmCheck',
   SHELL_VM_SETUP:    'shell:vmSetup',
   SHELL_VM_PROGRESS: 'shell:vmProgress',
+  SHELL_TEST_COMMAND:   'shell:testCommand',
+  SHELL_CHAT_CHANGES:   'shell:chatChanges',
+  SHELL_REVERT_COMMAND: 'shell:revertCommand',
+  SHELL_REVERT_CHAT:    'shell:revertChat',
+  SHELL_JOBS:           'shell:jobs',
+  SHELL_KILL_JOB:       'shell:killJob',
   // Agent Skills (specs/SKILLS_FRAMEWORK_SPEC.html §11)
   SKILLS_LIST:             'skills:list',
   SKILLS_GET:              'skills:get',

@@ -33,6 +33,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isShellTool } from "../lib/shellResult";
 import { useModelStore } from "../store/ModelStore";
 import { uuid } from "../lib/uuid";
 import type {
@@ -375,7 +376,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         commitBlocksToState();
 
         if (DEBUG) console.log(`[Debug][useChat][ToolStart] query="${query}" toolName=${toolName ?? 'brave_web_search'}`);
-        appendBlock({ id: uuid(), type: "search", query, toolName, phase: "searching", ...searchMetaOf(event) } as MessageBlock);
+        appendBlock({ id: uuid(), type: "search", query, toolName, phase: "searching", ...(isShellTool(toolName) ? { startedAt: Date.now() } : {}), ...searchMetaOf(event) } as MessageBlock);
         patchAssistant({ isSearching: true, isThinking: false });
       },
     );
@@ -393,6 +394,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         sentToModel?: string;
       } & WebSearchMeta) => {
         const { query, toolName, results, formattedContent, toolArgs, toolImages, toolDiff } = event;
+        const { callId, shellIsolation } = event as { callId?: string; shellIsolation?: 'vm' | 'seatbelt' };
         if (DEBUG) console.log(`[Debug][useChat][ToolDone] query="${query}" toolName=${toolName ?? 'brave_web_search'} resultsCount=${results.length} formattedLen=${formattedContent.length}`);
         updateLastBlock("search", {
           phase: "done",
@@ -402,11 +404,24 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
           ...(toolArgs   ? { toolArgs }   : {}),
           ...(toolImages ? { toolImages } : {}),
           ...(toolDiff   ? { toolDiff }   : {}),
+          ...(callId     ? { callId, endedAt: Date.now(), liveOutput: undefined, ...(shellIsolation ? { shellIsolation } : {}) } : {}),
           ...searchMetaOf(event),
         } as Partial<MessageBlock>);
         patchAssistant({ isSearching: false });
       },
     );
+
+    // ── Agent shell: the running command's output streams into its block (kept to the last 64 KB here) ──
+    const unsubToolOutput = window.api.onChatStreamToolOutput?.((event) => {
+      const blocks = currentBlocksRef.current;
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i];
+        if (b.type !== "search") continue;
+        if (b.phase !== "searching" || !isShellTool(b.toolName)) return;
+        updateLastBlock("search", { liveOutput: ((b.liveOutput ?? "") + event.chunk).slice(-65_536) } as Partial<MessageBlock>);
+        return;
+      }
+    }) ?? (() => {});
 
     // ── Tool error: mark last search block as error ───────────────
     const unsubToolError = window.api.onChatStreamToolError(
@@ -642,6 +657,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       unsubToolStart();
       unsubToolDone();
       unsubToolError();
+      unsubToolOutput();
       unsubSkill();
       unsubStockChart();
       unsubEnd();

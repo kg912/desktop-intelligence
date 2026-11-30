@@ -3,6 +3,7 @@ import { AnimatePresence } from 'framer-motion'
 import { useSignalEffect } from '@preact/signals-react/runtime'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { MessageBubble } from '../chat/MessageBubble'
+import { ShellChatPanel } from '../chat/ShellChatPanel'
 import { CompactToast } from '../chat/CompactToast'
 import { useModelRuntime } from '../../store/ModelStore'
 import { streamingBlocks, completedMessages, streamingMessage } from '../../signals/chatSignals'
@@ -272,6 +273,7 @@ function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, top
             </ChatIdCtx.Provider>
           </div>
         )}
+        {hasMessages && activeChatId && <div className="mx-auto max-w-[55rem] px-6"><ShellChatPanel chatId={activeChatId} /></div>}
         {hasMessages && footer && <div className="mx-auto max-w-[55rem] px-6 pb-40">{footer}</div>}
     </div>
   )

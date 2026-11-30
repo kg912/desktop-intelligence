@@ -17,20 +17,22 @@ export interface VmStatusDeps {
 }
 
 const SELF_TEST_MAX_MS = 5000
+const SET_UP_FIRST = 'Set up the virtual machine in Settings first (it downloads about 1 GB once).'
 
 export class VmStatus {
-  private state: Result = { ok: false, reason: 'The virtual machine has not been checked yet.' }
+  private state: Result | null = null
   private verified: VmImageManifest | null = null
 
-  constructor(private readonly d: VmStatusDeps) {}
+  /** `imageSetUp` (no manifest on disk → false): before any check the reason is known, so Settings offers the setup. */
+  constructor(private readonly d: VmStatusDeps, private readonly o: { imageSetUp?: () => boolean } = {}) {}
 
   ready(): Result {
-    return this.state
+    return this.state ?? { ok: false, reason: this.o.imageSetUp?.() === false ? SET_UP_FIRST : 'The virtual machine has not been checked yet.' }
   }
 
   /** The verified manifest (backends start sandboxes from it); null until a check passed. */
   image(): VmImageManifest | null {
-    return this.state.ok ? this.verified : null
+    return this.state?.ok ? this.verified : null
   }
 
   async check(o: { full?: boolean } = {}): Promise<Result> {
@@ -46,7 +48,7 @@ export class VmStatus {
     let m = full ? null : this.verified
     if (!m) {
       const read = await this.d.manifest()
-      if (!read) return { ok: false, reason: 'Set up the virtual machine in Settings first (it downloads about 1 GB once).' }
+      if (!read) return { ok: false, reason: SET_UP_FIRST }
       const v = await this.d.verify(read)
       if (!v.ok) return v
       m = read

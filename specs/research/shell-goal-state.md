@@ -29,5 +29,5 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U21 | done | 3.4.87 | v2 mockups approved by the user 2026-11-30; label "Run directly on the Mac" (spec updated, copy test unchanged) |
 | N1 | done | 3.4.88 | D19 (g): named hosts and escalation hidden (`NAMED_HOSTS_HTTPS`, pin test); Public internet built behind `PUBLIC_INTERNET_X24` and NOT offered: X24 fails under the engine's public profile (host port 53 reachable), and without it no name resolves |
 | P1 | done | 3.4.90 | entitlementsInherit (hypervisor), non-darwin binaries excluded, signing fixed (Apple timestamp service retried per call), `npm run smoke:packaged-vm` passes on the signed build; clean-account checklist is the user's step |
-| U22 | todo | | UI |
+| U22 | done | 3.4.91 | Shell Tooling tab (VM setup and status, profile, folders, approval, rules + Test a command, offline-only network, jobs/terminals, limits, Linux-only folders), shell dialogs for every kind (chat and both run views), chat bash block (streamed, collapsed, exit/duration, applied/refused, Undo this command), jobs strip with Stop, Changes made by commands (Undo all), worker shell rows. Not built: live streaming of a worker's shell output in run views (rows show the result when done), per-agent shell count chip |
 | U23 | todo | | close-out |

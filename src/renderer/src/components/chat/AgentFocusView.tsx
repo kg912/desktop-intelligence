@@ -12,6 +12,7 @@ import { StepControls } from './StepControls'
 import type { AgentView, RunView, TimelineItem } from '../../lib/multiAgentRunState'
 import { elapsedMs, formatElapsed, isRunActive } from '../../lib/multiAgentRunState'
 import { argsSummary, bareTool } from '../../lib/approvalQueue'
+import { ShellPermissionDialog } from './ShellPermissionDialog'
 import { coveredAbove, layerProps } from './zLayers'
 import { APPROVAL_TONE, TAG_TONE, formatTokens, isWorking, shortModel, stateTag } from './MultiAgentSidebarView'
 import { formatUsd } from '../../../../shared/multiAgentModels'
@@ -337,6 +338,8 @@ function PinnedApproval({ request, position, total, onRespond }: { request: McpT
     onRespond({ requestId: request.requestId, approved, alwaysAllow: false, userNote: '', ...(agentTrust && { agentTrust }) })
   }
   const btn = 'h-7 rounded-[7px] px-3 text-[12px] disabled:opacity-50'
+  // Agent shell (spec 3.9 v2): its own dialog (terminal choice, apply gate, matched rule).
+  if (request.serverName === 'shell') return <div className="mx-7 mb-5 flex-none" data-testid="focus-approval"><ShellPermissionDialog inline request={request} onRespond={onRespond} /></div>
   return (
     <div className="mx-7 mb-5 flex-none rounded-xl border-[0.5px] border-l-2 border-[#e6b422]/45 border-l-[#e6b422] bg-[#e6b422]/[0.08] px-4 py-3.5" data-testid="focus-approval">
       <div className="flex items-center gap-2.5">

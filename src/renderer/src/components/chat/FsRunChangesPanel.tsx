@@ -18,7 +18,10 @@ function resultLine(reverted: number, skipped: Array<{ reason: string }>): strin
   return `Reverted ${reverted}, left ${skipped.length}: ${reasons.join('; ')}.`
 }
 
-export function FsRunChangesPanel({ runId, live }: { runId: string; live: boolean }) {
+/** Single chat (agent shell, U22): the chat's "Changes made by commands", from its own journal entries. */
+const COMMANDS_JOURNAL = 'commands'
+
+export function FsRunChangesPanel({ runId, live, chatId }: { runId: string; live: boolean; chatId?: string }) {
   const [rows, setRows] = useState<FsFileChange[]>([])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState<FsFileChange[] | null>(null)
@@ -29,14 +32,15 @@ export function FsRunChangesPanel({ runId, live }: { runId: string; live: boolea
   // Without the journal IPC (galleries, demos), there is nothing to show.
   const api = typeof window === 'undefined' ? undefined : (window.api as Partial<typeof window.api> | undefined)
   const load = useCallback(() => {
-    api?.fsRunChanges?.(runId)?.then((r) => setRows(Array.isArray(r) ? r : []), () => setRows([]))
-  }, [api, runId])
+    const p = chatId ? api?.shellChatChanges?.(chatId) : api?.fsRunChanges?.(runId)
+    p?.then((r) => setRows(Array.isArray(r) ? r : []), () => setRows([]))
+  }, [api, runId, chatId])
   useEffect(() => {
     load()
     return api?.onFsRunChanged?.((e) => {
-      if (e.runId === runId) load()
+      if (e.runId === (chatId ? COMMANDS_JOURNAL : runId)) load()
     })
-  }, [api, runId, load])
+  }, [api, runId, chatId, load])
 
   if (!rows.length) return null
   const revertable = rows.filter((r) => !r.reverted)
@@ -46,7 +50,8 @@ export function FsRunChangesPanel({ runId, live }: { runId: string; live: boolea
     setError(null)
     try {
       const all = targets.length === revertable.length && targets.length > 1
-      const r = await window.api.fsRevertRun(runId, all ? undefined : targets.map((t) => t.path))
+      const paths = all ? undefined : targets.map((t) => t.path)
+      const r = chatId ? await window.api.shellRevertChat(chatId, paths) : await window.api.fsRevertRun(runId, paths)
       setResult(resultLine(r.reverted.length, r.skipped))
       setConfirm(null)
       load()
@@ -63,11 +68,11 @@ export function FsRunChangesPanel({ runId, live }: { runId: string; live: boolea
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-white/[0.08] px-[14px] py-2.5">
         <span className="flex items-center gap-2 text-[13px] font-semibold" data-testid="fs-run-changes-title">
           <FilePen className="h-3.5 w-3.5 text-[#e53935]" aria-hidden />
-          Files changed · {rows.length}
+          {chatId ? 'Changes made by commands' : 'Files changed'} · {rows.length}
         </span>
         {revertable.length > 0 && (
           <button className={BUTTON} disabled={live || busy} title={waitTitle} onClick={() => setConfirm(revertable)}>
-            <Undo2 className="h-3.5 w-3.5" aria-hidden />Revert all
+            <Undo2 className="h-3.5 w-3.5" aria-hidden />{chatId ? 'Undo all' : 'Revert all'}
           </button>
         )}
       </div>
@@ -76,10 +81,10 @@ export function FsRunChangesPanel({ runId, live }: { runId: string; live: boolea
         <div className="border-b-[0.5px] border-white/[0.08] bg-[#e53935]/[0.05] px-[14px] py-2.5 text-[12.5px] text-[#d8d8d8]" data-testid="fs-revert-confirm" role="alertdialog" aria-label="Confirm revert">
           <ul className="space-y-0.5 font-mono text-[12px]">
             {confirm.map((r) => (
-              <li key={r.path}>{r.created ? `Remove ${r.path} (this run created it).` : `Restore ${r.path} to what it was before this run.`}</li>
+              <li key={r.path}>{r.created ? `Remove ${r.path} (${chatId ? 'a command' : 'this run'} created it).` : `Restore ${r.path} to what it was before ${chatId ? 'the commands changed it' : 'this run'}.`}</li>
             ))}
           </ul>
-          <p className="mt-1.5 text-[12px] text-[#8a8a8a]">A file changed since this run edited it is left as it is.</p>
+          <p className="mt-1.5 text-[12px] text-[#8a8a8a]">A file changed since {chatId ? 'a command wrote' : 'this run edited'} it is left as it is.</p>
           <div className="mt-2 flex gap-2">
             <button className={BUTTON} onClick={() => setConfirm(null)} disabled={busy}>Cancel</button>
             <button className={cn(BUTTON, 'border-[#e53935] bg-[#e53935] text-white hover:bg-[#d8322e]')} onClick={() => void doRevert(confirm)} disabled={busy}>Revert</button>

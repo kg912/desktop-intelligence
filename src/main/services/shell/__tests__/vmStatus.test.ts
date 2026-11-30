@@ -65,3 +65,12 @@ describe('VmStatus', () => {
     expect(bad.ready()).toEqual({ ok: false, reason: 'The virtual machine could not be set up: ripgrep and jq could not be added (403).' })
   })
 })
+
+describe('VmStatus before any check', () => {
+  it('with no image set up, ready() says to set it up (Settings shows the setup button) without loading anything', () => {
+    const d = deps()
+    expect(new VmStatus(d, { imageSetUp: () => false }).ready()).toEqual({ ok: false, reason: 'Set up the virtual machine in Settings first (it downloads about 1 GB once).' })
+    expect(new VmStatus(d, { imageSetUp: () => true }).ready()).toEqual({ ok: false, reason: 'The virtual machine has not been checked yet.' })
+    expect(d.calls).toEqual([])
+  })
+})
