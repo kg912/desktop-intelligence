@@ -27,6 +27,8 @@ export interface StagedRoot {
   real: Manifest
   /** The copy as of the last sync (what apply compares the guest's changes against). */
   copy: Manifest
+  /** Guest changes apply did not take (refused, not consented, or kept by the ledger): the copy still differs here. */
+  kept?: Set<string>
 }
 
 export interface StageOptions {
@@ -183,7 +185,7 @@ export async function pullRoot(root: StagedRoot, o: StageOptions): Promise<PullR
   const changed = [...new Set([...root.real.keys(), ...realNow.keys()])].filter((p) => !same(root.real.get(p), realNow.get(p))).sort()
   await pool(changed, async (p) => {
     const now = realNow.get(p)
-    const copyTouched = !same(root.copy.get(p), copyNow.get(p))
+    const copyTouched = !same(root.copy.get(p), copyNow.get(p)) || !!root.kept?.has(p)
     if (copyTouched && (copyNow.has(p) || root.copy.has(p))) r.notes.push(`[${p} changed outside the shell; your copy was replaced]`)
     if (now) {
       await copyEntry(root.realPath, root.copyPath, p, now)
@@ -195,6 +197,7 @@ export async function pullRoot(root: StagedRoot, o: StageOptions): Promise<PullR
   })
   for (const list of [r.created, r.modified, r.deleted, r.notes]) list.sort()
   root.real = realNow
+  for (const p of changed) root.kept?.delete(p)
   for (const p of changed) {
     const st = await fsp.lstat(join(root.copyPath, p)).catch(() => null)
     if (st) copyNow.set(p, entryOf(st, st.isSymbolicLink() ? await fsp.readlink(join(root.copyPath, p)) : undefined))

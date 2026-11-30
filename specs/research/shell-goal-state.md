@@ -17,7 +17,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U9 | done | 3.4.68 | `parseCommand` (strict lexer, simple commands, redirects, wrapper forms), `visibleWords` |
 | U10 | done | 3.4.69 | `decide` (deny → bypass → ask → allow → trust → mode), `matchesRule`, `isSafe`, `suggestPattern`, `sanitizeAgentRules`; X32 corpus 66, fuzz 10,000 |
 | U11 | done | 3.4.70 | `ShellToolingSettings` in its own record `AppSettings.shellTooling` (contradiction recorded in row 548: Phase 2 lists the fields in AgentToolsSettings but also requires the existing two-key tests to pass), `sanitizeShellToolingSettings`, IPC `shell:getSettings` / `shell:saveSettings`, preload |
-| U12 | todo | | `ShellService.ts` |
+| U12 | done | 3.4.71 | `ShellService` (scopes, staging, pull/apply/gate per command, caps 60/240, FIFO cap queue, idle stop, end of scope/chat/run, launch sweep with a temp-file log); `kept` set for unapplied guest changes |
 | U13 | todo | | `shellTools.ts`, `workerShellTools.ts`, `authorizeWorkerExec`, routing |
 | U14 | todo | | sidecar |
 | U15 | waiting | | `VmShellBackend.ts`: waits on Phase 0b decisions and dependency approval |

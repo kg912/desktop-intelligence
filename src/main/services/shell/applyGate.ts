@@ -55,6 +55,7 @@ export async function discardCopy(staged: StagedRoot, plan: ApplyPlan): Promise<
     else await fsp.rm(join(staged.copyPath, p), { force: true, recursive: true })
     const now = await statEntry(join(staged.copyPath, p))
     now ? staged.copy.set(p, now) : staged.copy.delete(p)
+    staged.kept?.delete(p)
   }
 }
 
@@ -62,6 +63,7 @@ export interface GatedOptions {
   thresholds: ApplyGateThresholds
   ask: (s: GateSummary) => Promise<boolean>
   beforeWrite?: ExecuteOptions['beforeWrite']
+  tempLog?: ExecuteOptions['tempLog']
 }
 
 export async function gatedApply(staged: StagedRoot, plan: ApplyPlan, o: GatedOptions): Promise<ApplyResult & { gate?: 'approved' | 'denied' }> {
@@ -81,6 +83,6 @@ export async function gatedApply(staged: StagedRoot, plan: ApplyPlan, o: GatedOp
       gate = 'approved'
     }
   }
-  const r = await executeApply(staged, plan, {})
+  const r = await executeApply(staged, plan, o.tempLog ? { tempLog: o.tempLog } : {})
   return gate ? { ...r, gate } : r
 }

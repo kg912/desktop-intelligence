@@ -23,7 +23,7 @@ function defaultReply(command: string, cwd: string): FakeReply {
   const [prog, ...rest] = command.trim().split(/\s+/)
   const arg = rest.join(' ')
   switch (prog) {
-    case 'cd': return { cwd: posix.resolve(cwd, arg || '/') }
+    case 'cd': return { cwd: posix.resolve(cwd, arg.replace(/^'(.*)'$/, '$1') || '/') }
     case 'pwd': return { output: `${cwd}\n` }
     case 'echo': return { output: `${arg}\n` }
     case 'true': return {}

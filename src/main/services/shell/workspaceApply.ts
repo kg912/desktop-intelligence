@@ -154,6 +154,8 @@ export const journalItems = (plan: ApplyPlan): JournalItem[] =>
 export interface ExecuteOptions {
   /** Step 4: the journal records pre-images before anything is written; a refusal applies nothing. */
   beforeWrite?: (items: JournalItem[]) => Promise<{ ok: true } | { ok: false; reason: string; undoBytes?: number }>
+  /** Records each temp file before it is written and forgets it after the rename, so a crash can be swept at launch. */
+  tempLog?: { add(path: string): Promise<void>; remove(path: string): Promise<void> }
 }
 
 const tmpName = (dir: string) => join(dir, `.di-apply-${randomBytes(6).toString('hex')}.tmp`)
@@ -174,12 +176,14 @@ export async function executeApply(staged: StagedRoot, plan: ApplyPlan, x: Execu
       } else {
         await fsp.mkdir(dirname(real), { recursive: true })
         const tmp = tmpName(dirname(real))
+        await x.tempLog?.add(tmp)
         if (c.entry!.kind === 'symlink') await fsp.symlink(c.entry!.link!, tmp)
         else {
           await fsp.copyFile(join(staged.copyPath, c.path), tmp, constants.COPYFILE_FICLONE)
           await fsp.chmod(tmp, c.entry!.mode & 0o111 ? 0o755 : 0o644)
         }
         await fsp.rename(tmp, real)
+        await x.tempLog?.remove(tmp)
       }
       out[c.kind].push(c.path)
     } catch (e) {
@@ -189,6 +193,9 @@ export async function executeApply(staged: StagedRoot, plan: ApplyPlan, x: Execu
   // Manifests: every path considered is now "seen" in the copy (refused and kept items are not re-reported);
   // applied paths take the real side's new state.
   for (const [p, e] of plan.seen) e ? staged.copy.set(p, e) : staged.copy.delete(p)
+  const applied = new Set([...out.created, ...out.modified, ...out.deleted])
+  staged.kept ??= new Set()
+  for (const p of plan.seen.keys()) applied.has(p) ? staged.kept.delete(p) : staged.kept.add(p)
   const real: Manifest = staged.real
   for (const p of [...out.created, ...out.modified, ...out.deleted]) {
     const st = await lexists(realOf(p))

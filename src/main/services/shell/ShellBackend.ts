@@ -79,4 +79,6 @@ export interface ShellHandle {
 export interface ShellBackend {
   readonly name: 'vm' | 'seatbelt' | 'fake'
   start(policy: ShellPolicy, mounts: ShellMount[]): Promise<ShellHandle>
+  /** Kill shells labelled for another app instance or left by a crash (D17, X38); returns how many. */
+  sweepOrphans?(instanceId: string): Promise<number>
 }

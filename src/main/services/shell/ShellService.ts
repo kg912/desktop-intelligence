@@ -1,0 +1,339 @@
+// The agent shell's service (specs/agent-shell-and-parity.md 3.2.4, 3.2.8, 3.2B; D4, D17, D18). One shell per scope
+// (`chat:<id>` or `run:<id>:agent:<id>`), started lazily on the first call, on the backend named by
+// policy.isolation (never substituted: D2). On the VM each root is staged into a private copy; before each command the
+// real side is pulled in, after it the guest's changes are applied through the filters and the gate. A global cap
+// with a fair FIFO queue bounds live shells; idle shells stop; scopes end with their chat, step or run; a launch sweep
+// removes what a crash left. Approval is not decided here: the tool bridge decides and asks, then calls run().
+
+import { createHash } from 'crypto'
+import { promises as fsp } from 'fs'
+import { basename, join } from 'path'
+import type { ShellIsolation } from '../../../shared/agentTools'
+import type { ShellPolicy } from './shellPolicy'
+import { sq } from './shellPolicy'
+import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
+import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
+import { planApply, type ApplyLimits, type ExecuteOptions } from './workspaceApply'
+import { gatedApply, type GateSummary } from './applyGate'
+
+export const MAX_EXEC_CALLS_PER_AGENT = 60
+export const MAX_EXEC_CALLS_PER_RUN = 240
+const CAP_TEXT = 'Command limit reached for this step. Write your findings now.'
+const SCRATCH_GUEST = '/scratch'
+const TEMP_LOG = 'temp-files.log'
+const REFUSED_LINES = 20
+
+export interface ShellServiceDeps {
+  backends: Partial<Record<ShellIsolation, ShellBackend>>
+  /** The app's shell folder (in its data folder): scope folders, copies, scratch, the temp-file log. */
+  shellRoot: string
+  /** Labels this app instance's shells (orphan sweeps leave other instances alone). */
+  instanceId: string
+  maxLive: number
+  queueTimeoutMs: number
+  idleMs: { chat: number; run: number }
+  stageLimits?: { maxFiles?: number; maxByteCopy?: number }
+  applyLimits?: ApplyLimits
+  trace?: (e: Record<string, unknown>) => void
+}
+
+export interface RunOptions {
+  /** The model's timeout_ms; clamped to 1–600 s; default the policy's. */
+  timeoutMs?: number
+  signal?: AbortSignal
+  onOutput?: (chunk: string) => void
+  outputLimit?: number
+  /** The apply gate's dialog (HITL, with its auto-deny). Absent: a gated command applies nothing. */
+  askGate?: (s: GateSummary) => Promise<boolean>
+  /** The journal (U16): records pre-images before apply writes anything. */
+  beforeWrite?: ExecuteOptions['beforeWrite']
+}
+
+export interface AppliedRoot { root: string; created: string[]; modified: string[]; deleted: string[] }
+export interface ShellRunResult {
+  text: string
+  exitCode: number | null
+  cwd: string
+  timedOut?: boolean
+  applied: AppliedRoot[]
+  refused: { root: string; path: string; reason: string }[]
+  gate?: 'approved' | 'denied'
+}
+
+interface Scope {
+  key: string
+  policy: ShellPolicy
+  dir: string
+  staged: Map<string, StagedRoot>
+  handle: ShellHandle | null
+  cwd: string
+  note: string | null
+  idle: ReturnType<typeof setTimeout> | null
+  chain: Promise<unknown>
+  hasSlot: boolean
+}
+
+const runOf = (key: string): string | null => /^run:([^:]+):agent:/.exec(key)?.[1] ?? null
+
+export class ShellService {
+  private readonly scopes = new Map<string, Scope>()
+  private readonly calls = new Map<string, number>()
+  private readonly waiters: { resolve: () => void }[] = []
+  private live = 0
+  private tempLogChain: Promise<void> = Promise.resolve()
+
+  constructor(private readonly d: ShellServiceDeps) {}
+
+  /** Scope folder: a hash of the key (keys hold chat and run ids); 0700 like its parent. */
+  private dirFor(key: string): string {
+    return join(this.d.shellRoot, createHash('sha256').update(key).digest('hex').slice(0, 16))
+  }
+
+  scratchFor(key: string): string {
+    return join(this.dirFor(key), 'scratch')
+  }
+
+  liveCount(): number {
+    return this.live
+  }
+
+  waitingCount(): number {
+    return this.waiters.length
+  }
+
+  /** Launch sweep (X38): working copies with no scope, temp files a crash left mid-apply, each backend's orphans. */
+  async init(): Promise<{ copies: number; tempFiles: number; orphans: number }> {
+    await this.ensureRoot()
+    let copies = 0
+    for (const n of await fsp.readdir(this.d.shellRoot)) {
+      if (n === TEMP_LOG || [...this.scopes.values()].some((s) => basename(s.dir) === n)) continue
+      await fsp.rm(join(this.d.shellRoot, n), { recursive: true, force: true })
+      copies++
+    }
+    let tempFiles = 0
+    const log = await fsp.readFile(join(this.d.shellRoot, TEMP_LOG), 'utf8').catch(() => '')
+    const pending = new Set<string>()
+    for (const line of log.split('\n')) {
+      if (line.startsWith('+')) pending.add(line.slice(1))
+      else if (line.startsWith('-')) pending.delete(line.slice(1))
+    }
+    for (const p of pending) {
+      if (!/^\.di-apply-[0-9a-f]+\.tmp$/.test(basename(p))) continue
+      if (await fsp.rm(p, { force: false }).then(() => true, () => false)) tempFiles++
+    }
+    await fsp.writeFile(join(this.d.shellRoot, TEMP_LOG), '', { mode: 0o600 })
+    let orphans = 0
+    for (const b of Object.values(this.d.backends)) orphans += (await b?.sweepOrphans?.(this.d.instanceId)) ?? 0
+    return { copies, tempFiles, orphans }
+  }
+
+  private async ensureRoot(): Promise<void> {
+    await fsp.mkdir(this.d.shellRoot, { recursive: true, mode: 0o700 })
+    await fsp.chmod(this.d.shellRoot, 0o700)
+  }
+
+  private readonly tempLog = {
+    add: (p: string) => this.appendTemp(`+${p}\n`),
+    remove: (p: string) => this.appendTemp(`-${p}\n`),
+  }
+
+  private appendTemp(line: string): Promise<void> {
+    this.tempLogChain = this.tempLogChain.then(() => fsp.appendFile(join(this.d.shellRoot, TEMP_LOG), line, { mode: 0o600 }))
+    return this.tempLogChain
+  }
+
+  /** One command in the scope's shell; commands of one scope run one at a time. */
+  run(policy: ShellPolicy, command: string, o: RunOptions): Promise<ShellRunResult> {
+    const prev = this.scopes.get(policy.scope)?.chain ?? Promise.resolve()
+    const next = prev.catch(() => {}).then(() => this.runNow(policy, command, o))
+    const s = this.scopes.get(policy.scope)
+    if (s) s.chain = next
+    return next
+  }
+
+  private capped(key: string): boolean {
+    const run = runOf(key)
+    if (!run) return false
+    const agent = this.calls.get(key) ?? 0
+    const total = this.calls.get(`run:${run}`) ?? 0
+    if (agent >= MAX_EXEC_CALLS_PER_AGENT || total >= MAX_EXEC_CALLS_PER_RUN) return true
+    this.calls.set(key, agent + 1)
+    this.calls.set(`run:${run}`, total + 1)
+    return false
+  }
+
+  private async runNow(policy: ShellPolicy, command: string, o: RunOptions): Promise<ShellRunResult> {
+    const empty = { applied: [], refused: [] }
+    if (this.capped(policy.scope)) return { text: `${CAP_TEXT}\n`, exitCode: null, cwd: '', ...empty }
+    if (!this.d.backends[policy.isolation]) {
+      throw new Error(policy.isolation === 'vm' ? 'The virtual machine is not available, so the shell cannot run.' : 'The Seatbelt profile is not available, so the shell cannot run.')
+    }
+    let scope = this.scopes.get(policy.scope)
+    // Ask for a slot before the first await, so the fair queue keeps call order (staging time must not reorder it).
+    const restart = !!scope && scope.policy.hash !== policy.hash
+    const slot = !scope || restart || (!scope.hasSlot && !scope.handle?.alive) ? this.acquire() : null
+    const pre: string[] = []
+    if (scope && restart) {
+      await this.endScope(policy.scope)
+      scope = undefined
+      pre.push('[shell restarted; the folders it can use changed]')
+    }
+    if (slot && !(await slot)) {
+      return { text: `All ${this.d.maxLive} shells are busy and none came free within ${Math.round(this.d.queueTimeoutMs / 1000)} s. Try again shortly.\n`, exitCode: null, cwd: scope?.cwd ?? '', ...empty }
+    }
+    if (!scope) {
+      scope = { key: policy.scope, policy, dir: this.dirFor(policy.scope), staged: new Map(), handle: null, cwd: '', note: null, idle: null, chain: Promise.resolve(), hasSlot: false }
+      this.scopes.set(policy.scope, scope)
+      try { await this.stage(scope) } catch (e) {
+        this.scopes.delete(policy.scope)
+        if (slot) this.release()
+        await fsp.rm(scope.dir, { recursive: true, force: true })
+        throw e
+      }
+    }
+    if (slot) scope.hasSlot = true
+    if (scope.idle) { clearTimeout(scope.idle); scope.idle = null }
+    if (!scope.handle?.alive) {
+      if (scope.handle) scope.note = '[shell restarted; variables were reset]'
+      scope.handle = await this.d.backends[policy.isolation]!.start(policy, this.mounts(scope))
+      this.d.trace?.({ type: 'shell_start', scope: scope.key, backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash })
+      if (scope.cwd) await scope.handle.exec(`cd ${sq(scope.cwd)}`, { timeoutMs: 10_000 })
+    }
+    if (scope.note) { pre.push(scope.note); scope.note = null }
+    for (const [real, staged] of scope.staged) {
+      const guest = policy.roots.find((r) => r.realPath === real)!.guestPath
+      const pulled = await pullRoot(staged, this.stageOptions(policy))
+      pre.push(...pulled.notes.map((n) => n.replace(/^\[/, `[${guest}/`)))
+    }
+    const timeoutMs = Math.min(600_000, Math.max(1000, o.timeoutMs ?? policy.limits.commandTimeoutMs))
+    const r = await scope.handle.exec(command, { timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.onOutput ? { onOutput: o.onOutput } : {}), ...(o.outputLimit ? { outputLimit: o.outputLimit } : {}) })
+    if (r.exitCode !== null) scope.cwd = r.cwd
+    const lines = [...pre]
+    if (r.timedOut) lines.push(`Timed out after ${Math.round(timeoutMs / 1000)} s; the shell was reset (working folder and variables are lost). Run shorter commands or raise timeout_ms.`)
+    else if (r.memoryExceeded) lines.push(`The command used more than ${policy.limits.memoryMb} MB of memory; the shell was reset.`)
+    else if (r.cancelled) lines.push('Cancelled.')
+    else if (r.died) lines.push(`exit ${r.exitCode ?? 'signal'}; the shell itself exited, so the next command starts a fresh one`)
+    else lines.push(`exit ${r.exitCode} in ${r.cwd}`)
+    let text = lines.join('\n') + '\n' + r.output
+    if (r.output && !r.output.endsWith('\n')) text += '\n'
+    if (r.timedOut || r.memoryExceeded || r.cancelled) scope.cwd = ''
+    const after = await this.apply(scope, o)
+    text += after.lines.map((l) => `${l}\n`).join('')
+    this.d.trace?.({ type: 'shell_exec', scope: scope.key, backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, exitCode: r.exitCode, timedOut: !!r.timedOut })
+    this.armIdle(scope)
+    return { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, ...(after.gate ? { gate: after.gate } : {}) }
+  }
+
+  private stageOptions(p: ShellPolicy): StageOptions {
+    return { blockedNames: p.blockedNames, guestOnlyPaths: p.guestOnlyPaths, ...(this.d.stageLimits ?? {}) }
+  }
+
+  /** VM only: a private copy of every root (Seatbelt writes the real folders directly, 3.6B). */
+  private async stage(scope: Scope): Promise<void> {
+    await this.ensureRoot()
+    await fsp.mkdir(scope.dir, { recursive: true, mode: 0o700 })
+    await fsp.mkdir(this.scratchFor(scope.key), { recursive: true, mode: 0o700 })
+    if (scope.policy.isolation !== 'vm') return
+    for (const r of scope.policy.roots) {
+      const res = await stageRoot(r.realPath, join(scope.dir, 'copies', r.guestPath.slice('/work/'.length)), this.stageOptions(scope.policy))
+      if (!res.ok) throw new Error(res.reason)
+      scope.staged.set(r.realPath, res.root)
+    }
+  }
+
+  private mounts(scope: Scope): ShellMount[] {
+    if (scope.policy.isolation !== 'vm') return []
+    const copies = scope.policy.roots.map((r) => ({ hostPath: scope.staged.get(r.realPath)!.copyPath, guestPath: r.guestPath, readOnly: false }))
+    return [...copies, { hostPath: scope.policy.scratch, guestPath: SCRATCH_GUEST, readOnly: false }]
+  }
+
+  private async apply(scope: Scope, o: RunOptions): Promise<{ lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; gate?: 'approved' | 'denied' }> {
+    const out: { lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; gate?: 'approved' | 'denied' } = { lines: [], applied: [], refused: [] }
+    for (const root of scope.policy.roots) {
+      const staged = scope.staged.get(root.realPath)
+      if (!staged) continue
+      const plan = await planApply(staged, root, { ...this.stageOptions(scope.policy), ...(this.d.applyLimits ? { limits: this.d.applyLimits } : {}) })
+      const asked = { value: false }
+      const ask = o.askGate ?? (async () => false)
+      const r = await gatedApply(staged, plan, {
+        thresholds: scope.policy.applyGate,
+        ask: async (s) => { asked.value = true; return ask(s) },
+        ...(o.beforeWrite ? { beforeWrite: o.beforeWrite } : {}),
+        tempLog: this.tempLog,
+      })
+      if (r.gate === 'denied') {
+        out.gate = 'denied'
+        out.lines.push(o.askGate ? `[not applied to ${root.realPath}: you declined the changes of this command; the copy was reset]` : `[not applied to ${root.realPath}: these changes need your approval; the copy was reset]`)
+        continue
+      }
+      if (r.gate === 'approved') out.gate = out.gate ?? 'approved'
+      if (r.created.length + r.modified.length + r.deleted.length) {
+        out.applied.push({ root: root.realPath, created: r.created, modified: r.modified, deleted: r.deleted })
+        out.lines.push(`[applied to ${root.realPath}: ${r.created.length} created, ${r.modified.length} modified, ${r.deleted.length} deleted]`)
+      }
+      for (const f of r.failed) out.lines.push(`[not applied: ${f.path} (${f.reason})]`)
+      plan.refused.slice(0, REFUSED_LINES).forEach((x) => out.lines.push(`[refused: ${x.path} (${x.reason})]`))
+      if (plan.refused.length > REFUSED_LINES) out.lines.push(`[refused: ${plan.refused.length - REFUSED_LINES} more]`)
+      out.refused.push(...plan.refused.map((x) => ({ root: root.realPath, ...x })))
+      out.lines.push(...plan.notApplied, ...plan.notes)
+    }
+    return out
+  }
+
+  private acquire(): Promise<boolean> {
+    if (this.live < this.d.maxLive) { this.live++; return Promise.resolve(true) }
+    return new Promise((resolve) => {
+      const w = { resolve: () => { clearTimeout(t); resolve(true) } }
+      const t = setTimeout(() => { this.waiters.splice(this.waiters.indexOf(w), 1); resolve(false) }, this.d.queueTimeoutMs)
+      this.waiters.push(w)
+    })
+  }
+
+  private release(): void {
+    const next = this.waiters.shift()
+    if (next) next.resolve()
+    else this.live--
+  }
+
+  private armIdle(scope: Scope): void {
+    const ms = runOf(scope.key) ? this.d.idleMs.run : this.d.idleMs.chat
+    scope.idle = setTimeout(() => void this.stopIdle(scope), ms)
+  }
+
+  private async stopIdle(scope: Scope): Promise<void> {
+    scope.idle = null
+    await scope.handle?.stop()
+    if (scope.hasSlot) { scope.hasSlot = false; this.release() }
+    if (scope.handle) scope.note = '[shell restarted; variables were reset]'
+  }
+
+  /** Scope end (agent finished, failed or stopped; step end; chat cancel, switch or delete): stop and delete. */
+  async endScope(key: string): Promise<void> {
+    const s = this.scopes.get(key)
+    if (!s) return
+    this.scopes.delete(key)
+    if (s.idle) clearTimeout(s.idle)
+    await s.handle?.kill()
+    if (s.hasSlot) this.release()
+    await fsp.rm(s.dir, { recursive: true, force: true })
+    this.d.trace?.({ type: 'shell_end', scope: key })
+  }
+
+  cancelChat(chatId: string): Promise<void> {
+    return this.endScope(`chat:${chatId}`)
+  }
+
+  async endRun(runId: string): Promise<void> {
+    for (const k of [...this.scopes.keys()]) if (runOf(k) === runId) await this.endScope(k)
+    this.calls.delete(`run:${runId}`)
+  }
+
+  async shutdown(): Promise<void> {
+    for (const k of [...this.scopes.keys()]) await this.endScope(k)
+  }
+
+  /** The scope's live handle, for jobs and terminals in the same guest (U18, U19). */
+  handleFor(key: string): ShellHandle | null {
+    return this.scopes.get(key)?.handle ?? null
+  }
+}
