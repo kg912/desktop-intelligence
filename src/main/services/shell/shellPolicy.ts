@@ -64,7 +64,8 @@ const ci = (s: string): string => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase(
  * X23: case-insensitive globs (APFS is case-insensitive; srt turns globs into regexes and blocks create, rename and
  * unlink of each) for git control files at any depth below `root` — the .git entry itself, and config, config.worktree
  * and hooks of any git folder inside it (submodules, worktrees, nested repos) — and Claude Code project settings.
- * Broader than controlFiles.ts on purpose (any `config`/`hooks` under a .git): fail closed.
+ * Broader than controlFiles.ts on purpose (any `config`/`hooks` under a .git): fail closed. No entry may end in `/**`
+ * (srt drops that suffix; see the hooks entry).
  */
 export function controlFileDenyGlobs(root: string): string[] {
   const git = `${root}/**/.${ci('git')}`
@@ -74,7 +75,9 @@ export function controlFileDenyGlobs(root: string): string[] {
     `${git}/**/${ci('config')}`,
     `${git}/**/${ci('config')}.${ci('worktree')}`,
     `${git}/**/${ci('hooks')}`,
-    `${git}/**/${ci('hooks')}/**`,
+    // Not `/**`: srt strips a trailing `/**` from denyWrite entries (removeTrailingGlobSuffix), which turned this into
+    // a regex for the hooks folder alone and let a hook file be written (found by the real-sandbox X23 test, row 542).
+    `${git}/**/${ci('hooks')}/**/*`,
     `${claude}.${ci('json')}`,
     `${claude}.${ci('local')}.${ci('json')}`,
   ]

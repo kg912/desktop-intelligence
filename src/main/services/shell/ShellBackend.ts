@@ -33,6 +33,8 @@ export interface ExecResult {
   cancelled?: boolean
   /** The shell itself exited; the next exec starts a fresh one. */
   died?: boolean
+  /** The scope's memory cap was exceeded and the shell was killed (Seatbelt: the RSS watch; VM: the guest OOM). */
+  memoryExceeded?: boolean
 }
 
 export type JobEnd = { kind: 'exited'; code: number } | { kind: 'killed' } | { kind: 'timed out' }

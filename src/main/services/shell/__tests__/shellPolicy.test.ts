@@ -53,10 +53,16 @@ describe('controlFileDenyGlobs (X23)', () => {
       '/r/**/.[gG][iI][tT]/**/[cC][oO][nN][fF][iI][gG]',
       '/r/**/.[gG][iI][tT]/**/[cC][oO][nN][fF][iI][gG].[wW][oO][rR][kK][tT][rR][eE][eE]',
       '/r/**/.[gG][iI][tT]/**/[hH][oO][oO][kK][sS]',
-      '/r/**/.[gG][iI][tT]/**/[hH][oO][oO][kK][sS]/**',
+      '/r/**/.[gG][iI][tT]/**/[hH][oO][oO][kK][sS]/**/*',
       '/r/**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
       '/r/**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]',
     ])
+  })
+})
+
+describe('denyWrite entries survive srt', () => {
+  it('no entry ends in /** (srt removeTrailingGlobSuffix would reduce it to the folder alone)', () => {
+    expect(buildShellSpec(input()).denyWrite!.filter((d) => d.endsWith('/**'))).toEqual([])
   })
 })
 
