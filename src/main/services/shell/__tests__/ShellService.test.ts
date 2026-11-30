@@ -186,7 +186,9 @@ describe('ShellService: caps, scopes and the fair queue', () => {
   })
 
   it('X35 at the service level: with a cap of 3 and 8 scopes, the 4th waits and boots in order as slots free; a wait over the limit fails plainly', async () => {
-    const { svc, vm, policy } = world({ maxLive: 3, queueTimeoutMs: 200 })
+    // The order part waits through three scope ends (each deletes a copy): a realistic queue timeout. The timeout part
+    // below uses its own service with a short one.
+    const { svc, vm, policy } = world({ maxLive: 3, queueTimeoutMs: 10_000 })
     for (let i = 1; i <= 3; i++) await svc.run(policy(`chat:c${i}`), 'true', {})
     // The property is boot order (the queue's), not completion order (that depends on each scope's staging time).
     const waiting = [4, 5, 6].map((i) => svc.run(policy(`chat:c${i}`), 'true', {}))
@@ -198,8 +200,11 @@ describe('ShellService: caps, scopes and the fair queue', () => {
       expect((await waiting[k]).text).toBe('exit 0 in /work/app\n')
     }
     expect(vm.starts.slice(3).map((x) => x.policy.scope)).toEqual(['chat:c4', 'chat:c5', 'chat:c6'])
-    const late = await svc.run(policy('chat:c7'), 'true', {})
-    expect(late.text).toBe('All 3 shells are busy and none came free within 0 s. Try again shortly.\n')
+    const short = new ShellService({ backends: { vm }, shellRoot: join(base, 'shell-short'), instanceId: 't2', maxLive: 1, queueTimeoutMs: 200, idleMs: { chat: 60_000, run: 60_000 } })
+    services.push(short)
+    await short.run(policy('chat:s1'), 'true', {})
+    const late = await short.run(policy('chat:s2'), 'true', {})
+    expect(late.text).toBe('All 1 shells are busy and none came free within 0 s. Try again shortly.\n')
   })
 
   it('an idle scope is stopped and the next call restarts in the last folder with the note', async () => {
