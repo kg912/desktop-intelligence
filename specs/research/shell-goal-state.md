@@ -13,7 +13,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U5 | done | 3.4.64 | `SeatbeltShellBackend` (ShellSession over spawnPersistent, jobs as sibling sandboxed shells, RSS watch; no pty or escalation on this profile). Real-sandbox X1–X5, X8, X9, X14, X18, X23 pass; found and fixed the hooks deny glob (srt strips a trailing `/**`). |
 | U6 | done | 3.4.65 | `stageRoot` (clone, `cp -c` probe, caps, filters), `pullRoot` (real side wins), `walkTree`, `excluded` |
 | U7 | done | 3.4.66 | `planApply` (filters, consent, ledger, per-command caps) and `executeApply` (journal hook, temp+rename, manifests); staging now recreates empty folders |
-| U8 | todo | | `applyGate.ts` |
+| U8 | done | 3.4.67 | `gateCheck`, `gateMessage`, `gatedApply` (thresholds, journal-cap ask, approve or discard), `discardCopy` |
 | U9 | todo | | `commandGrammar.ts` |
 | U10 | todo | | `shellRules.ts` |
 | U11 | todo | | settings types, sanitiser, IPC, preload |

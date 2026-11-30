@@ -103,7 +103,7 @@ export async function walkTree(root: string, o: StageOptions, notes: string[] = 
 }
 
 /** Copy one entry from `fromRoot` to `toRoot` (an APFS clone where the volume supports it), replacing what is there. */
-async function copyEntry(fromRoot: string, toRoot: string, rel: string, e: Entry): Promise<void> {
+export async function copyEntry(fromRoot: string, toRoot: string, rel: string, e: Entry): Promise<void> {
   const dst = join(toRoot, rel)
   await fsp.mkdir(dirname(dst), { recursive: true })
   await fsp.rm(dst, { force: true, recursive: true })
@@ -157,6 +157,13 @@ export async function stageRoot(
     throw err
   }
   return { ok: true, root: { realPath, copyPath, real, copy: await walkTree(copyPath, o) }, notes }
+}
+
+/** The manifest entry for one path now, or undefined when nothing is there. */
+export async function statEntry(abs: string): Promise<Entry | undefined> {
+  const st = await fsp.lstat(abs).catch(() => null)
+  if (!st) return undefined
+  return st.isSymbolicLink() ? entryOf(st, await fsp.readlink(abs)) : st.isFile() ? entryOf(st) : { ...entryOf(st), kind: 'other' }
 }
 
 const same = (a: Entry | undefined, b: Entry | undefined): boolean =>

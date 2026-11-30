@@ -33,6 +33,7 @@ export interface ApplyPlan {
   notes: string[]
   /** The copy's state of every path considered, for the manifest after apply. */
   seen: Map<string, RawEntry | undefined>
+  options: StageOptions
 }
 
 export interface ApplyResult { created: string[]; modified: string[]; deleted: string[]; failed: { path: string; reason: string }[] }
@@ -113,7 +114,7 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
   const blocked = blockedNameMatcher(o.blockedNames)
   const now = await rawWalk(staged.copyPath, o)
   const paths = [...new Set([...staged.copy.keys(), ...now.keys()])].filter((p) => !same(staged.copy.get(p), now.get(p))).sort()
-  const plan: ApplyPlan = { root, changes: [], refused: [], notApplied: [], notes: [], seen: new Map() }
+  const plan: ApplyPlan = { root, changes: [], refused: [], notApplied: [], notes: [], seen: new Map(), options: o }
   const skipped = { readOnly: 0, writeSet: 0 }
   let bytes = 0
   let count = 0
@@ -145,9 +146,14 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
   return plan
 }
 
+export interface JournalItem { path: string; realPath: string; kind: Change['kind'] }
+
+export const journalItems = (plan: ApplyPlan): JournalItem[] =>
+  plan.changes.map((c) => ({ path: c.path, realPath: join(plan.root.realPath, c.path), kind: c.kind }))
+
 export interface ExecuteOptions {
   /** Step 4: the journal records pre-images before anything is written; a refusal applies nothing. */
-  beforeWrite?: (items: { path: string; realPath: string; kind: Change['kind'] }[]) => Promise<{ ok: true } | { ok: false; reason: string }>
+  beforeWrite?: (items: JournalItem[]) => Promise<{ ok: true } | { ok: false; reason: string; undoBytes?: number }>
 }
 
 const tmpName = (dir: string) => join(dir, `.di-apply-${randomBytes(6).toString('hex')}.tmp`)
@@ -157,7 +163,7 @@ export async function executeApply(staged: StagedRoot, plan: ApplyPlan, x: Execu
   const out: ApplyResult = { created: [], modified: [], deleted: [], failed: [] }
   const realOf = (p: string) => join(plan.root.realPath, p)
   if (plan.changes.length && x.beforeWrite) {
-    const ok = await x.beforeWrite(plan.changes.map((c) => ({ path: c.path, realPath: realOf(c.path), kind: c.kind })))
+    const ok = await x.beforeWrite(journalItems(plan))
     if (!ok.ok) return { ...out, failed: [{ path: '*', reason: ok.reason }] }
   }
   for (const c of plan.changes) {
