@@ -15,7 +15,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U7 | done | 3.4.66 | `planApply` (filters, consent, ledger, per-command caps) and `executeApply` (journal hook, temp+rename, manifests); staging now recreates empty folders |
 | U8 | done | 3.4.67 | `gateCheck`, `gateMessage`, `gatedApply` (thresholds, journal-cap ask, approve or discard), `discardCopy` |
 | U9 | done | 3.4.68 | `parseCommand` (strict lexer, simple commands, redirects, wrapper forms), `visibleWords` |
-| U10 | todo | | `shellRules.ts` |
+| U10 | done | 3.4.69 | `decide` (deny → bypass → ask → allow → trust → mode), `matchesRule`, `isSafe`, `suggestPattern`, `sanitizeAgentRules`; X32 corpus 66, fuzz 10,000 |
 | U11 | todo | | settings types, sanitiser, IPC, preload |
 | U12 | todo | | `ShellService.ts` |
 | U13 | todo | | `shellTools.ts`, `workerShellTools.ts`, `authorizeWorkerExec`, routing |
