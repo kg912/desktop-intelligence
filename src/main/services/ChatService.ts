@@ -57,6 +57,9 @@ import type { AppSettings } from "./SettingsStore";
 import { FS_TOOL_NAMES, fileAccessSystemPart } from "./fs/fsToolSchemas";
 import { FsToolError, MAX_FETCH_CALLS_PER_AGENT } from "./fs/FsToolService";
 import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./web/WebFetchService";
+import { randomUUID } from "crypto";
+import { shellTools } from "./shell/shellInstance";
+import { SHELL_TOOL_NAMES } from "./shell/shellTools";
 import {
   LineFramer, MAX_IDENTICAL_CALLS, MAX_RETRIES, MAX_TOOL_ROUNDS, STALL_FIRST_BYTE_MS, STALL_IDLE_MS,
   backoffMs, classifyHttpFailure, decideStreamEnd, emptyOutcome, type AbortSource, type EndReason,
@@ -1527,6 +1530,9 @@ export class ChatService {
 
     // ── Build base messages ────────────────────────────────────────
     const projectContext = await singleChatProjectContext(payload.chatId ?? "", appSettings, isMtplx);
+    // Agent shell (3.5): offered only when ShellTools offers it; never in MTPLX lite mode (payload weight, like web_fetch).
+    const shellSchemas = isMtplx ? [] : shellTools.schemas();
+    const shellPart = shellSchemas.length ? shellTools.systemPart(payload.chatId ?? "") : null;
     // Skills (SKILLS spec §04, §16): the index lists skills whose required tools are offered this turn. Empty index
     // → no SKILLS block and no load_skill tool, so the request is byte-identical to one without the framework.
     const skillCtx: TurnContext = {
@@ -1537,6 +1543,7 @@ export class ChatService {
         TICKER_TOOL.function.name,
         STOCK_CHART_TOOL.function.name,
         ...fsToolService.getToolSchemas(payload.chatId ?? "").map((t) => t.function.name),
+        ...shellSchemas.map((t) => t.function.name),
         ...mcpServerManager.getToolSchemas().map((t) => t.function.name),
       ]),
     };
@@ -1561,7 +1568,7 @@ export class ChatService {
       for (const n of loadedFromHistory(payload.messages as Array<{ role?: string; tool_calls?: Array<{ function?: { name?: string } }> }>, mcpServerManager.getToolSchemas())) set.add(n);
       return set;
     };
-    const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext, skillIndex, mcpToolIndex);
+    const _rawBuilt = this.buildMessages(payload, isNvidia || isOllama || isOpenRouter, projectContext, skillIndex, mcpToolIndex, shellPart);
     const builtMessages = applyThinkingPrefix(
       _rawBuilt,
       payload.thinkingMode,
@@ -1773,6 +1780,7 @@ export class ChatService {
             TICKER_TOOL,
             STOCK_CHART_TOOL,
             ...fsToolService.getToolSchemas(payload.chatId ?? ""),
+            ...shellSchemas,
             ...activeMcpTools(mcpTools, deferMcp, deferMcp ? loadedMcpNow() : new Set<string>()),
             ...(deferMcp ? [LOAD_TOOLS_TOOL] : []),
             ...(skillIndex ? [loadSkillTool(!!withSkills(false, (s) => s.indexHasFiles(skillCtx)))] : []),
@@ -2329,6 +2337,7 @@ export class ChatService {
                 const isMidBrave = isWebSearchToolName(detectedName);
                 const isMidFs = FS_TOOL_NAMES.has(detectedName);
                 const isMidFetch = detectedName === WEB_FETCH_TOOL_NAME;
+                const isMidShell = SHELL_TOOL_NAMES.has(detectedName);
                 const midMcpParts = !isMidBrave && !isMidFs ? detectedName.split("__") : null;
                 const isMidMcp = !isMidBrave && midMcpParts && midMcpParts.length === 2;
 
@@ -2373,6 +2382,13 @@ export class ChatService {
                       toolArgs:         fsArgs,
                       ...(fsOut.diff ? { toolDiff: fsOut.diff } : {}),
                     });
+                  } else if (isMidShell) {
+                    const shellArgs: Record<string, unknown> = {};
+                    for (const [k, v] of Object.entries(detectedArgs)) {
+                      try { shellArgs[k] = JSON.parse(v); } catch { shellArgs[k] = v; }
+                    }
+                    midStreamResult = (await this.runShellTool(detectedName, shellArgs, payload.chatId ?? "", `mid-${randomUUID()}`, getToolResultLimit(), send)).text;
+                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs });
                   } else if (isMidFetch) {
                     const fetchArgs: Record<string, unknown> = {};
                     for (const [k, v] of Object.entries(detectedArgs)) {
@@ -2864,6 +2880,7 @@ export class ChatService {
               const isBrave      = isWebSearchToolName(toolName);
               const isFs         = FS_TOOL_NAMES.has(toolName);
               const isFetch      = toolName === WEB_FETCH_TOOL_NAME;
+              const isShell      = SHELL_TOOL_NAMES.has(toolName);
               const mcpParts = !isBrave && !isTicker && !isStockChart && !isFs ? toolName.split("__") : null;
               const isMcp = !isBrave && !isTicker && !isStockChart && !isFs && mcpParts && mcpParts.length === 2;
               if (DEBUG)
@@ -2975,6 +2992,16 @@ export class ChatService {
                     toolArgs: fsArgs,
                     ...(fsOut.diff ? { toolDiff: fsOut.diff } : {}),
                   });
+                } else if (isShell) {
+                  // ── Agent shell (sandboxed; ShellTools decides and asks) ──
+                  let shellArgs: Record<string, unknown> = {};
+                  try {
+                    shellArgs = JSON.parse(argsRaw || "{}");
+                  } catch {
+                    /* use empty args: bash answers that a command is needed */
+                  }
+                  toolResult = (await this.runShellTool(toolName, shellArgs, payload.chatId ?? "", id, getToolResultLimit(), send)).text;
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs });
                 } else if (isFetch) {
                   // ── web_fetch (SSRF-checked, main process) ────────────────
                   let fetchArgs: Record<string, unknown> = {};
@@ -3270,6 +3297,23 @@ export class ChatService {
     return this.controller !== null;
   }
 
+  /** One shell tool call (3.5): the turn's signal stops it; its output streams on CHAT_STREAM_TOOL_OUTPUT. */
+  private runShellTool(
+    toolName: string,
+    args: Record<string, unknown>,
+    chatId: string,
+    callId: string,
+    limit: number | null,
+    send: (channel: string, data: unknown) => void,
+  ): Promise<{ ok: boolean; text: string }> {
+    return shellTools.call(toolName, args, { chatId }, {
+      callId,
+      ...(this.controller?.signal ? { signal: this.controller.signal } : {}),
+      ...(limit ? { outputLimit: limit } : {}),
+      onOutput: (chunk) => send(IPC_CHANNELS.CHAT_STREAM_TOOL_OUTPUT, { toolName, callId, chunk }),
+    });
+  }
+
   abort(): void {
     if (this.controller) {
       this.controller.abort();
@@ -3321,6 +3365,7 @@ export class ChatService {
     projectContext: string | null = null,
     skillIndex: string | null = null,
     mcpToolIndex: string | null = null,
+    shellPart: string | null = null,
   ): Array<{ role: string; content: string | ContentPart[] }> {
     const msgs: Array<{ role: string; content: string | ContentPart[] }> = [];
 
@@ -3345,6 +3390,7 @@ export class ChatService {
     if (fsToolService.getToolSchemas(fsChatId).length > 0) {
       systemParts.push(fileAccessSystemPart(fsToolService.effectiveGrants(fsChatId)));
     }
+    if (shellPart) systemParts.push(shellPart);
     if (projectContext) systemParts.push(projectContext);
     if (braveEnabled) systemParts.push(buildWebSearchAddendum(effectiveSearchRounds(appSettings.maxSearchLoops ?? 4, normalizeWebSearchSettings(appSettings))));
     if (!braveEnabled) systemParts.push(WEB_SEARCH_DISABLED_ADDENDUM);

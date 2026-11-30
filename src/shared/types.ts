@@ -421,6 +421,8 @@ export const IPC_CHANNELS = {
   CHAT_STREAM_END:        'chat:streamEnd',
   CHAT_STREAM_TOOL_START: 'chat:streamToolStart',
   CHAT_STREAM_TOOL_DONE:  'chat:streamToolDone',
+  /** Agent shell (specs/agent-shell-and-parity.md 3.2B Streaming): a command's output as it arrives, append-only. */
+  CHAT_STREAM_TOOL_OUTPUT: 'chat:streamToolOutput',
   CHAT_STREAM_TOOL_ERROR: 'chat:streamToolError',
   CHAT_STREAM_TICKER_DONE: 'chat:streamTickerDone',
   CHAT_STREAM_STOCK_CHART_READY: 'chat:streamStockChartReady',

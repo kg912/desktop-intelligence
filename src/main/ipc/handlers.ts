@@ -635,6 +635,10 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     // A deleted chat loses its file-access grants, denials and read ledger.
     const { forgetFsChat } = await import('../services/fs/fsAccessInstance')
     forgetFsChat(chatId)
+    // Its shell, jobs and working copies end with it (specs/agent-shell-and-parity.md 3.5).
+    const { shellService, shellTools } = await import('../services/shell/shellInstance')
+    shellTools.forgetChat(chatId)
+    await shellService.cancelChat(chatId)
   })
 
   ipcMain.handle(IPC_CHANNELS.DB_RENAME_CHAT, (_, chatId: string, title: string): void =>

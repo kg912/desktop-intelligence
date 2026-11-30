@@ -22,7 +22,7 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U14 | done | 3.4.74 | `ShellRunContext` in `fs.shell`; planner and worker SHELL paragraphs; per-step `shell` access; D10 rounds via `shellToolRounds`; follow-ups without the shell; coordinator sends `fs.shell` (only with file access, recorded) |
 | U15 | waiting | | `VmShellBackend.ts`: waits on Phase 0b decisions and dependency approval |
 | U16 | done | 3.4.75 | `shellJournal.ts` (pre-images, call attribution, cap → gate, commit/abort), `revertShellCall`; wired for runs and single chat (`commands`); `revertShellCommand` (IPC and UI in U22). Not covered: the Seatbelt journal of 3.6B (no unit in Appendix A) |
-| U17 | todo | | `ChatService.ts` integration |
+| U17 | done | 3.4.76 | ChatService: shell schemas after the file tools (not in MTPLX lite), SHELL part after FILE ACCESS, dispatch (native and mid-stream) through ShellTools with the turn signal and call id, `CHAT_STREAM_TOOL_OUTPUT`; chat delete ends the shell. Acceptance run (real provider) not run: VM not ready, keys are the user's |
 | U18 | todo | | jobs |
 | U19 | todo | | terminals |
 | U20 | todo | | observability |

@@ -21,14 +21,15 @@ import { ShellTools } from './shellTools'
 import { SeatbeltShellBackend } from './SeatbeltShellBackend'
 import { createWorkerShellBridge } from './workerShellTools'
 
-const HOME = realpathSync(homedir())
+/** Resolved when a shell starts, never at import (nothing runs until the shell is used). */
+const home = (): string => { try { return realpathSync(homedir()) } catch { return homedir() } }
 const CLT = '/Library/Developer/CommandLineTools/usr/bin'
 
 /** Toolchain for the Seatbelt profile (3.2B): PATH folders under home holding node, npm, git or python3, and their parents. */
 function toolchain(): { pathDirs: string[]; readRoots: string[] } {
   const s = sanitizeShellToolingSettings(readSettings().shellTooling)
   const dirs = s.toolchainRoots === 'auto'
-    ? (process.env.PATH ?? '').split(delimiter).filter((d) => d && isInside(HOME, d) && ['node', 'npm', 'git', 'python3'].some((b) => existsSync(join(d, b))))
+    ? (process.env.PATH ?? '').split(delimiter).filter((d) => d && isInside(home(), d) && ['node', 'npm', 'git', 'python3'].some((b) => existsSync(join(d, b))))
     : s.toolchainRoots.map((r) => (existsSync(join(r, 'bin')) ? join(r, 'bin') : r))
   return { pathDirs: [...new Set(dirs)], readRoots: [...new Set(dirs.map((d) => dirname(d)))] }
 }
@@ -37,9 +38,9 @@ const userProcessCount = (): number => execFileSync('ps', ['-U', String(process.
 
 const seatbelt = new SeatbeltShellBackend({
   sandbox: sandboxService,
-  home: HOME,
+  get home() { return home() },
   get toolchain() { return toolchain() },
-  commandLineTools: existsSync(CLT) ? CLT : null,
+  get commandLineTools() { return existsSync(CLT) ? CLT : null },
   userProcessCount,
 })
 
