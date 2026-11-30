@@ -27,13 +27,16 @@ export interface JobHandle {
 
 export type JobRead = { ok: true; output: string; cursor: number; dropped: boolean; state: string } | { ok: false; reason: string }
 
+/** Terminal output as a plain transcript (D15: no screen emulation): CSI and OSC sequences and carriage returns go. */
+export const stripAnsi = (t: string): string => t.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007|\r/g, '')
+
 const endText = (e: JobEnd): string => (e.kind === 'exited' ? `exited ${e.code}` : e.kind)
 
 export class JobTable {
   private readonly scopes = new Map<string, { next: number; jobs: Map<string, Job>; handle: JobHandle }>()
   private readonly now: () => number
 
-  constructor(private readonly o: { maxJobs: number; lifetimeMs: number; ringChars: number; readChars: number; now?: () => number }) {
+  constructor(private readonly o: { maxJobs: number; lifetimeMs: number; ringChars: number; readChars: number; now?: () => number; prefix?: string; capReason?: (n: number) => string }) {
     this.now = o.now ?? Date.now
   }
 
@@ -46,8 +49,8 @@ export class JobTable {
     const s = this.scopes.get(scope) ?? { next: 1, jobs: new Map(), handle }
     s.handle = handle
     this.scopes.set(scope, s)
-    if (this.count(scope) >= maxJobs) return { ok: false, reason: `At most ${maxJobs} background jobs can run at once; stop one with bash_kill first.` }
-    const id = `j${s.next++}`
+    if (this.count(scope) >= maxJobs) return { ok: false, reason: this.o.capReason?.(maxJobs) ?? `At most ${maxJobs} background jobs can run at once; stop one with bash_kill first.` }
+    const id = `${this.o.prefix ?? 'j'}${s.next++}`
     const job: Job = { id, chunks: [], held: 0, total: 0, readAt: 0, state: 'running', startedAt: this.now(), reported: false, wake: [], timer: setTimeout(() => void this.expire(scope, id), this.o.lifetimeMs) }
     s.jobs.set(id, job)
     await handle.startJob(id, command, {
@@ -89,6 +92,14 @@ export class JobTable {
     if (!s || !job || job.state !== 'running') return
     this.finish(job, 'timed out')
     await s.handle.killJob(id)
+  }
+
+  /** Restart the lifetime clock (terminals: the idle timeout counts from the last input). */
+  touch(scope: string, id: string): void {
+    const job = this.scopes.get(scope)?.jobs.get(id)
+    if (!job || job.state !== 'running') return
+    clearTimeout(job.timer)
+    job.timer = setTimeout(() => void this.expire(scope, id), this.o.lifetimeMs)
   }
 
   heldChars(scope: string, id: string): number {

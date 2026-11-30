@@ -135,4 +135,29 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
     console.log(`[budget] VM self-test ${r.ok ? r.ms : -1} ms`)
     expect(r.ok && r.ms).toBeLessThan(5000)
   }, 60_000)
+
+  it('Phase 5c acceptance: a Python REPL and a program that prompts, through a terminal', async () => {
+    const scope = 'chat:pty'
+    await run('true', scope)
+    const p = policy(scope)
+    const started = await svc.run(p, 'python3 -q', { pty: { cols: 100, rows: 30 }, description: 'REPL' })
+    expect(started.text).toMatch(/^Started terminal t1/m)
+    await svc.writePty(scope, 't1', 'print(6*7)\n')
+    let out = ''
+    for (let i = 0; i < 20 && !out.includes('42'); i++) out += (await svc.readPty(scope, 't1', undefined, 500)).text
+    expect(out).toContain('42')
+    expect(out).not.toMatch(/\u001b\[/)
+    await svc.writePty(scope, 't1', '\u0004')
+    const ask = await svc.run(p, 'read -p "name? " n; echo "hi $n"', { pty: { cols: 80, rows: 24 }, description: 'prompt' })
+    expect(ask.text).toMatch(/Started terminal t2/)
+    let prompt = ''
+    for (let i = 0; i < 20 && !prompt.includes('name?'); i++) prompt += (await svc.readPty(scope, 't2', undefined, 500)).text
+    await svc.writePty(scope, 't2', 'agent\n')
+    let greet = ''
+    for (let i = 0; i < 20 && !greet.includes('hi agent'); i++) greet += (await svc.readPty(scope, 't2', undefined, 500)).text
+    expect([prompt.includes('name?'), greet.includes('hi agent')]).toEqual([true, true])
+    await svc.endScope(scope)
+    expect(svc.ptyCount(scope)).toBe(0)
+  }, 120_000)
 })
+

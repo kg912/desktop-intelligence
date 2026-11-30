@@ -176,8 +176,9 @@ class VmHandle implements ShellHandle {
     return !this.dead && !!this.session?.alive
   }
 
-  private bash(o: { tty?: boolean } = {}): Promise<ExecHandle> {
-    const args = ['-i', ...Object.entries(this.spec.env).map(([k, v]) => `${k}=${v}`), '/bin/bash', '--noprofile', '--norc']
+  private bash(o: { tty?: boolean; interactive?: boolean } = {}): Promise<ExecHandle> {
+    const env = { ...this.spec.env, ...(o.tty ? { TERM: 'xterm' } : {}) }
+    const args = ['-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), '/bin/bash', '--noprofile', '--norc', ...(o.interactive ? ['-i'] : [])]
     return this.sb.execStreamWith('/usr/bin/env', (b) => {
       let x = b.args(args).cwd(this.cwd).user('1000').stdinPipe()
       if (o.tty) x = x.tty(true)
@@ -228,9 +229,29 @@ class VmHandle implements ShellHandle {
     j.sink.onExit({ kind: 'killed' })
   }
 
-  async openPty(_command: string, _size: { cols: number; rows: number }, _sink: PtySink): Promise<PtyHandle> {
-    // ponytail: terminals arrive with U19 (the engine's tty exec, spike D).
-    throw new Error('Terminals are not available yet.')
+  /** D15: an interactive bash under the engine's tty exec (spike D); the program's command is typed on its stdin. */
+  async openPty(command: string, size: { cols: number; rows: number }, sink: PtySink): Promise<PtyHandle> {
+    const h = await this.bash({ tty: true, interactive: true })
+    const stdin = await h.takeStdin()
+    await h.resize(size.rows, size.cols).catch(() => {})
+    let done = false
+    const end = (code: number | null) => { if (!done) { done = true; sink.onExit(code) } }
+    void (async () => {
+      const dec = new TextDecoder()
+      try {
+        for await (const e of h) {
+          if (e.kind === 'stdout' || e.kind === 'stderr') sink.onOutput(dec.decode(e.data, { stream: true }))
+          else if (e.kind === 'exited') return end(e.code)
+        }
+      } catch { /* the VM went away */ }
+      end(null)
+    })()
+    await stdin?.write(`${command}; exit\n`)
+    return {
+      write: async (input) => { await stdin?.write(input) },
+      resize: async (cols, rows) => { await h.resize(rows, cols) },
+      close: async () => { await h.kill().catch(() => {}); end(null) },
+    }
   }
 
   async applyNetworkGrant(): Promise<void> {

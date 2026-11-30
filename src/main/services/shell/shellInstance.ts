@@ -147,8 +147,7 @@ export const multiAgentShell = {
   call: bridge.call,
   context: () => {
     const s = sanitizeShellToolingSettings(readSettings().shellTooling)
-    // ponytail: terminals are reported off until U19 ships their tools.
-    return { network: s.shellNetwork, isolation: s.shellIsolation, approval: { mode: s.shellApproval }, jobs: s.shellBackground, pty: false, networkEscalation: s.shellNetworkEscalation }
+    return { network: s.shellNetwork, isolation: s.shellIsolation, approval: { mode: s.shellApproval }, jobs: s.shellBackground, pty: s.shellPty, networkEscalation: s.shellNetworkEscalation }
   },
   endAgent: (runId: string, agentId: string) => shellService.endScope(`run:${runId}:agent:${agentId}`),
   endRun: async (runId: string) => {

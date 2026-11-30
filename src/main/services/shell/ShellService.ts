@@ -15,7 +15,8 @@ import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
 import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
 import { planApply, type ApplyLimits } from './workspaceApply'
 import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
-import { JobTable } from './JobTable'
+import { JobTable, stripAnsi } from './JobTable'
+import type { PtyHandle } from './ShellBackend'
 import { NeedsRestart } from './VmShellBackend'
 
 export const MAX_EXEC_CALLS_PER_AGENT = 60
@@ -39,6 +40,8 @@ export interface ShellServiceDeps {
   trace?: (e: Record<string, unknown>) => void
   /** Background job lifetime (3.2.6): 30 minutes by default. */
   jobLifetimeMs?: number
+  /** Terminal idle timeout (3.2.7): 15 minutes by default, counted from the last input. */
+  ptyIdleMs?: number
 }
 
 export interface RunOptions {
@@ -54,6 +57,8 @@ export interface RunOptions {
   /** D14: start the command as a background job in this scope's shell instead of waiting for it. */
   background?: boolean
   description?: string
+  /** D15: open the command in a terminal of this scope's shell instead of running it. */
+  pty?: { cols: number; rows: number }
 }
 
 export interface AppliedRoot { root: string; created: string[]; modified: string[]; deleted: string[] }
@@ -95,9 +100,19 @@ export class ShellService {
   private tempLogChain: Promise<void> = Promise.resolve()
 
   private readonly jobs: JobTable
+  private readonly ptys: JobTable
+  private readonly ptyHandles = new Map<string, PtyHandle>()
 
   constructor(private readonly d: ShellServiceDeps) {
     this.jobs = new JobTable({ maxJobs: 4, lifetimeMs: d.jobLifetimeMs ?? 30 * 60_000, ringChars: 1024 * 1024, readChars: 30_000 })
+    this.ptys = new JobTable({
+      maxJobs: 2, lifetimeMs: d.ptyIdleMs ?? 15 * 60_000, ringChars: 1024 * 1024, readChars: 30_000, prefix: 't',
+      capReason: (n) => `At most ${n} terminals can be open at once; close one with pty_close first.`,
+    })
+  }
+
+  ptyCount(key: string): number {
+    return this.ptys.count(key)
   }
 
   /** Live background jobs of a scope (offering of bash_output / bash_kill; idle stop). */
@@ -232,6 +247,21 @@ export class ShellService {
     }
     const timeoutMs = Math.min(600_000, Math.max(1000, o.timeoutMs ?? policy.limits.commandTimeoutMs))
     const started = Date.now()
+    if (o.pty) {
+      const handle = scope.handle
+      const size = o.pty
+      const t = await this.ptys.start(scope.key, {
+        startJob: async (id, cmd, sink) => {
+          const ph = await handle.openPty(cmd, size, { onOutput: (c) => sink.onOutput(stripAnsi(c)), onExit: (code) => sink.onExit(code === null ? { kind: 'killed' } : { kind: 'exited', code }) })
+          this.ptyHandles.set(`${scope!.key}\0${id}`, ph)
+        },
+        killJob: async (id) => { await this.ptyHandles.get(`${scope!.key}\0${id}`)?.close(); this.ptyHandles.delete(`${scope!.key}\0${id}`) },
+      }, command, 2).catch((e: Error) => ({ ok: false as const, reason: e.message }))
+      const line = t.ok ? `Started terminal ${t.jobId}${o.description ? ` (${o.description})` : ''}. Type with pty_write { "pty_id": "${t.jobId}", "input": "..." } and read with pty_read.` : t.reason
+      this.d.trace?.({ type: 'shell_terminal', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, ...(t.ok ? { ptyId: t.jobId, state: 'open' } : { refused: t.reason }) })
+      this.armIdle(scope)
+      return { text: [...pre, line].join('\n') + '\n', exitCode: t.ok ? 0 : null, cwd: scope.cwd, applied: [], refused: [] }
+    }
     if (o.background) {
       const j = await this.jobs.start(scope.key, scope.handle, command, policy.limits.maxJobs)
       const after = await this.apply(scope, o)
@@ -345,7 +375,7 @@ export class ShellService {
   private armIdle(scope: Scope): void {
     const ms = runOf(scope.key) ? this.d.idleMs.run : this.d.idleMs.chat
     // A running background job keeps its shell (a dev server between commands is not idle).
-    scope.idle = setTimeout(() => (this.jobs.count(scope.key) > 0 ? this.armIdle(scope) : void this.stopIdle(scope)), ms)
+    scope.idle = setTimeout(() => (this.jobs.count(scope.key) + this.ptys.count(scope.key) > 0 ? this.armIdle(scope) : void this.stopIdle(scope)), ms)
   }
 
   /** bash_output (3.2.6): never prompts; exit lines of other jobs first. */
@@ -355,6 +385,28 @@ export class ShellService {
     const lines = [...this.jobs.exitLines(key), `job ${jobId}: ${r.state}; next cursor ${r.cursor}`, ...(r.dropped ? ['[... older output was dropped ...]'] : [])]
     const body = r.output ? (r.output.endsWith('\n') ? r.output : `${r.output}\n`) : '(no new output)\n'
     return { ok: true, text: `${lines.join('\n')}\n${body}` }
+  }
+
+  /** pty_write (3.2.7): the caller has already applied the input approval. */
+  async writePty(key: string, ptyId: string, input: string): Promise<{ ok: boolean; text: string }> {
+    const ph = this.ptyHandles.get(`${key}\0${ptyId}`)
+    if (!ph || this.ptys.count(key) === 0) return { ok: false, text: `No terminal ${ptyId} in this shell.` }
+    await ph.write(input)
+    this.ptys.touch(key, ptyId)
+    return { ok: true, text: `typed ${input.length} characters into ${ptyId}\n` }
+  }
+
+  async readPty(key: string, ptyId: string, cursor?: number, waitMs?: number): Promise<{ ok: boolean; text: string }> {
+    const r = await this.ptys.read(key, ptyId, cursor, waitMs)
+    if (!r.ok) return { ok: false, text: r.reason.replace('No job', 'No terminal') }
+    const body = r.output ? (r.output.endsWith('\n') ? r.output : `${r.output}\n`) : '(no new output)\n'
+    return { ok: true, text: `terminal ${ptyId}: ${r.state === 'running' ? 'running' : 'closed'}; next cursor ${r.cursor}\n${r.dropped ? '[... older output was dropped ...]\n' : ''}${body}` }
+  }
+
+  async closePty(key: string, ptyId: string): Promise<{ ok: boolean; text: string }> {
+    const r = await this.ptys.kill(key, ptyId)
+    if (!r.ok) return { ok: false, text: r.reason.replace('No job', 'No terminal') }
+    return { ok: true, text: `terminal ${ptyId}: closed\n` }
   }
 
   /** bash_kill (3.2.6): never prompts. */
@@ -380,6 +432,8 @@ export class ShellService {
     this.pendingHosts.delete(key)
     if (s.idle) clearTimeout(s.idle)
     await this.jobs.endScope(key)
+    await this.ptys.endScope(key)
+    for (const k of [...this.ptyHandles.keys()]) if (k.startsWith(`${key}\0`)) this.ptyHandles.delete(k)
     await s.handle?.kill()
     if (s.hasSlot) this.release()
     await fsp.rm(s.dir, { recursive: true, force: true })

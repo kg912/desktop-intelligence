@@ -9,7 +9,8 @@ import { loadMicrosandbox } from '../vmRuntime'
 
 const ON = process.env.DI_VM === '1' && process.platform === 'darwin' && process.arch === 'arm64'
 const HOME = '/tmp/di-vm-test-home'
-const DATA = '/tmp/di-vm-test-data'
+// Its own data folder: setup deletes and rebuilds the extras, which the backend test's sandboxes use concurrently.
+const DATA = '/tmp/di-vm-test-data-image'
 
 describe.skipIf(!ON)('vm: guest image setup', () => {
   it('derives the image, verifies it, and a patched sandbox has no setuid file and working rg and jq as uid 1000', async () => {

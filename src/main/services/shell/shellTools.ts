@@ -87,7 +87,26 @@ export const BASH_KILL_TOOL: LMStudioTool = {
   },
 }
 
-export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network', 'bash_output', 'bash_kill'])
+const ptyTool = (name: string, description: string, properties: Record<string, unknown>, required: string[]): LMStudioTool =>
+  ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } }) as LMStudioTool
+const PTY_ID = { pty_id: { type: 'string', description: 'The terminal id pty_start returned.' } }
+export const PTY_TOOLS: LMStudioTool[] = [
+  ptyTool('pty_start', 'Open an interactive program (a REPL, a program that prompts) in a pseudo-terminal of your shell. Output is a plain transcript, not a screen: full-screen programs do not work.', {
+    command: { type: 'string', description: 'The program and its arguments.' },
+    description: { type: 'string', description: 'One sentence saying what it is for (shown to the user).' },
+    cols: { type: 'number', description: 'Columns (default 120).' },
+    rows: { type: 'number', description: 'Rows (default 40).' },
+  }, ['command', 'description']),
+  ptyTool('pty_write', 'Type into a terminal. Control keys as escapes: \u0003 is Ctrl-C, \u0004 is Ctrl-D; end a line with \n.', { ...PTY_ID, input: { type: 'string', description: 'The text to type.' } }, ['pty_id', 'input']),
+  ptyTool('pty_read', "Read a terminal's new output (since your last read, or from a cursor) and its state; wait_ms waits up to that long.", {
+    ...PTY_ID, cursor: { type: 'number', description: 'Read from this position.' }, wait_ms: { type: 'number', description: 'Wait up to this many milliseconds (at most 30000).' },
+  }, ['pty_id']),
+  ptyTool('pty_close', 'Close a terminal and the program in it.', PTY_ID, ['pty_id']),
+]
+
+export { stripAnsi } from './JobTable'
+
+export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network', 'bash_output', 'bash_kill', 'pty_start', 'pty_write', 'pty_read', 'pty_close'])
 
 export interface ChatScope { chatId: string }
 export interface AgentScope { chatId: string; runId: string; agentId: string; role: string; model: string; writes: string[]; hitlTimeoutMs: number }
@@ -99,6 +118,8 @@ export type ShellDialog =
   | { kind: 'isolation'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { message: string } }
   | { kind: 'network'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { hosts: string[]; reason: string } }
   | { kind: 'gate'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: GateSummary & { message: string } }
+  | { kind: 'terminal'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { command: string; description: string; isolation: ShellIsolation; choices: string[] } }
+  | { kind: 'terminal_input'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { pty_id: string; input: string; command: string } }
 interface AgentIdentity { runId: string; agentId: string; role: string; model: string }
 export interface DialogAnswer { approved: boolean; userNote: string; alwaysAllow: 'session' | 'forever' | false }
 
@@ -132,6 +153,8 @@ export class ShellTools {
   private readonly profile = new Map<string, ShellIsolation>()
   private readonly consented = new Set<string>()
   private readonly chatAllow = new Map<string, string[]>()
+  /** Open terminals: their command and whether typing was allowed at start (D15). */
+  private readonly terminals = new Map<string, { command: string; typing: boolean }>()
 
   constructor(private readonly d: ShellToolsDeps) {}
 
@@ -143,7 +166,7 @@ export class ShellTools {
     const s = this.d.settings()
     if (!s.shell || !this.d.ready(s.shellIsolation).ok) return []
     const jobs = s.shellBackground && (scope === 'worker' || (!!scope && this.d.shell.jobCount(this.key(scope)) > 0))
-    return [bashTool(s.shellBackground), ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : []), ...(jobs ? [BASH_OUTPUT_TOOL, BASH_KILL_TOOL] : [])]
+    return [bashTool(s.shellBackground), ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : []), ...(jobs ? [BASH_OUTPUT_TOOL, BASH_KILL_TOOL] : []), ...(s.shellPty ? PTY_TOOLS : [])]
   }
 
   private group(scope: ShellScope): string {
@@ -189,12 +212,15 @@ export class ShellTools {
   async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number; callId?: string } = {}): Promise<ShellCallResult> {
     if (name === 'bash_request_network') return this.requestNetwork(args, scope)
     if (name === 'bash_output' || name === 'bash_kill') return this.jobTool(name, args, scope)
-    if (name !== 'bash') return { ok: false, text: `Unknown shell tool ${name}.` }
+    if (name === 'pty_write' || name === 'pty_read' || name === 'pty_close') return this.ptyTool(name, args, scope)
+    if (name !== 'bash' && name !== 'pty_start') return { ok: false, text: `Unknown shell tool ${name}.` }
     const command = typeof args.command === 'string' ? args.command : ''
     const description = typeof args.description === 'string' ? args.description.trim() : ''
-    if (!command.trim() || !description) return { ok: false, text: 'bash needs a non-empty "command" and a one-sentence "description".' }
+    if (!command.trim() || !description) return { ok: false, text: `${name} needs a non-empty "command" and a one-sentence "description".` }
     const s = this.d.settings()
     if (!s.shell) return { ok: false, text: 'The shell is off in Settings.' }
+    const terminal = name === 'pty_start'
+    if (terminal && !s.shellPty) return { ok: false, text: 'Terminals are off in Settings.' }
     const background = args.background === true
     if (background && !s.shellBackground) return { ok: false, text: 'Background jobs are off in Settings; run the command in the foreground or ask the user.' }
     const group = this.group(scope)
@@ -226,6 +252,20 @@ export class ShellTools {
     })
     let note = ''
     if (decision.action === 'deny') return { ok: false, text: `${decision.reason} Do not retry this command.` }
+    if (terminal) {
+      if (isolation !== 'vm') return { ok: false, text: 'Terminals are not available on the Seatbelt profile.' }
+      // D15: opening a terminal always asks, because what is typed into it is not seen command by command.
+      const a = await this.d.dialog({ kind: 'terminal', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope),
+        args: { command, description, isolation, choices: ['Show me each input', 'Allow typing into this program'] } })
+      this.d.trace?.({ type: 'shell_terminal_choice', scope: policy.scope, agentId: agentOf(policy.scope), approved: a.approved, typing: !!a.alwaysAllow || layers.trusted || layers.bypassAll })
+      if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+      const cols = typeof args.cols === 'number' ? Math.max(20, Math.min(500, Math.round(args.cols))) : 120
+      const rows = typeof args.rows === 'number' ? Math.max(5, Math.min(200, Math.round(args.rows))) : 40
+      const run = await this.d.shell.run(policy, command, { pty: { cols, rows }, description, askGate: this.gateAsker(scope) })
+      const id = /Started terminal (t\d+)/.exec(run.text)?.[1]
+      if (id) this.terminals.set(`${policy.scope}\0${id}`, { command, typing: !!a.alwaysAllow || layers.trusted || layers.bypassAll })
+      return { ok: !!id, text: run.text, run }
+    }
     if (decision.action === 'ask') {
       const pattern = suggestPattern(command)
       const writeScope = policy.roots.filter((r) => r.access === 'write').flatMap((r) => r.writeSet ?? [r.realPath])
@@ -252,6 +292,26 @@ export class ShellTools {
     })
     // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
     return { ok: true, text: note ? `[User note: "${note}"]\n\n${run.text}` : run.text, run }
+  }
+
+  /** pty_write asks per input unless typing was allowed (D15); pty_read and pty_close never ask. */
+  private async ptyTool(name: string, args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {
+    const id = typeof args.pty_id === 'string' ? args.pty_id.trim() : ''
+    if (!id) return { ok: false, text: `${name} needs a "pty_id".` }
+    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    const key = this.key(scope)
+    if (name === 'pty_read') return this.d.shell.readPty(key, id, typeof args.cursor === 'number' ? args.cursor : undefined, typeof args.wait_ms === 'number' ? Math.max(0, Math.min(30_000, args.wait_ms)) : 0)
+    if (name === 'pty_close') { this.terminals.delete(`${key}\0${id}`); return this.d.shell.closePty(key, id) }
+    const input = typeof args.input === 'string' ? args.input : ''
+    if (!input) return { ok: false, text: 'pty_write needs an "input".' }
+    const t = this.terminals.get(`${key}\0${id}`)
+    if (!t) return { ok: false, text: `No terminal ${id} in this shell.` }
+    const layers = this.d.layers(this.identity(scope).agent)
+    if (!t.typing && !layers.trusted && !layers.bypassAll) {
+      const a = await this.d.dialog({ kind: 'terminal_input', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope), args: { pty_id: id, input, command: t.command } })
+      if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+    }
+    return this.d.shell.writePty(key, id, input)
   }
 
   /** bash_output and bash_kill (3.2.6): never prompt; a blocked agent is still refused. */
