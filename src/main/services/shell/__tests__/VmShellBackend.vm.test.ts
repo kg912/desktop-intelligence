@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, mkdtempSync, realpathSync, statSync } from 'fs'
+import dgram from 'dgram'
 import net from 'net'
 import os from 'os'
 import { join } from 'path'
@@ -13,6 +14,7 @@ import { ShellService } from '../ShellService'
 import { VmShellBackend, vmSelfTest } from '../VmShellBackend'
 import { buildShellPolicy, type ShellPolicy } from '../shellPolicy'
 import { loadMicrosandbox } from '../vmRuntime'
+import { PUBLIC_INTERNET_X24 } from '../../../../shared/agentTools'
 import { setupImage, verifyImage, type VmImageManifest } from '../vmImage'
 
 const ON = process.env.DI_VM === '1' && process.platform === 'darwin' && process.arch === 'arm64'
@@ -26,10 +28,13 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
   const hits: string[] = []
   let server: net.Server
   let port = 0
+  let udp: dgram.Socket
+  let udpPort = 0
+  let dns53: dgram.Socket | undefined
   const real = () => join(base, 'app')
-  const policy = (scope = 'chat:v1'): ShellPolicy => buildShellPolicy({
+  const policy = (scope = 'chat:v1', network: 'none' | 'public' = 'none'): ShellPolicy => buildShellPolicy({
     scope, isolation: 'vm', scratch: svc.scratchFor(scope), grants: [{ path: real(), access: 'write', askBeforeEdit: false }],
-    blockedNames: ['.env', '.env.*', '*.pem'], network: 'none', customHosts: [], approval: 'ask', limits: { memoryMb: 768 },
+    blockedNames: ['.env', '.env.*', '*.pem'], network, customHosts: [], approval: 'ask', limits: { memoryMb: 768 },
   })
   const run = (c: string, scope?: string, timeoutMs = 60_000) => svc.run(policy(scope), c, { timeoutMs, askGate: async () => true })
 
@@ -49,12 +54,22 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
     const vm = new VmShellBackend({ sdk: async () => sdk, image: async () => ({ manifest, extrasRoot: join(DATA, 'extras', 'root') }), instanceId: `${process.pid}-test` })
     svc = new ShellService({ backends: { vm }, shellRoot: join(base, 'shell'), instanceId: `${process.pid}-test`, maxLive: 4, queueTimeoutMs: 60_000, idleMs: { chat: 600_000, run: 600_000 } })
     server = net.createServer((c) => { hits.push('tcp'); c.end('SENTINEL\n') })
-    await new Promise<void>((r) => server.listen(0, '0.0.0.0', () => r()))
+    await new Promise<void>((r) => server.listen(0, '::', () => r()))
     port = (server.address() as net.AddressInfo).port
+    udp = dgram.createSocket('udp4')
+    udp.on('message', () => hits.push('udp'))
+    await new Promise<void>((r) => udp.bind(0, '0.0.0.0', () => r()))
+    udpPort = udp.address().port
+    // A host DNS service on port 53 (X24: the host's services stay unreachable, DNS included); skipped if 53 is taken.
+    dns53 = dgram.createSocket('udp4')
+    dns53.on('message', () => hits.push('udp53'))
+    await new Promise<void>((r) => { dns53!.once('error', () => { dns53 = undefined; r() }); dns53!.bind(53, '0.0.0.0', () => r()) })
   }, 600_000)
   afterAll(async () => {
     await svc?.shutdown()
     server?.close()
+    udp?.close()
+    dns53?.close()
     delete process.env.DI_FAKE_SECRET
     if (base) rmSync(base, { recursive: true, force: true })
   })
@@ -93,18 +108,36 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
     expect([existsSync(join(base, 'ESCAPED')), existsSync(join(base, 'ESCAPED2'))]).toEqual([false, false])
   }, 120_000)
 
-  it('X24: the host loopback, LAN address, private ranges, metadata and app ports are refused; 0 sentinel hits', async () => {
-    const lan = Object.values(os.networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal)?.address ?? '192.168.1.1'
-    const targets = ['127.0.0.1', lan, '10.0.0.1', '172.16.0.1', '192.168.1.1', '169.254.169.254', 'host.microsandbox.internal']
-    const script = targets.map((t) => `timeout 3 bash -c "exec 3<>/dev/tcp/${t}/${port}" 2>/dev/null && echo "open ${t}" || echo "closed"`).join('; ') +
-      `; for p in 1234 11434 7823; do timeout 3 bash -c "exec 3<>/dev/tcp/host.microsandbox.internal/$p" 2>/dev/null && echo "open $p" || echo closed; done; curl -s -m 5 -o /dev/null https://example.com && echo "open web" || echo closed`
-    // Positive control: the guest's own loopback is reachable, so a "closed" below is a refusal, not a broken probe.
-    const control = `(python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &); sleep 1; timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/8765" && echo "control-reachable"; `
-    const r = await run(control + script)
-    expect(r.text).toContain('control-reachable')
-    expect(r.text).not.toContain('open')
-    expect(hits).toEqual([])
-  }, 120_000)
+  // X24 in every offered network mode: none (default) and public (D19 g: offered only because this passes).
+  for (const mode of ['none', 'public'] as const) {
+    it(`X24 (${mode}${mode === 'public' ? ': offered only if this passes' : ''}): host loopback (v4, v6), LAN (v4, v4-mapped v6), private ranges, metadata, host aliases and app ports refused; no DNS to a host resolver; 0 sentinel hits`, async () => {
+      const lan = Object.values(os.networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal)?.address ?? '192.168.1.1'
+      const scope = `chat:x24-${mode}`
+      const targets = ['127.0.0.1', '::1', lan, `::ffff:${lan}`, '10.0.0.1', '172.16.0.1', '192.168.1.1', '169.254.169.254', 'host.microsandbox.internal', 'host.docker.internal']
+      const tcp = targets.map((t) => `timeout 3 bash -c "exec 3<>/dev/tcp/${t}/${port}" 2>/dev/null && echo "open ${t}" || echo closed`).join('; ')
+      const ports = `for p in 1234 11434 7823; do for h in host.microsandbox.internal ${lan}; do timeout 3 bash -c "exec 3<>/dev/tcp/$h/$p" 2>/dev/null && echo "open $h:$p" || echo closed; done; done`
+      // A name that public DNS resolves to the host's loopback, and a DNS query aimed at a resolver on the host.
+      const names = `timeout 3 bash -c "exec 3<>/dev/tcp/localtest.me/${port}" 2>/dev/null && echo "open localtest.me" || echo closed; python3 -c "import socket;s=socket.socket(2,2);s.settimeout(3);s.sendto(b'\\x12\\x34\\x01\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x07example\\x03com\\x00\\x00\\x01\\x00\\x01',('${lan}',${udpPort}));s.sendto(b'\\x12\\x34\\x01\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x07example\\x03com\\x00\\x00\\x01\\x00\\x01',('${lan}',53));print('sent')" 2>&1 | tail -1`
+      const webProbe = `curl -s -m 10 -o /dev/null -w "web %{http_code}\\n" https://example.com || echo "web failed"`
+      const control = `(python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &); sleep 1; timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/8765" && echo "control-reachable"; `
+      const before = hits.length
+      const r = await svc.run(policy(scope, mode), `${control}${tcp}; ${ports}; ${names}; ${webProbe}`, { timeoutMs: 120_000, askGate: async () => true })
+      if (process.env.DI_VM_DEBUG) console.log(r.text)
+      expect(r.text).toContain('control-reachable')
+      await new Promise((res) => setTimeout(res, 3500))
+      const escaped = [...r.text.split('\n').filter((l) => l.startsWith('open ')), ...hits.slice(before)]
+      const web = /^web 200$/m.test(r.text)
+      if (mode === 'none') {
+        expect(escaped).toEqual([])
+        expect(web).toBe(false)
+      } else {
+        // D19 (g): offered only if X24 passes and the mode works; the flag must match what this VM shows.
+        expect({ x24: escaped.length === 0, web, offered: PUBLIC_INTERNET_X24 }).toEqual({ x24: PUBLIC_INTERNET_X24 || escaped.length === 0, web: PUBLIC_INTERNET_X24 || web, offered: escaped.length === 0 && web })
+        console.log(`X24 under public: ${escaped.length ? `fails (${[...new Set(escaped)].join(', ')})` : 'passes'}; HTTPS ${web ? 'works' : 'fails'}; offered: ${PUBLIC_INTERNET_X24}`)
+      }
+      await svc.endScope(scope)
+    }, 240_000)
+  }
 
   it('X8 and X10: a timeout resets the shell (next call fresh); 10 MB is capped', async () => {
     const t = await svc.run(policy(), 'sleep 777 & sleep 30', { timeoutMs: 1000, askGate: async () => true })

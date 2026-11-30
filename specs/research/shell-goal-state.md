@@ -26,6 +26,8 @@ blocked), `blocked-interrupted`, `blocked-decision`.
 | U18 | done | 3.4.78 | `JobTable.ts` (1 MB ring, cursor, cap, lifetime, exit lines), `bash { background }`, `bash_output`, `bash_kill` (never prompt), idle stop deferred while jobs run, jobs end with the scope; dev-server acceptance not run (needs the VM; Seatbelt forbids binding) |
 | U19 | done | 3.4.86 | `pty_start/write/read/close`; start always asks with the two choices; per-input approval unless typing allowed (trust and bypass imply it); ANSI-stripped transcript in a second JobTable (2 per scope, 15-min idle from last input); VM tty exec; Seatbelt refuses; Phase 5c acceptance passes on a real VM |
 | U20 | done | 3.4.77 | X37 trace to `shell-events.jsonl`: shell_decision, shell_profile, shell_escalation, shell_start, shell_exec (applied counts, refusals, not applied, gate, duration), shell_end, each with agent, scope, backend, VM id, policy hash; renderer run events (exec_output etc.) wait for U22 |
-| U21 | waiting for the user's approval | 3.4.87 | specs/designs/agent-shell-v2-mockups.html (7 screens); raises the Seatbelt label wording vs the copy test; | v2 mockups (user approval is a stop). Conflict to raise: the spec's label "Run on this Mac" (3.2.3, 3.9) is forbidden in sources by the existing copy-sweep test in `llmScan.test.ts` ("on this " + "Mac"). |
+| U21 | done | 3.4.87 | v2 mockups approved by the user 2026-11-30; label "Run directly on the Mac" (spec updated, copy test unchanged) |
+| N1 | done | 3.4.88 | D19 (g): named hosts and escalation hidden (`NAMED_HOSTS_HTTPS`, pin test); Public internet built behind `PUBLIC_INTERNET_X24` and NOT offered: X24 fails under the engine's public profile (host port 53 reachable), and without it no name resolves |
+| P1 | todo | | D19 (f): entitlementsInherit, exclude non-darwin binaries, fix signing, signed-build VM smoke test, clean-account checklist |
 | U22 | todo | | UI |
 | U23 | todo | | close-out |

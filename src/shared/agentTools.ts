@@ -19,7 +19,20 @@ export function sanitizeAgentToolsSettings(raw: unknown): AgentToolsSettings {
 // ---- Agent shell (specs/agent-shell-and-parity.md v2): shared types. The settings themselves arrive with U11. ----
 
 export type ShellIsolation = 'vm' | 'seatbelt'
-export type ShellNetworkMode = 'none' | 'registries' | 'custom'
+export type ShellNetworkMode = 'none' | 'registries' | 'custom' | 'public'
+
+/**
+ * D19 (g): on the pinned engine (0.8.3) HTTPS to a host allowed by name fails (spike F), so `registries`, `custom` and
+ * network escalation are hidden: not offered and not selectable. Re-test on every pin bump (vmEnginePin.test.ts).
+ */
+export const NAMED_HOSTS_HTTPS = false
+
+/**
+ * D19 (g): "Public internet" (`public`) is offered only if X24 passes under it. On 0.8.3 it does not: names resolve only
+ * with the engine's host-group DNS rule (its own `public` profile), and with that rule the guest reaches the host's port
+ * 53 (spike "Public internet"). VmShellBackend.vm.test.ts measures this and fails if the flag and the result disagree.
+ */
+export const PUBLIC_INTERNET_X24 = false
 export type ShellApprovalMode = 'ask' | 'ask-unless-safe' | 'auto-in-sandbox'
 
 /** Suffixes that name the local network, the host or cloud metadata, never a public host (3.3, X33). */
@@ -77,7 +90,7 @@ export const defaultShellToolingSettings = (): ShellToolingSettings => ({
   shellRules: { deny: [], ask: [], allow: [] },
   shellNetwork: 'none',
   shellNetworkHosts: [],
-  shellNetworkEscalation: true,
+  shellNetworkEscalation: NAMED_HOSTS_HTTPS,
   shellCpus: 2,
   shellMemoryMb: 'auto',
   shellTimeoutMs: 120_000,
@@ -109,11 +122,11 @@ export function sanitizeShellToolingSettings(raw: unknown): ShellToolingSettings
     shellIsolation: oneOf(r.shellIsolation, ['vm', 'seatbelt'] as const, d.shellIsolation),
     shellApproval: oneOf(r.shellApproval, ['ask', 'ask-unless-safe', 'auto-in-sandbox'] as const, d.shellApproval),
     shellRules: { deny: ruleList(rules.deny), ask: ruleList(rules.ask), allow: ruleList(rules.allow) },
-    shellNetwork: oneOf(r.shellNetwork, ['none', 'registries', 'custom'] as const, d.shellNetwork),
+    shellNetwork: oneOf(r.shellNetwork, [...(['none'] as const), ...(NAMED_HOSTS_HTTPS ? (['registries', 'custom'] as const) : []), ...(PUBLIC_INTERNET_X24 ? (['public'] as const) : [])], d.shellNetwork),
     shellNetworkHosts: Array.isArray(r.shellNetworkHosts)
       ? uniq(r.shellNetworkHosts.filter((h): h is string => typeof h === 'string').map((h) => h.trim().toLowerCase()).filter(isBareHostName))
       : [],
-    shellNetworkEscalation: r.shellNetworkEscalation !== false,
+    shellNetworkEscalation: NAMED_HOSTS_HTTPS && r.shellNetworkEscalation !== false,
     shellCpus: clampInt(r.shellCpus, 1, 4, d.shellCpus),
     shellMemoryMb: typeof r.shellMemoryMb === 'number' && Number.isFinite(r.shellMemoryMb) ? clampInt(r.shellMemoryMb, 512, 4096, 2048) : 'auto',
     shellTimeoutMs: clampInt(r.shellTimeoutMs, 1000, 600_000, d.shellTimeoutMs),

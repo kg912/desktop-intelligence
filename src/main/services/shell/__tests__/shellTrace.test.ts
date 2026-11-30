@@ -65,7 +65,7 @@ describe('X37 trace', () => {
   })
 
   it('profile consent and network escalation are traced', async () => {
-    const { tools, events } = setup({ shellIsolation: 'seatbelt' })
+    const { tools, events } = setup({ shellIsolation: 'seatbelt', shellNetworkEscalation: true })
     await tools.call('bash', { command: 'true', description: 't' }, { chatId: 'c2' })
     await tools.call('bash_request_network', { hosts: ['example.org'], reason: 'r' }, { chatId: 'c2' })
     expect(events.find((e) => e.type === 'shell_profile')).toMatchObject({ scope: 'chat:c2', agentId: null, isolation: 'seatbelt', consented: true })

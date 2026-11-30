@@ -37,6 +37,11 @@ export interface VmCreateSpec {
   cwd: string
 }
 
+const PUBLIC_RULES = [
+  { direction: 'egress', destination: { kind: 'group', group: 'host' }, protocols: ['udp', 'tcp'], ports: [{ start: 53, end: 53 }], action: 'allow' },
+  { direction: 'egress', destination: { kind: 'group', group: 'public' }, protocols: [], ports: [], action: 'allow' },
+]
+
 /** The neutral policy → the engine's sandbox (pure; tested exactly). Hosts are HTTPS only (port 443). */
 export function vmCreateSpec(p: ShellPolicy, mounts: ShellMount[], instanceId: string, home: string, extraHosts: string[] = []): VmCreateSpec {
   // Approved escalation hosts apply in every mode, `none` included (that is what bash_request_network is for).
@@ -52,7 +57,9 @@ export function vmCreateSpec(p: ShellPolicy, mounts: ShellMount[], instanceId: s
     policy: {
       defaultEgress: 'deny',
       defaultIngress: 'deny',
-      rules: hosts.map((d) => ({ direction: 'egress', destination: { kind: 'domain', domain: d }, protocols: ['tcp'], ports: [{ start: 443, end: 443 }], action: 'allow' })),
+      // `public` = the engine's own `public` profile: DNS to the host group (its resolver answers only with this) and the
+      // public group (no loopback, private, link-local or metadata range). Not offered while X24 fails under it (D19 g).
+      rules: [...(p.network.mode === 'public' ? PUBLIC_RULES : []), ...hosts.map((d) => ({ direction: 'egress', destination: { kind: 'domain', domain: d }, protocols: ['tcp'], ports: [{ start: 443, end: 443 }], action: 'allow' }))],
     },
     volumes: [...mounts.map((m) => ({ guestPath: m.guestPath, hostPath: m.hostPath })), { guestPath: VM_GUEST_HOME, hostPath: home }],
     env: { ...p.env },

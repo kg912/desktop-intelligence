@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { vmCreateSpec } from '../VmShellBackend'
 import { buildShellPolicy } from '../shellPolicy'
 
-const policy = (network: 'none' | 'registries' | 'custom' = 'none', customHosts: string[] = []) => buildShellPolicy({
+const policy = (network: 'none' | 'registries' | 'custom' | 'public' = 'none', customHosts: string[] = []) => buildShellPolicy({
   scope: 'run:r1:agent:a1', isolation: 'vm', scratch: '/data/shell/x/scratch',
   grants: [{ path: '/Users/you/p', access: 'write', askBeforeEdit: false }, { path: '/Users/you/docs', access: 'read', askBeforeEdit: true }],
   writeSet: ['/Users/you/p/src'], blockedNames: [], network, customHosts, approval: 'ask',
@@ -29,5 +29,11 @@ describe('vmCreateSpec', () => {
     expect(vmCreateSpec(policy('registries'), mounts, 'i', '/h').policy.rules.length).toBe(6)
     expect(vmCreateSpec(policy('none'), mounts, 'i', '/h').policy.rules).toEqual([])
     expect(vmCreateSpec(policy('none'), mounts, 'i', '/h', ['x.org']).policy.rules).toEqual([rule('x.org')])
+  })
+  it('public is the engine\'s own public profile (DNS to the host group, then the public group)', () => {
+    expect(vmCreateSpec(policy('public'), mounts, 'i', '/h').policy).toEqual({ defaultEgress: 'deny', defaultIngress: 'deny', rules: [
+      { direction: 'egress', destination: { kind: 'group', group: 'host' }, protocols: ['udp', 'tcp'], ports: [{ start: 53, end: 53 }], action: 'allow' },
+      { direction: 'egress', destination: { kind: 'group', group: 'public' }, protocols: [], ports: [], action: 'allow' },
+    ] })
   })
 })

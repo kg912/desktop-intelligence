@@ -7,7 +7,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { ShellService } from '../ShellService'
 import { FakeShellBackend } from '../FakeShellBackend'
-import { ShellTools, BASH_TOOL, type ShellDialog, type ShellToolsDeps } from '../shellTools'
+import { ShellTools, BASH_TOOL, PUBLIC_INTERNET_CONSENT, type ShellDialog, type ShellToolsDeps } from '../shellTools'
 import { defaultShellToolingSettings, type ShellToolingSettings } from '../../../../shared/agentTools'
 
 let base = ''
@@ -54,10 +54,11 @@ const yes = () => ({ approved: true })
 
 describe('offering rules (3.1)', () => {
   it('bash is offered only with the shell on and the selected backend ready; never another backend in its place', () => {
-    expect(setup().tools.schemas().map((t) => t.function.name)).toEqual(['bash', 'bash_request_network'])
+    expect(setup().tools.schemas().map((t) => t.function.name)).toEqual(['bash'])
     expect(setup({ settings: { shell: false } }).tools.schemas()).toEqual([])
     expect(setup({ ready: (iso) => (iso === 'vm' ? { ok: false, reason: 'The virtual machine is not set up yet.' } : { ok: true }) }).tools.schemas()).toEqual([])
-    expect(setup({ settings: { shellNetworkEscalation: false } }).tools.schemas().map((t) => t.function.name)).toEqual(['bash'])
+    // Escalation is hidden by the settings sanitiser (NAMED_HOSTS_HTTPS); the tool itself still works when set.
+    expect(setup({ settings: { shellNetworkEscalation: true } }).tools.schemas().map((t) => t.function.name)).toEqual(['bash', 'bash_request_network'])
     expect(BASH_TOOL.function.parameters).toEqual({
       type: 'object',
       properties: {
@@ -163,9 +164,36 @@ describe('profile consent (D2, X34)', () => {
   })
 })
 
+describe('public internet (D19 g)', () => {
+  it('asks once per chat with the warning, also under bypass-all; approved: that chat is public; denied: offline, and the command still asks as usual', async () => {
+    const { tools, dialogs, vm } = setup({ settings: { shellNetwork: 'public', shellApproval: 'auto-in-sandbox' }, bypass: true, answers: [yes] })
+    await tools.call('bash', { command: 'true', description: 'd' }, chat)
+    await tools.call('bash', { command: 'true', description: 'd' }, chat)
+    expect(dialogs.map((d) => d.kind)).toEqual(['internet'])
+    expect(dialogs[0]).toMatchObject({ timeoutMs: 300_000, args: { message: PUBLIC_INTERNET_CONSENT } })
+    expect(vm.starts.at(-1)!.policy.network.mode).toBe('public')
+    expect(tools.policyFor({ chatId: 'c2' }, 'vm').network.mode).toBe('none')
+    const b = setup({ settings: { shellNetwork: 'public', shellApproval: 'auto-in-sandbox' }, answers: [() => ({ approved: false })] })
+    expect((await b.tools.call('bash', { command: 'true', description: 'd' }, chat)).ok).toBe(true)
+    expect([b.dialogs.length, b.vm.starts.at(-1)!.policy.network.mode]).toEqual([1, 'none'])
+    expect(b.tools.systemPart('c1')).toContain('The shell is offline.')
+  })
+
+  it('a run asks once for all its agents; the Seatbelt profile never gets public (no dialog, offline)', async () => {
+    const { tools, dialogs, vm } = setup({ settings: { shellNetwork: 'public', shellApproval: 'auto-in-sandbox' }, answers: [yes] })
+    await tools.call('bash', { command: 'true', description: 'd' }, agent)
+    await tools.call('bash', { command: 'true', description: 'd' }, { ...agent, agentId: 'a2' })
+    expect([dialogs.map((d) => d.kind), vm.starts.map((s) => s.policy.network.mode)]).toEqual([['internet'], ['public', 'public']])
+    expect(tools.systemPart('c9')).toBeTruthy()
+    const sb = setup({ settings: { shellNetwork: 'public', shellIsolation: 'seatbelt' }, answers: [yes, yes] })
+    await sb.tools.call('bash', { command: 'true', description: 'd' }, chat)
+    expect([sb.dialogs.map((d) => d.kind), sb.seatbelt.starts.at(-1)!.policy.network.mode]).toEqual([['isolation', 'command'], 'none'])
+  })
+})
+
 describe('network escalation (X33)', () => {
   it('refuses IPs, wildcards, local, private, metadata and host-alias names with no dialog', async () => {
-    const { tools, dialogs } = setup()
+    const { tools, dialogs } = setup({ settings: { shellNetworkEscalation: true } })
     for (const h of ['1.2.3.4', '[::1]', '*', '*.example.com', 'localhost', 'printer.local', 'metadata.google.internal', 'host.docker.internal', 'example.com:1234', '10.0.0.1']) {
       expect(await tools.call('bash_request_network', { hosts: [h], reason: 'x' }, chat)).toEqual({ ok: false, text: `Refused without asking: ${h} is not a public host name.` })
     }
@@ -173,7 +201,7 @@ describe('network escalation (X33)', () => {
   })
 
   it('asks even under bypass-all, with the hosts and reason; approved hosts apply to that scope only', async () => {
-    const { tools, dialogs, vm } = setup({ bypass: true, answers: [yes] })
+    const { tools, dialogs, vm } = setup({ settings: { shellNetworkEscalation: true }, bypass: true, answers: [yes] })
     await tools.call('bash', { command: 'true', description: 'boot' }, chat)
     expect(await tools.call('bash_request_network', { hosts: ['registry.example.org'], reason: 'install deps' }, chat)).toEqual({ ok: true, text: 'Allowed for this chat: registry.example.org.' })
     expect(dialogs).toEqual([{ kind: 'network', chatId: 'c1', timeoutMs: 300_000, args: { hosts: ['registry.example.org'], reason: 'install deps' } }])

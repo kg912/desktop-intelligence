@@ -13,7 +13,7 @@ import { isInside } from '../fs/pathPolicy'
 import { DEFAULT_GUEST_ONLY_PATHS, isBareHostName, isGuestOnlyEntry, type ShellApprovalMode, type ShellIsolation, type ShellNetworkMode } from '../../../shared/agentTools'
 
 export const SHELL_COMMAND = '/bin/bash --noprofile --norc'
-export type ShellNetwork = 'none' | 'registries' | 'custom'
+export type ShellNetwork = 'none' | 'registries' | 'custom' | 'public'
 /** HTTPS hosts for `registries` (npm, PyPI, GitHub downloads). */
 export const REGISTRY_HOSTS: readonly string[] = [
   'registry.npmjs.org',

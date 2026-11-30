@@ -131,7 +131,7 @@ export interface FsRunContext {
 }
 
 export interface ShellRunContext {
-  network: 'none' | 'registries' | 'custom'
+  network: 'none' | 'registries' | 'custom' | 'public'
   isolation: 'vm' | 'seatbelt'
   approval: { mode: 'ask' | 'ask-unless-safe' | 'auto-in-sandbox' }
   jobs: boolean

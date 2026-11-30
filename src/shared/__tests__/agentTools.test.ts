@@ -17,7 +17,7 @@ describe('sanitizeAgentToolsSettings', () => {
 
 // specs/agent-shell-and-parity.md Phase 2: the shell settings, a separate record (AppSettings.shellTooling) so the
 // tests above, which pin the agent-tools record to two keys, keep passing (see progress row 548).
-import { sanitizeShellToolingSettings, defaultShellToolingSettings, DEFAULT_GUEST_ONLY_PATHS } from '../agentTools'
+import { sanitizeShellToolingSettings, defaultShellToolingSettings, DEFAULT_GUEST_ONLY_PATHS, NAMED_HOSTS_HTTPS, PUBLIC_INTERNET_X24 } from '../agentTools'
 
 describe('sanitizeShellToolingSettings', () => {
   const DEFAULTS = {
@@ -27,7 +27,7 @@ describe('sanitizeShellToolingSettings', () => {
     shellRules: { deny: [], ask: [], allow: [] },
     shellNetwork: 'none',
     shellNetworkHosts: [],
-    shellNetworkEscalation: true,
+    shellNetworkEscalation: false,
     shellCpus: 2,
     shellMemoryMb: 'auto',
     shellTimeoutMs: 120_000,
@@ -46,13 +46,21 @@ describe('sanitizeShellToolingSettings', () => {
   })
 
   it('only an explicit true turns an off setting on and only an explicit false turns an on setting off', () => {
-    expect(sanitizeShellToolingSettings({ shell: 'yes', shellPty: 1, shellNetworkEscalation: 0, shellBackground: null })).toMatchObject({ shell: false, shellPty: false, shellNetworkEscalation: true, shellBackground: true })
+    expect(sanitizeShellToolingSettings({ shell: 'yes', shellPty: 1, shellNetworkEscalation: 0, shellBackground: null })).toMatchObject({ shell: false, shellPty: false, shellBackground: true })
     expect(sanitizeShellToolingSettings({ shell: true, shellPty: true, shellNetworkEscalation: false, shellBackground: false })).toMatchObject({ shell: true, shellPty: true, shellNetworkEscalation: false, shellBackground: false })
   })
 
   it('enumerations keep only known values', () => {
-    expect(sanitizeShellToolingSettings({ shellIsolation: 'seatbelt', shellApproval: 'auto-in-sandbox', shellNetwork: 'custom' })).toMatchObject({ shellIsolation: 'seatbelt', shellApproval: 'auto-in-sandbox', shellNetwork: 'custom' })
+    expect(sanitizeShellToolingSettings({ shellIsolation: 'seatbelt', shellApproval: 'auto-in-sandbox' })).toMatchObject({ shellIsolation: 'seatbelt', shellApproval: 'auto-in-sandbox' })
     expect(sanitizeShellToolingSettings({ shellIsolation: 'docker', shellApproval: 'never', shellNetwork: 'all' })).toMatchObject({ shellIsolation: 'vm', shellApproval: 'ask', shellNetwork: 'none' })
+  })
+
+  it('named hosts are hidden while HTTPS to allowed names fails on the pinned engine (D19 g): registries, custom and escalation are not selectable', () => {
+    expect(NAMED_HOSTS_HTTPS).toBe(false)
+    expect(sanitizeShellToolingSettings({ shellNetwork: 'registries', shellNetworkEscalation: true })).toMatchObject({ shellNetwork: 'none', shellNetworkEscalation: false })
+    expect(sanitizeShellToolingSettings({ shellNetwork: 'custom' }).shellNetwork).toBe('none')
+    // Public internet is selectable only while X24 passes under it (it does not on 0.8.3).
+    expect([PUBLIC_INTERNET_X24, sanitizeShellToolingSettings({ shellNetwork: 'public' }).shellNetwork]).toEqual([false, 'none'])
   })
 
   it('hosts are bare host names, lower-cased, de-duplicated; schemes, IPs, wildcards and local names are dropped', () => {

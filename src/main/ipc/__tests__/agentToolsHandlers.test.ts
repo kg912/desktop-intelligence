@@ -24,8 +24,8 @@ describe('shell tooling settings IPC (Phase 2)', () => {
     let stored: unknown = undefined
     const h = createShellToolingHandlers({ read: () => stored, write: (s) => (stored = s) })
     expect(h.get()).toMatchObject({ shell: false, shellIsolation: 'vm' })
-    const saved = h.save({ shell: true, shellNetwork: 'custom', shellNetworkHosts: ['example.com', '127.0.0.1'], junk: 1 })
-    expect(saved).toMatchObject({ shell: true, shellNetwork: 'custom', shellNetworkHosts: ['example.com'] })
+    const saved = h.save({ shell: true, shellNetwork: 'registries', shellNetworkHosts: ['example.com', '127.0.0.1'], junk: 1 })
+    expect(saved).toMatchObject({ shell: true, shellNetwork: 'none', shellNetworkHosts: ['example.com'] })
     expect(stored).toEqual(saved)
     expect('junk' in (stored as object)).toBe(false)
   })

@@ -287,3 +287,19 @@ nested binary with its template entitlements (`app-builder-lib/templates/entitle
 signed build needs `build.mac.entitlementsInherit` with that key (or `msb` signed separately with its own). Not
 verified: signing currently fails earlier, on `onnxruntime-node`'s Linux `onnxruntime_binding.node` (unrelated to the
 shell). The clean-macOS-account DMG install check is the user's step (decision 4).
+
+**Public internet (D19 g, 2026-11-30).** Can a `public` mode (the engine's `public` group) be offered with X24
+intact? Sentinels on the host: TCP and UDP on a random port, and UDP and TCP on port 53 (a host DNS service). Results
+on 0.8.3, the guest uid 1000:
+- *Public group only:* every X24 probe closed, 0 hits, but **no name resolves** (the engine's resolver answers
+  NXDOMAIN; `curl https://example.com` → 000). Adding public upstream nameservers (`.dns(d => d.nameservers([...]))`)
+  or a `/32` rule for the resolver address (172.16.0.5, port 53) does not change that. TCP 53 to the LAN address or the
+  host alias connects to the engine's own DNS interceptor (no sentinel hit).
+- *The engine's `public` profile* (`NetworkPolicy.fromProfiles(['public'])` = egress to the `host` group on UDP/TCP 53,
+  plus the `public` group): names resolve and HTTPS works (200), but **UDP queries from the guest to the host's port 53
+  reach the host's sentinel** (3 hits). A DNS service on the Mac is reachable from the guest: X24 fails.
+- *Domain-suffix rules* for names: the engine refuses single-label suffixes (`com`: "would match every domain under that
+  TLD"), and domain rules break HTTPS anyway (F).
+So on 0.8.3 the mode cannot be both working and X24-clean: it is **not offered** (`PUBLIC_INTERNET_X24 = false`). The
+consent dialog, the per-chat or per-run choice and the policy stay in the code behind the flag; the vm test
+`X24 (public: offered only if this passes)` measures it on every run and fails if the flag and the result disagree.
