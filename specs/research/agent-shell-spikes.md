@@ -252,3 +252,17 @@ linux/arm64 digest) once, offline, as root, `find / -xdev \( -perm -4000 -o -per
 uid 1000 (`su: not found`). The patch builder has no chmod (only text, file, copyFile, copyDir, symlink, mkdir,
 remove, append), so removal is the mechanism; the patches apply to each sandbox's overlay at create, the base layers
 stay as pulled (and hashed). `security('restricted')` changed neither the setuid files nor the root mount.
+
+**rg and jq added locally (decision 2): works.** A one-time VM from the pinned base, network `deny` except plain
+HTTP (port 80) to `deb.debian.org` (the image's own sources already use http), ran `apt-get update` and
+`apt-get download ripgrep jq libjq1 libonig5` (apt verifies Debian's signed indexes itself) into a bind-mounted host
+folder and `dpkg-deb -x` them: 2.7 s; files `usr/bin/rg`, `usr/bin/jq`, `libjq.so.1.0.4`, `libonig.so.5.3.0` plus the
+soname links `libjq.so.1`, `libonig.so.5`. A fresh offline sandbox as uid 1000 with patches `copyFile` (rg and jq
+0755, the libraries 0644) and `symlink` (the two links) ran `rg --version` (ripgrep 13.0.0) and `jq` correctly.
+Found on the way: adding a rule that allows DNS to the `host` group made apt's security index fetch fail with 403; with
+only the domain rule, DNS goes through the engine's resolver and every index loads (not investigated further; the
+derivation uses the domain rule alone).
+
+**What we hash (X36).** `Image.inspect(ref).layers` gives each layer's `diffId`; the engine keeps them as
+`$MSB_HOME/cache/layers/sha256_<diffId>.erofs` and the image's metadata as `cache/fsmeta/sha256_<manifest digest>.erofs`.
+The image reference is `node@sha256:<linux/arm64 manifest digest>` (the tag is dropped once pinned by digest).

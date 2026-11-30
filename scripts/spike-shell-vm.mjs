@@ -6,7 +6,7 @@
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, existsSync, symlinkSync, readdirSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, existsSync, symlinkSync, readdirSync, realpathSync, readlinkSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'
 import net from 'node:net'
 import dgram from 'node:dgram'
@@ -437,6 +437,36 @@ python3 -c "import urllib.request as u;print(u.urlopen('https://registry.npmjs.o
       log('j3.restricted', await sh(r, `id -u; mount | grep ' / '; ${find} | head -3; echo end`))
       await r.stop()
     } catch (e) { log('j3.restricted.err', String(e).slice(0, 200)) }
+  },
+
+  /** (j4) decision 2026-11-30: rg and jq from Debian (apt, signed indexes) over plain HTTP into a host folder, then
+   * copied into a fresh sandbox by patches; and what Image.inspect says about the layers (what we hash). */
+  async derive() {
+    const { Image } = msb
+    const info = await Image.inspect(IMAGE)
+    log('j4.inspect.layers', (info.layers ?? []).slice(0, 2))
+    log('j4.inspect.keys', Object.keys(info))
+    const extras = join(SCRATCH, 'extras')
+    mkdirSync(extras)
+    const http = (d) => ({ direction: 'egress', destination: { kind: 'domain', domain: d }, protocols: ['tcp'], ports: [{ start: 80, end: 80 }], action: 'allow' })
+    const policy = { defaultEgress: 'deny', defaultIngress: 'deny', rules: [http('deb.debian.org')] }
+    const t0 = performance.now()
+    const sb = await builder('spike-derive', { policy }).volume('/extras', (m) => m.bind(extras)).create()
+    const r = await sh(sb, `set -e; sed -i 's#https://#http://#g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true; apt-get -o Acquire::http::Pipeline-Depth=0 update -qq 2>&1 | tail -2; cd /extras && apt-get -o Acquire::http::Pipeline-Depth=0 download -qq ripgrep jq libjq1 libonig5 2>&1 | tail -2; ls; for f in *.deb; do dpkg-deb -x "$f" root; done; find root -type f | head -20`)
+    log('j4.apt', { ms: ms(t0), code: r.code, out: r.out.split('\n').slice(-24) })
+    await sb.stop()
+    const files = execFileSync('find', [join(extras, 'root'), '-type', 'f', '(', '-path', '*/bin/*', '-o', '-name', '*.so*', ')'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+    log('j4.files', files.map((f) => f.slice(join(extras, 'root').length)))
+    const fresh = await builder('spike-derived', { policy: NONE }).user('1000')
+      .patch((p) => {
+        for (const f of files) p.copyFile(f, f.slice(join(extras, 'root').length), { mode: f.includes('/bin/') ? 0o755 : 0o644 })
+        const links = execFileSync('find', [join(extras, 'root', 'usr', 'lib'), '-type', 'l'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+        for (const l of links) p.symlink(readlinkSync(l), l.slice(join(extras, 'root').length))
+        log('j4.links', links.map((l) => `${l.slice(join(extras, 'root').length)} -> ${readlinkSync(l)}`))
+        return p
+      }).create()
+    log('j4.fresh', await sh(fresh, 'rg --version | head -1; echo \'{"a":1}\' | jq -c .a; id -u'))
+    await fresh.stop()
   },
 
   /** (j) guest hardening: user, setuid, root fs, /proc, /sys, devices. */
