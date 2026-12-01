@@ -146,6 +146,8 @@ export interface ShellRoot {
   guestPath: string
   /** Worker only: the declared write-set entries inside this root (what apply may change). */
   writeSet?: string[]
+  /** access 'read' only: why nothing is applied back (v3 V2; the result names it). */
+  readWhy?: 'read-only-root' | 'ask-before-edit-root' | 'outside-write-set'
 }
 
 export interface ShellLimits { cpus: number; memoryMb: number; pids: number; diskMb: number; commandTimeoutMs: number; maxJobs: number; maxPty: number }
@@ -211,7 +213,8 @@ export function buildShellPolicy(i: ShellPolicyV2Input): ShellPolicy {
     const writable = g.access === 'write' && !g.askBeforeEdit
     const entries = worker ? i.writeSet!.filter((p) => isInside(g.path, p)) : []
     const access = writable && (!worker || entries.length > 0) ? 'write' : 'read'
-    return { realPath: g.path, access, guestPath: guest[n], ...(worker && access === 'write' ? { writeSet: entries } : {}) }
+    const readWhy = g.access !== 'write' ? 'read-only-root' as const : g.askBeforeEdit ? 'ask-before-edit-root' as const : 'outside-write-set' as const
+    return { realPath: g.path, access, guestPath: guest[n], ...(worker && access === 'write' ? { writeSet: entries } : {}), ...(access === 'read' ? { readWhy } : {}) }
   })
   const hosts = i.network === 'registries' ? [...REGISTRY_HOSTS] : i.network === 'custom' ? [...new Set(i.customHosts.map((h) => h.toLowerCase()).filter(isBareHostName))] : []
   const lim = i.limits ?? {}

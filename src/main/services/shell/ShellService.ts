@@ -13,7 +13,7 @@ import type { ShellPolicy } from './shellPolicy'
 import { sq } from './shellPolicy'
 import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
 import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
-import { planApply, type ApplyLimits } from './workspaceApply'
+import { planApply, type ApplyLimits, type PathOutcome, type ReachedDisk } from './workspaceApply'
 import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 import { JobTable, stripAnsi } from './JobTable'
 import type { PtyHandle } from './ShellBackend'
@@ -71,6 +71,8 @@ export interface ShellRunResult {
   applied: AppliedRoot[]
   refused: { root: string; path: string; reason: string }[]
   gate?: 'approved' | 'denied'
+  /** v3 3.1: per root, what reached the user's folder; every changed path exactly once. */
+  reachedDisk: ReachedDisk
 }
 
 interface Scope {
@@ -207,7 +209,7 @@ export class ShellService {
   }
 
   private async runNow(policy: ShellPolicy, command: string, o: RunOptions): Promise<ShellRunResult> {
-    const empty = { applied: [], refused: [] }
+    const empty = { applied: [], refused: [], reachedDisk: [] }
     if (this.capped(policy.scope)) return { text: `${CAP_TEXT}\n`, exitCode: null, cwd: '', ...empty }
     if (!this.d.backends[policy.isolation]) {
       throw new Error(policy.isolation === 'vm' ? 'The virtual machine is not available, so the shell cannot run.' : 'The Seatbelt profile is not available, so the shell cannot run.')
@@ -266,7 +268,7 @@ export class ShellService {
       const line = t.ok ? `Started terminal ${t.jobId}${o.description ? ` (${o.description})` : ''}. Type with pty_write { "pty_id": "${t.jobId}", "input": "..." } and read with pty_read.` : t.reason
       this.d.trace?.({ type: 'shell_terminal', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, ...(t.ok ? { ptyId: t.jobId, state: 'open' } : { refused: t.reason }) })
       this.armIdle(scope)
-      return { text: [...pre, line].join('\n') + '\n', exitCode: t.ok ? 0 : null, cwd: scope.cwd, applied: [], refused: [] }
+      return { text: [...pre, line].join('\n') + '\n', exitCode: t.ok ? 0 : null, cwd: scope.cwd, applied: [], refused: [], reachedDisk: [] }
     }
     if (o.background) {
       const j = await this.jobs.start(scope.key, scope.handle, command, policy.limits.maxJobs)
@@ -276,7 +278,7 @@ export class ShellService {
         : j.reason
       this.d.trace?.({ type: 'shell_job', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, ...(j.ok ? { jobId: j.jobId, state: 'running' } : { refused: j.reason }) })
       this.armIdle(scope)
-      return { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, ...(after.gate ? { gate: after.gate } : {}) }
+      return { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) }
     }
     const r = await scope.handle.exec(command, { timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.onOutput ? { onOutput: o.onOutput } : {}), ...(o.outputLimit ? { outputLimit: o.outputLimit } : {}) })
     if (r.exitCode !== null) scope.cwd = r.cwd
@@ -298,7 +300,7 @@ export class ShellService {
       refused: after.refused.map((x) => ({ path: x.path, reason: x.reason })), notApplied: after.notApplied, ...(after.gate ? { gate: after.gate } : {}),
     })
     this.armIdle(scope)
-    return { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, ...(after.gate ? { gate: after.gate } : {}) }
+    return { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) }
   }
 
   private stageOptions(p: ShellPolicy): StageOptions {
@@ -324,11 +326,14 @@ export class ShellService {
     return [...copies, { hostPath: scope.policy.scratch, guestPath: SCRATCH_GUEST, readOnly: false }]
   }
 
-  private async apply(scope: Scope, o: RunOptions): Promise<{ lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied' }> {
-    const out: { lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied' } = { lines: [], applied: [], refused: [], notApplied: 0 }
+  private async apply(scope: Scope, o: RunOptions): Promise<{ lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied'; reachedDisk: ReachedDisk }> {
+    const out: { lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied'; reachedDisk: ReachedDisk } = { lines: [], applied: [], refused: [], notApplied: 0, reachedDisk: [] }
     for (const root of scope.policy.roots) {
       const staged = scope.staged.get(root.realPath)
-      if (!staged) continue
+      // Seatbelt (no copy): writable roots are written directly, the kernel denies the rest (v3 V15).
+      if (!staged) { out.reachedDisk.push({ root: root.realPath, mode: scope.policy.isolation === 'vm' || root.access !== 'write' ? 'none' : 'direct', paths: [] }); continue }
+      const paths: PathOutcome[] = []
+      out.reachedDisk.push({ root: root.realPath, mode: root.access === 'write' ? 'saved' : 'none', paths })
       const backend = this.d.backends[scope.policy.isolation]
       const plan = await planApply(staged, root, {
         ...this.stageOptions(scope.policy),
@@ -343,12 +348,19 @@ export class ShellService {
         ...(o.journal ? { journal: o.journal } : {}),
         tempLog: this.tempLog,
       })
+      paths.push(...plan.refused.map((x) => ({ path: x.path, outcome: 'refused' as const, why: x.reason })))
+      paths.push(...plan.policy.map((x) => ({ path: x.path, outcome: 'policy' as const, why: x.why })))
+      paths.push(...plan.conflicts.map((p) => ({ path: p, outcome: 'refused' as const, why: 'changed outside the shell during the command' })))
       if (r.gate === 'denied') {
+        paths.push(...plan.changes.map((c) => ({ path: c.path, outcome: 'declined' as const, why: o.askGate ? 'gate-denied' as const : 'gate-declined' as const })))
         out.gate = 'denied'
         out.lines.push(o.askGate ? `[not applied to ${root.realPath}: you declined the changes of this command; the copy was reset]` : `[not applied to ${root.realPath}: these changes need your approval; the copy was reset]`)
         continue
       }
       if (r.gate === 'approved') out.gate = out.gate ?? 'approved'
+      for (const k of ['created', 'modified', 'deleted'] as const) paths.push(...r[k].map((p) => ({ path: p, outcome: 'saved' as const, kind: k })))
+      const all = r.failed.find((f) => f.path === '*')
+      paths.push(...(all ? plan.changes.map((c) => ({ path: c.path, outcome: 'failed' as const, why: all.reason })) : r.failed.map((f) => ({ path: f.path, outcome: 'failed' as const, why: f.reason }))))
       if (r.created.length + r.modified.length + r.deleted.length) {
         out.applied.push({ root: root.realPath, created: r.created, modified: r.modified, deleted: r.deleted })
         out.lines.push(`[applied to ${root.realPath}: ${r.created.length} created, ${r.modified.length} modified, ${r.deleted.length} deleted]`)

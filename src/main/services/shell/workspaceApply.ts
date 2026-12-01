@@ -24,6 +24,20 @@ const CONTROL = 'git configuration, hooks and Claude Code settings are never app
 /** `guest`: the guest's own st_mode when the backend records one (VM); used for the filters and the written mode only. */
 interface RawEntry extends Entry { nlink: number; rawMode: number; guest?: number }
 
+/** v3 3.1: what happened to one changed path. Every path a command changed gets exactly one (Y1). */
+export type PolicyWhy = 'read-only-root' | 'ask-before-edit-root' | 'outside-write-set' | 'guest-only' | 'git'
+export type PathOutcome =
+  | { path: string; outcome: 'saved'; kind: 'created' | 'modified' | 'deleted' }
+  | { path: string; outcome: 'policy'; why: PolicyWhy }
+  | { path: string; outcome: 'refused'; why: string }
+  | { path: string; outcome: 'failed'; why: string }
+  | { path: string; outcome: 'declined'; why: 'gate-denied' | 'gate-declined' }
+/** Per root: saved (VM, applied back), none (never applied), direct (Seatbelt writes the real folder). */
+export type ReachedDisk = { root: string; mode: 'saved' | 'none' | 'direct'; paths: PathOutcome[] }[]
+
+/** A path inside a git folder that is not a control file (objects, refs, HEAD, index, logs): never applied (v3 V4). */
+export const isGitInternal = (seg: string[]): boolean => seg.slice(0, -1).some((x) => x.toLowerCase() === '.git')
+
 export interface Change { path: string; kind: 'created' | 'modified' | 'deleted'; entry?: RawEntry }
 
 export interface ApplyPlan {
@@ -31,6 +45,10 @@ export interface ApplyPlan {
   /** What will be written, in path order. */
   changes: Change[]
   refused: { path: string; reason: string }[]
+  /** Not applied by design (v3 V2 policy class), one entry per path. */
+  policy: { path: string; why: PolicyWhy }[]
+  /** Changed on the real side during the command: the guest's change is not applied (the note says so). */
+  conflicts: string[]
   /** One line per (root, reason): `[not applied: N files in <root> (<reason>)]`. */
   notApplied: string[]
   notes: string[]
@@ -126,23 +144,26 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
       if (m !== null) now.set(p, { ...e, guest: m })
     }
   }
-  const plan: ApplyPlan = { root, changes: [], refused: [], notApplied: [], notes: [], seen: new Map(), options: o }
-  const skipped = { readOnly: 0, writeSet: 0 }
+  const plan: ApplyPlan = { root, changes: [], refused: [], policy: [], conflicts: [], notApplied: [], notes: [], seen: new Map(), options: o }
+  const skipped = { readOnly: 0, writeSet: 0, git: 0 }
   let bytes = 0
   let count = 0
   for (const path of paths) {
     const entry = now.get(path)
     plan.seen.set(path, entry)
     const kind: Change['kind'] = !entry ? 'deleted' : staged.copy.has(path) ? 'modified' : 'created'
+    const seg = path.split('/')
+    if (!controlFileReason(seg) && isGitInternal(seg)) { skipped.git++; plan.policy.push({ path, why: 'git' }); continue }
     const reason = await filterReason(path, entry, root, blocked, limits)
     if (reason) { plan.refused.push({ path, reason }); continue }
     const real = join(root.realPath, path)
-    if (root.access !== 'write') { skipped.readOnly++; continue }
-    if (!inWriteSet(root, real)) { skipped.writeSet++; continue }
+    if (root.access !== 'write') { skipped.readOnly++; plan.policy.push({ path, why: root.readWhy ?? 'read-only-root' }); continue }
+    if (!inWriteSet(root, real)) { skipped.writeSet++; plan.policy.push({ path, why: 'outside-write-set' }); continue }
     const st = await lexists(real)
     const realNow = st ? rawOf(st, st.isSymbolicLink() ? await fsp.readlink(real) : undefined) : undefined
     if (!same(staged.real.get(path), realNow)) {
       plan.notes.push(`[${path} changed outside the shell during the command; your change was not applied]`)
+      plan.conflicts.push(path)
       continue
     }
     if (count >= limits.maxFiles) { plan.refused.push({ path, reason: `over the ${limits.maxFiles}-file limit for one command` }); continue }
@@ -155,6 +176,7 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
   const line = (n: number, why: string) => `[not applied: ${n} file${n === 1 ? '' : 's'} in ${root.realPath} (${why})]`
   if (skipped.readOnly) plan.notApplied.push(line(skipped.readOnly, 'read-only'))
   if (skipped.writeSet) plan.notApplied.push(line(skipped.writeSet, "outside this step's declared writes"))
+  if (skipped.git) plan.notApplied.push(line(skipped.git, 'git internals; your repository is unchanged'))
   return plan
 }
 

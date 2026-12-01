@@ -43,8 +43,8 @@ describe('buildShellPolicy (3.2.1)', () => {
       isolation: 'vm',
       roots: [
         { realPath: `${HOME}/projects/app`, access: 'write', guestPath: '/work/app' },
-        { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib' },
-        { realPath: `${HOME}/notes`, access: 'read', guestPath: '/work/notes' },
+        { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib', readWhy: 'ask-before-edit-root' },
+        { realPath: `${HOME}/notes`, access: 'read', guestPath: '/work/notes', readWhy: 'read-only-root' },
       ],
       scratch: base().scratch,
       network: { mode: 'none', hosts: [] },
@@ -73,13 +73,18 @@ describe('buildShellPolicy (3.2.1)', () => {
     expect(DEFAULT_GUEST_ONLY_PATHS).toEqual(['node_modules', '.venv', 'venv', '__pycache__', '.tox', 'target', '.gradle', '.next/cache'])
   })
 
+  it('v3 V2: a writable root with no declared writes in a worker step says why it is not applied', () => {
+    const p = buildShellPolicy(base({ scope: 'run:r1:agent:a1', writeSet: [`${HOME}/notes/a.md`] }))
+    expect(p.roots[0]).toEqual({ realPath: `${HOME}/projects/app`, access: 'read', guestPath: '/work/app', readWhy: 'outside-write-set' })
+  })
+
   it('worker: a root is write only where the step declared writes inside it (D5); worker memory 1,536 MiB', () => {
     const writeSet = [`${HOME}/projects/app/src`, `${HOME}/projects/app/test`, `${HOME}/projects/lib/x`, `${HOME}/notes/a.md`, '/tmp/elsewhere']
     const p = buildShellPolicy(base({ scope: 'run:r1:agent:a1', writeSet }))
     expect(p.roots).toEqual([
       { realPath: `${HOME}/projects/app`, access: 'write', guestPath: '/work/app', writeSet: [`${HOME}/projects/app/src`, `${HOME}/projects/app/test`] },
-      { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib' },
-      { realPath: `${HOME}/notes`, access: 'read', guestPath: '/work/notes' },
+      { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib', readWhy: 'ask-before-edit-root' },
+      { realPath: `${HOME}/notes`, access: 'read', guestPath: '/work/notes', readWhy: 'read-only-root' },
     ])
     expect(p.limits.memoryMb).toBe(1536)
   })

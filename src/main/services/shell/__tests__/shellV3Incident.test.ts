@@ -68,7 +68,7 @@ describe('W1: the incident of 2026-12-01', () => {
     expect(vm.commands).toEqual([])
   })
 
-  it.fails('Y7 at apply: a guest commit on a writable root never reaches the host .git (HEAD, refs, objects, index)', async () => {
+  it('Y7 at apply: a guest commit on a writable root never reaches the host .git (HEAD, refs, objects, index)', async () => {
     const { tools, repo } = setup({
       askBeforeEdit: false,
       responder: (cmd, ctx) => {

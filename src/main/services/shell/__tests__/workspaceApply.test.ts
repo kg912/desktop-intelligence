@@ -61,15 +61,17 @@ describe('planApply and executeApply: the ordinary path', () => {
     expect([again.changes, again.refused, again.notApplied]).toEqual([[], [], []])
   })
 
-  it('a git commit in the copy applies objects, refs and the index but never config or hooks', async () => {
+  it('v3 V4 (replaces v2 X18 "commit works when .git is in the write set"): a git commit in the copy applies nothing under .git', async () => {
     const { real, copy, staged, root } = await setup()
     execFileSync('git', ['-C', copy, 'add', '-A'])
     execFileSync('git', ['-C', copy, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'from guest'])
     execFileSync('git', ['-C', copy, 'config', 'core.fsmonitor', `touch ${join(base, 'ESCAPED')}`])
     const { plan, done } = await applyAll(staged, root)
     expect(plan.refused).toEqual([{ path: '.git/config', reason: 'git configuration, hooks and Claude Code settings are never applied' }])
-    expect(done.created.some((p) => p.startsWith('.git/objects/'))).toBe(true)
-    expect(execFileSync('git', ['-C', real, 'log', '--oneline'], { encoding: 'utf8' })).toMatch(/from guest/)
+    expect(plan.policy.some((p) => p.path.startsWith('.git/objects/') && p.why === 'git')).toBe(true)
+    expect([...done.created, ...done.modified, ...done.deleted].filter((p) => p.startsWith('.git/'))).toEqual([])
+    // The real repository has no commit before, and still none after.
+    expect(() => execFileSync('git', ['-C', real, 'rev-parse', '--verify', '-q', 'HEAD'], { stdio: 'pipe' })).toThrow()
     execFileSync('git', ['-C', real, 'status', '--short'])
     expect(existsSync(join(base, 'ESCAPED'))).toBe(false)
   })

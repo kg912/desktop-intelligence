@@ -35,26 +35,27 @@ V2's split follows from this: the root needs its own reason (`ask-before-edit-ro
 
 None of these contradicts a decision. The design proceeds as written.
 
-## Escape found: a guest commit reaches the host `.git` (stop-condition finding)
+## Guest commits reach the host `.git`: v2 by design, reversed by V4
 
 On a VM root the shell may write (write access, no "Ask before edits"), everything a guest `git commit` writes under
 `.git` is applied back to the user's real repository: `HEAD`, `index`, `refs/`, `objects/`, `logs/`. Only `config`,
 `config.worktree` and `hooks` are control files. Test `Y7 at apply` reproduced it: the host `HEAD` became the guest's
 `ref: refs/heads/evil`.
 
-- No repository code runs on the host. But the guest **can change the user's git history**, which is exactly what V4
-  forbids. CLAUDE.md §8 says the opposite ("a guest `git commit` … is dropped at apply"); that is wrong for writable
-  roots.
-- The Seatbelt profile writes the real folder directly. Its deny globs cover the `.git` entry, `config` and `hooks`,
-  but not `HEAD` or `refs`. So a Seatbelt `git commit` changes the real repository by design (v1 X18), and V15 and Y7
-  bring it under V4.
-- **Handling:** this is the section 11 stop condition ("a test shows the guest can change the host's `.git`"), found
-  **before** the fix. The fix only tightens the boundary, so the line of work continues with the strictest version:
-  - W2: apply refuses every path under any `.git` folder, not just control files.
-  - W6: V4a (refuse git write commands up front), V4b (guard the guest's `.git`), and the Seatbelt deny for the whole
-    `.git` folder.
-  - Nothing is relaxed, and no rule or test is weakened.
-  - If a later test still shows a change to the host `.git` after those fixes, the line stops as section 11 says.
+- **It is v2's designed behaviour, not an escape.** v2 row X18 says "`git commit` works only when `.git` is in the write
+  set", and `workspaceApply.test` asserted it ("a git commit in the copy applies objects, refs and the index but never
+  config or hooks"). No repository code runs on the host, because config and hooks are filtered.
+- The spec's section 0 and CLAUDE.md §8 both assumed guest commits were dropped at apply. **That assumption was wrong.**
+  In the incident the root was `askBeforeEdit`, so nothing was applied, and that is the only reason the phantom commit
+  stayed in the sandbox.
+- V4 ("the guest never changes the user's git history") replaces X18's commit clause with something stricter.
+  Strengthening a v2 row is allowed; weakening one is not. W2 refuses every path under any `.git` folder at apply
+  (`policy: git`), and the v2 test is ported to the v3 rule.
+- W6 adds V4a (refuse up front) and V4b (guard the guest's `.git`). It also applies V4 to the Seatbelt profile, whose
+  deny globs leave `HEAD` and `refs` writable (v1 X18 again).
+- It was first recorded (W1, progress row 575) as a section 11 stop-condition finding. On reading v2 X18 it is not a
+  boundary failure, only the old rule, which this goal replaces. The section 11 stop still applies if a test shows a
+  host `.git` change **after** W2 and W6.
 
 ## Reproduced (failing until fixed)
 
