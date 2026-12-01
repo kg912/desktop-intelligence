@@ -1,7 +1,7 @@
 /**
  * specs/provider-settings.md U9: useProviderDaemon generalises the MTPLX panel's gating
  * (`mtplxReady = activeProvider === 'mtplx' && daemon.phase === 'ready'`) to LM Studio. Each provider reads its own
- * daemon channels. The MTPLX panel now uses the hook; InferenceProviderSettingsPanel.test.tsx stays unedited.
+ * daemon channels. The Provider panel uses the hook for both.
  * Only the preload API is mocked.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'

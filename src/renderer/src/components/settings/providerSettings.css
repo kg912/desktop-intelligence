@@ -5,9 +5,9 @@
 .ps-inner { max-width: 1120px; margin: 0 auto; padding: 60px 48px 28px; display: flex; flex-direction: column; gap: 20px; }
 .ps-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ps-hint { font-size: 12px; color: #8b8b8b; margin: 0; }
-.ps-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.ps-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 24px; }
 .ps-head h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; color: #fff; }
-.ps-run { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8b8b8b; min-width: 0; }
+.ps-run { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8b8b8b; min-width: 0; white-space: nowrap; }
 .ps-run .ps-mono { color: #ebebeb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps-dot { width: 6px; height: 6px; border-radius: 50%; background: #e53935; box-shadow: 0 0 6px #e53935; flex: none; }
 

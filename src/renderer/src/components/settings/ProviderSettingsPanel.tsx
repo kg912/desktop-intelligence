@@ -297,7 +297,8 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
   const pending = !!form && form.backendProvider !== active
   const dirty = useMemo(() => !!form && !!saved && (Object.keys(FIELD_CLASS) as ProviderField[]).some((f) => form[f] !== saved[f]), [form, saved])
   const restart = !!form && !!saved && requiresRestart(saved, form)
-  const blockedEmptyMtplx = sel === 'mtplx' && mtplxEmpty
+  // Restarting into a verified-empty MTPLX leaves nothing to answer; other saves (a prompt, sampling) are not blocked.
+  const blockedEmptyMtplx = sel === 'mtplx' && mtplxEmpty && restart
   const runningModel = selectedModel || (saved ? (active === 'lmstudio' ? saved.modelId : saved[SLUG[active] ?? '']) : '') || '—'
 
   // ── Save / Discard ──────────────────────────────────────────────────────
@@ -355,6 +356,8 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
   }
 
   const connection = (() => {
+    // A hidden provider (DISABLED_PROVIDERS) can only come from an old settings file: no fields, pick another.
+    if (p === 'nvidia') return <MessageCard>{NAME[p]} is no longer available. Choose another provider above.</MessageCard>
     if (p === 'lmstudio') return (
       <div className="ps-card">
         <div className="ps-row"><h2>LM Studio daemon</h2>{daemonPill(lms, { pending: 'Stopped · starts on restart', ready: 'Running', starting: 'Starting', error: 'Error' })}</div>
@@ -421,6 +424,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
           : `Restart required to activate ${NAME[p]}. Available models appear here once it is running.`}</MessageCard>
       </section>
     )
+    if (p === 'nvidia') return null
     if (p === 'lmstudio') {
       const gate = daemonGate(lms, 'LM Studio')
       const current = lmsModels.find((m) => m.id === form.modelId)
@@ -653,7 +657,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
               <button type="button" className="ps-b pri" disabled={!!busy || blockedEmptyMtplx} onClick={save}><RotateCcw size={15} />Save &amp; Restart</button>
             </>
           ) : (
-            <button type="button" className="ps-b pri" disabled={!dirty || !!busy || blockedEmptyMtplx} onClick={save}>
+            <button type="button" className="ps-b pri" disabled={!dirty || !!busy} onClick={save}>
               {busy === 'reloading' ? 'Reloading model…' : busy ? 'Saving…' : 'Save settings'}
             </button>
           )}
