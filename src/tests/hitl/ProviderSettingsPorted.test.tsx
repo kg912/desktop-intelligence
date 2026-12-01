@@ -2,8 +2,8 @@
  * specs/provider-settings.md U12: the tests of the removed Model and Backend panels, ported to the merged Provider
  * panel. Same assertions, new selectors. Sources:
  *   [C]  ProviderSettingsCharacterization.test.tsx (U3, golden fixture)
- *   [M]  ModelSettingsPanel.test.tsx
- *   [B]  InferenceProviderSettingsPanel.test.tsx (MTPLX gating and the empty-install block)
+ *   [M]  the removed Model tab panel's tests
+ *   [B]  the removed Backend tab panel's tests (MTPLX gating and the empty-install block)
  * Where the spec deliberately changes behaviour the test says so with "D1:", "4.3:" or "U6:" and asserts the new
  * behaviour; the full mapping is in specs/research/provider-settings-goal-state.md (U12).
  * Only the preload API is mocked.

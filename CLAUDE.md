@@ -123,6 +123,18 @@ Daemons: `LMSDaemonManager`, `MTPLXDaemonManager`, `ModelConnectionManager` (pol
 
 **Never hardcode a model string.** Read from settings / `ModelStore`.
 
+### Settings → Provider (`specs/provider-settings.md`)
+
+One tab, `ProviderSettingsPanel`; old tab ids `model`/`backend` resolve to `provider`. Save takes one path per field
+class (`shared/restartRequirements.ts`, run by `renderer/lib/providerSave.ts`): **instant** — sampling, prompt, effort
+via `settings:saveGeneration`; keys, Ollama URL, slugs via `settings:saveBackend`, no restart (a slug also sets the
+selected model, which the request names). **reload** — context, GPU offload, LM Studio model via
+`settings:reloadModel` (`lms` only on LM Studio). **restart** — provider, `mtplxBaseUrl`, boot-read fields.
+
+`shared/providerParams.ts` `samplingPayload` builds every sampling field of the body and the Request preview.
+`repeat_penalty` is LM Studio only; OpenRouter caps `max_tokens` at 32768; `contextLength` is never sent. Pinned by
+`ChatService.samplingContract.test.ts`: never edit it to make a change pass.
+
 ---
 
 ## 5. ARCHITECTURE
@@ -506,4 +518,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-01 | Version: 3.4.119 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-01 | Version: 3.4.134 | Maintained by: the agent — update this on every session*

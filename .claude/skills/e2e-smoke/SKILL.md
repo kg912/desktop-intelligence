@@ -114,7 +114,7 @@ node scripts/e2e/di.mjs launch
 node scripts/e2e/di.mjs click "Settings"
 node scripts/e2e/di.mjs screenshot /tmp/di-e2e/6-settings.png
 ```
-Read the screenshot. On the Model tab, change the context length to a different preset and click the reload/apply button; `click` with a guess lists the real labels. Then:
+Read the screenshot. On the Provider tab (Settings opens on it), change the context length to a different preset and click Save settings (with LM Studio running this reloads the model); `click` with a guess lists the real labels. Then:
 ```
 node scripts/e2e/di.mjs log "[Settings]" 20
 ```

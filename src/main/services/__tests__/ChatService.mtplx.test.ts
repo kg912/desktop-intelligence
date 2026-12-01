@@ -128,7 +128,7 @@ describe('MTPLX endpoint resolution', () => {
     expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:8000/v1/chat/completions')
   })
 
-  it('honours a non-default port — confirmed working on 6000 locally', async () => {
+  it('honours a non-default port (URL building only: 6000 is on the fetch blocked-port list, see shared/unsafePorts.ts)', async () => {
     mockReadSettings.mockReturnValue({
       backendProvider: 'mtplx',
       mtplxBaseUrl: 'http://localhost:6000',

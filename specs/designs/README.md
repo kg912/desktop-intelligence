@@ -39,3 +39,5 @@ Interactive mockup: `provider-settings-mockups.html` (open in a browser; state b
 | provider-settings/07-lmstudio-running-1000.png | 4.5: one-column layout under 960 px container width |
 | provider-settings/08-switch-to-mtplx-pending-1000.png | 4.4: pending, one column |
 | provider-settings/09-openrouter-running-1000.png | 4.5: OpenRouter, one column |
+
+Implemented in `src/renderer/src/components/settings/ProviderSettingsPanel.tsx` (+ `providerSettings.css`), 3.4.130 onward. Differences from the mockup, both deliberate: the app uses the system font stack (CLAUDE.md section 12), and the provider hint says "Local providers run on this computer." because a repo copy rule forbids naming the machine type (finding F8 in `specs/research/provider-settings-closeout.md`). Checked in the running app: one column at a 1280 px window, two columns in the packaged build's wider window (`scripts/e2e/provider-settings.mjs` screenshots).
