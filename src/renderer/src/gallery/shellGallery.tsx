@@ -5,6 +5,8 @@
 import ReactDOM from 'react-dom/client'
 import '../styles/globals.css'
 import { ChatShellBlock } from '../components/chat/ShellBlock'
+import { ShellPaneHost } from '../components/chat/ShellPane'
+import { ToolCallNotification } from '../components/chat/ToolCallNotification'
 import { ShellChatPanel } from '../components/chat/ShellChatPanel'
 import { ChatIdCtx } from '../components/layout/ChatArea'
 import type { MessageBlock } from '../../../shared/types'
@@ -30,15 +32,21 @@ const blocks: Block[] = [
   { id: 'd', type: 'search', query: 'bash', toolName: 'bash', phase: 'done', callId: 'k3', shellIsolation: 'seatbelt', toolArgs: { command: 'npm run dev', description: 'Start the dev server', background: true },
     formattedContent: 'Started job j1 (Start the dev server). Read its output with bash_output { "job_id": "j1" }; stop it with bash_kill.\n' },
   { id: 'e', type: 'search', query: 'bash', toolName: 'bash', phase: 'done', toolArgs: { command: 'git push origin main', description: 'Push' }, formattedContent: 'Denied by your rule "git push *". Do not retry this command.' },
+  // v3 (scripts/e2e/shell-motion.mjs): a 30,000-character output for the pane's first-paint budget.
+  { id: 'f', type: 'search', query: 'bash', toolName: 'bash', phase: 'done', callId: 'k4', startedAt: now, endedAt: now + 900, shellIsolation: 'vm', toolArgs: { command: 'cat build.log', description: 'Read the build log' },
+    formattedContent: `exit 0 in /work/app\n${Array.from({ length: 600 }, (_, i) => `line ${String(i).padStart(4, '0')} ${'x'.repeat(39)}`).join('\n')}\n` },
 ]
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <ChatIdCtx.Provider value="c1">
+    <ShellPaneHost>
     <div style={{ padding: 20, background: '#0f0f0f', minHeight: '100vh' }}>
       <div style={{ maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div data-testid="search-sample"><ToolCallNotification phase="done" query="kratos" toolName="brave_web_search" results={[{ title: 'A', url: 'https://example.com/a' }]} formattedContent="x" /></div>
         {blocks.map((b) => <ChatShellBlock key={b.id} block={b} />)}
         <ShellChatPanel chatId="c1" />
       </div>
     </div>
+    </ShellPaneHost>
   </ChatIdCtx.Provider>,
 )

@@ -60,11 +60,11 @@ export function ShellBlock({ model: m, footer, initialOpen = false }: { model: S
   return (
     <div data-testid="shell-block" data-state={m.state} data-edge={m.edge ?? ''} className="mb-0 pl-2" style={{ borderLeft: `2px solid ${edge}` }}>
       <button ref={headerRef} type="button" data-testid="shell-header" aria-expanded={acc.open} onClick={onHeader}
-        className="flex items-center gap-1.5 py-0 w-full min-w-0 text-left select-none group/sh">
+        className="flex items-center gap-1.5 py-0 h-[13px] w-full min-w-0 text-left select-none group/sh">
         <Terminal className="w-3 h-3 flex-none text-white/35" />
         <span data-testid="shell-title" className="font-mono text-[13px] leading-none text-white/55 font-medium truncate max-w-[46%] group-hover/sh:text-white/75">{m.title}</span>
         <span data-testid="shell-preview" className="font-mono text-[12px] leading-none text-white/25 truncate min-w-0 flex-1">{m.preview}</span>
-        <span className={CHIP_IN_HEADER}><IsolationChip isolation={m.isolation ?? 'vm'} /></span>
+        <span className="inline-flex items-center"><IsolationChip isolation={m.isolation ?? 'vm'} /></span>
         <span data-testid="shell-status" className={`shell-chip ${CHIP_IN_HEADER} font-mono text-[11px] leading-none rounded-[5px] px-[7px] py-[3px] whitespace-nowrap border-[0.5px] ${TONE[m.chip.tone]}`}>{m.chip.text}</span>
         <ChevronRight className={`${acc.chevronClass} w-3 h-3 flex-none text-white/25`} />
       </button>

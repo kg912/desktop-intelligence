@@ -19,7 +19,10 @@ describe('useAccordion', () => {
     const { result } = renderHook(() => useAccordion())
     expect([result.current.open, result.current.mounted, result.current.triggerProps['aria-expanded'], result.current.bodyClass]).toEqual([false, false, false, 'shell-accordion'])
     act(() => result.current.toggle())
-    expect([result.current.open, result.current.mounted, result.current.triggerProps['aria-expanded'], result.current.bodyClass]).toEqual([true, true, true, 'shell-accordion open'])
+    // Mounted closed first, so the height has a frame to animate from; the open class follows two frames later.
+    expect([result.current.open, result.current.mounted, result.current.triggerProps['aria-expanded'], result.current.bodyClass]).toEqual([true, true, true, 'shell-accordion'])
+    act(() => { vi.advanceTimersByTime(40) })
+    expect(result.current.bodyClass).toBe('shell-accordion open')
     act(() => result.current.toggle())
     expect([result.current.open, result.current.mounted]).toEqual([false, true])
     act(() => { vi.advanceTimersByTime(299) })

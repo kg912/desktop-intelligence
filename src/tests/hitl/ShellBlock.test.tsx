@@ -99,3 +99,15 @@ describe('Y23: grouping in the chat', () => {
     expect(screen.getAllByTestId('shell-block').length).toBe(5)
   })
 })
+
+describe.skipIf(!process.env.DI_BUDGETS)('budget (DI_BUDGETS=1)', () => {
+  it('200 collapsed blocks mount in at most 150 ms', () => {
+    const blocks = Array.from({ length: 200 }, (_, i) => block(`p${i}`, `exit 0 in /work/app\n${'x\n'.repeat(50)}`))
+    const t0 = performance.now()
+    render(<div>{blocks.map((b) => <ChatShellBlock key={b.id} block={b} />)}</div>)
+    const ms = performance.now() - t0
+    console.log(`[budget] 200 collapsed shell blocks mount ms: ${ms.toFixed(0)}`)
+    expect(screen.getAllByTestId('shell-block').length).toBe(200)
+    expect(ms).toBeLessThanOrEqual(150)
+  })
+})

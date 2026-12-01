@@ -16,8 +16,18 @@ export const motionDurations = (reduced = prefersReducedMotion()): MotionDuratio
 export function useAccordion(initial = false) {
   const [open, setOpen] = useState(initial)
   const [mounted, setMounted] = useState(initial)
+  // The open class goes on a frame after the body mounts, so the grid has a 0fr frame to animate from (found in
+  // Electron by scripts/e2e/shell-motion.mjs: mounting already open painted the final height at once).
+  const [shown, setShown] = useState(initial)
   useEffect(() => {
-    if (open) { setMounted(true); return }
+    if (open) {
+      setMounted(true)
+      if (motionDurations().expandMs === 0) { setShown(true); return }
+      let inner = 0
+      const outer = requestAnimationFrame(() => { inner = requestAnimationFrame(() => setShown(true)) })
+      return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner) }
+    }
+    setShown(false)
     if (!mounted) return
     const t = setTimeout(() => setMounted(false), motionDurations().unmountMs)
     return () => clearTimeout(t)
@@ -28,7 +38,7 @@ export function useAccordion(initial = false) {
     mounted,
     toggle,
     setOpen,
-    bodyClass: open ? 'shell-accordion open' : 'shell-accordion',
+    bodyClass: shown && open ? 'shell-accordion open' : 'shell-accordion',
     chevronClass: open ? 'shell-chevron open' : 'shell-chevron',
     triggerProps: { 'aria-expanded': open, onClick: toggle },
   }

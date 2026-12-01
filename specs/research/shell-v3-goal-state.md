@@ -28,5 +28,5 @@ multi-agent and the run commit panel). No unit is waiting on a decision.
 | W18 | todo | | Mockup screen 4 approved by the user 2026-12-01 |
 | W19 | todo | | Mockup screen 4 approved by the user 2026-12-01 |
 | W20 | todo | | Copy sweep |
-| W21 | doing | 3.4.117 | Y18 replay done (VM + Seatbelt, chat + worker); CDP motion check and packaged smoke left |
+| W21 | done | 3.4.118 | Y18 replay (VM+Seatbelt, chat+worker); CDP motion check all pass after two fixes; 200 blocks 75 ms; packaged smoke pass |
 | W22 | todo | | Close-out, CLAUDE.md shell sections |
