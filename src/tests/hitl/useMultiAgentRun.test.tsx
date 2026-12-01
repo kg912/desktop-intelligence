@@ -66,7 +66,7 @@ describe('useMultiAgentRun', () => {
     api.startMultiAgentRun.mockResolvedValue({ ok: false, reason: 'OpenRouter API key is not configured' })
     const { result } = renderHook(() => useMultiAgentRun(vi.fn()))
     await act(async () => { expect(await result.current.start('chat-1', 't')).toBe(false) })
-    expect(result.current.startError).toBe('Add your OpenRouter API key in Settings → Backend first.')  // rectification R6: plain sentence
+    expect(result.current.startError).toBe('Add your OpenRouter API key in Settings → Provider first.')  // rectification R6: plain sentence
     expect(result.current.run).toBeNull()
   })
 

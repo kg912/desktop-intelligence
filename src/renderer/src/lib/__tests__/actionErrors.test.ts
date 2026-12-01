@@ -17,8 +17,8 @@ describe('describeActionError', () => {
       expect(describeActionError(m), m).toBe('A run is already in progress in this chat. Wait for it to finish, then try again.')
   })
   it('no OpenRouter key', () => {
-    expect(describeActionError(ipc('multi-agent:rerun-step', 'OpenRouter API key is not configured — add it in Settings → Backend')))
-      .toBe('Add your OpenRouter API key in Settings → Backend first.')
+    expect(describeActionError(ipc('multi-agent:rerun-step', 'OpenRouter API key is not configured — add it in Settings → Provider')))
+      .toBe('Add your OpenRouter API key in Settings → Provider first.')
   })
   it('sidecar unavailable', () => {
     expect(describeActionError('Multi-agent sidecar unavailable: spawn ENOENT')).toBe('The multi-agent service is not running. Try again in a moment, or restart the app.')

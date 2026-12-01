@@ -468,7 +468,7 @@ export class MultiAgentSidecarManager extends EventEmitter {
 
   async startRun(request: RunStartRequest): Promise<StartRunResult> {
     if (!request.openRouterApiKey) {
-      return { ok: false, reason: 'OpenRouter API key is not configured — add it in Settings → Backend' }
+      return { ok: false, reason: 'OpenRouter API key is not configured — add it in Settings → Provider' }
     }
     try {
       await this.start()

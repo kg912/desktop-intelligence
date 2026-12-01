@@ -253,10 +253,10 @@ export class MultiAgentRunCoordinator {
   async start(payload: MultiAgentStartPayload): Promise<StartRunResult> {
     const { backendProvider, openRouterApiKey, openRouterModel } = this.deps.settings()
     if (backendProvider !== 'openrouter') {
-      return { ok: false, reason: 'Multi-agent mode requires the OpenRouter backend (Settings → Backend)' }
+      return { ok: false, reason: 'Multi-agent mode requires the OpenRouter backend (Settings → Provider)' }
     }
     if (!openRouterApiKey) {
-      return { ok: false, reason: 'OpenRouter API key is not configured — add it in Settings → Backend' }
+      return { ok: false, reason: 'OpenRouter API key is not configured — add it in Settings → Provider' }
     }
     if ([...this.runs.values()].some((r) => r.chatId === payload.chatId) || this.starting.has(payload.chatId)) {
       return { ok: false, reason: 'A multi-agent run is already in progress for this chat' }
@@ -426,7 +426,7 @@ export class MultiAgentRunCoordinator {
 
   private async continueSaved(runId: string, chatId: string, config: MultiAgentConfig, rest: Omit<ContinueRunBody, 'openRouterApiKey' | 'lastSeq'>): Promise<StartRunResult> {
     const { openRouterApiKey } = this.deps.settings()
-    if (!openRouterApiKey) return { ok: false, reason: 'OpenRouter API key is not configured — add it in Settings → Backend' }
+    if (!openRouterApiKey) return { ok: false, reason: 'OpenRouter API key is not configured — add it in Settings → Provider' }
     if ([...this.runs.values()].some((r) => r.chatId === chatId)) return { ok: false, reason: 'A multi-agent run is already in progress for this chat' }
     const saved = this.deps.db.getRun(chatId, runId)
     if (!saved) return { ok: false, reason: 'No saved run to continue' }

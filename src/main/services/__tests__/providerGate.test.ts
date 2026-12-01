@@ -67,8 +67,8 @@ describe('the two gate decisions as pure functions', () => {
   it('llmProviderUnavailable: hidden provider first (even with its key), then missing keys, else available', async () => {
     const { llmProviderUnavailable, PROVIDER_HIDDEN_REASON } = await import('../skills/SkillScreener')
     expect(llmProviderUnavailable('nvidia', { nvidiaApiKey: 'nvapi-x' })).toBe(PROVIDER_HIDDEN_REASON)
-    expect(llmProviderUnavailable('openrouter', {})).toBe('OpenRouter is not configured: add a key in Settings → Backend.')
-    expect(llmProviderUnavailable('openrouter', { openrouterApiKey: '  ' })).toBe('OpenRouter is not configured: add a key in Settings → Backend.')
+    expect(llmProviderUnavailable('openrouter', {})).toBe('OpenRouter is not configured: add a key in Settings → Provider.')
+    expect(llmProviderUnavailable('openrouter', { openrouterApiKey: '  ' })).toBe('OpenRouter is not configured: add a key in Settings → Provider.')
     expect(llmProviderUnavailable('openrouter', { openrouterApiKey: 'sk-or-x' })).toBeUndefined()
     for (const p of ['lmstudio', 'mtplx', 'ollama']) expect(llmProviderUnavailable(p, {})).toBeUndefined()
   })

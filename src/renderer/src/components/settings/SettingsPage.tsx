@@ -1,10 +1,9 @@
 import { useState, useCallback } from "react";
-import { Settings, Globe, Info, Plug, Server, Bug, Database, Workflow, FolderLock, BookOpen, SquareTerminal } from "lucide-react";
+import { Globe, Info, Plug, Server, Bug, Database, Workflow, FolderLock, BookOpen, SquareTerminal } from "lucide-react";
 import { SkillsSettingsPanel } from "./SkillsSettingsPanel";
-import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { MCPSettingsPanel } from "./MCPSettingsPanel";
 import { McpToolsPanel } from "./McpToolsPanel";
-import { InferenceProviderSettingsPanel } from "./InferenceProviderSettingsPanel";
+import { ProviderSettingsPanel } from "./ProviderSettingsPanel";
 import { DebugSettings } from "./DebugSettings";
 import { RagSettings } from "./RagSettings";
 import { MultiAgentSettingsPanel } from "./MultiAgentSettingsPanel";
@@ -12,15 +11,25 @@ import { FsAccessSettingsPanel } from "./FsAccessSettingsPanel";
 import { ShellToolingSettingsPanel } from "./ShellToolingSettingsPanel";
 import { version, author } from "../../../../../package.json";
 
-export type SettingsTab = "model" | "websearch" | "tools" | "files" | "shell" | "skills" | "backend" | "rag" | "agents" | "debug" | "about";
+export type SettingsTab = "provider" | "websearch" | "tools" | "files" | "shell" | "skills" | "rag" | "agents" | "debug" | "about";
+
+const TABS: readonly SettingsTab[] = ["provider", "websearch", "tools", "files", "shell", "skills", "rag", "agents", "debug", "about"];
+
+/**
+ * The tab to open for an id from anywhere (a caller, a deep link, a saved value). "model" and "backend" were merged
+ * into "provider" (specs/provider-settings.md U11); they and any unknown id open Provider.
+ */
+export function resolveSettingsTab(id: unknown): SettingsTab {
+  return TABS.includes(id as SettingsTab) ? (id as SettingsTab) : "provider";
+}
 
 interface SettingsPageProps {
   onClose: () => void;
-  // Called by ModelSettingsPanel to report that a reload is in-flight,
+  // Called by ProviderSettingsPanel to report that an LM Studio reload is in flight,
   // so the X button is blocked while lms unload→load is running.
   onReloadingChange?: (reloading: boolean) => void;
-  /** Tab to open on (default: model). */
-  initialTab?: SettingsTab;
+  /** Tab to open on (default: provider). Old ids are accepted and resolved. */
+  initialTab?: SettingsTab | string;
 }
 
 function TabItem({
@@ -158,9 +167,9 @@ function AboutPanel() {
   );
 }
 
-export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" }: SettingsPageProps) {
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
-  // Track whether ModelSettingsPanel is mid-reload so we block the X.
+export function SettingsPage({ onClose, onReloadingChange, initialTab }: SettingsPageProps) {
+  const [tab, setTab] = useState<SettingsTab>(() => resolveSettingsTab(initialTab));
+  // Track whether the Provider panel is mid-reload so we block the X.
   const [isReloading, setIsReloading] = useState(false);
 
   const handleReloadingChange = useCallback((r: boolean) => {
@@ -173,7 +182,7 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
     onClose();
   }, [isReloading, onClose]);
 
-  const paddingTop = tab === "about" ? 160 : tab === "tools" ? 40 : tab === "backend" ? 60 : tab === "rag" ? 60 : tab === "debug" ? 60 : 60;
+  const paddingTop = tab === "about" ? 160 : tab === "tools" ? 40 : tab === "rag" ? 60 : tab === "debug" ? 60 : 60;
 
   return (
     <div className="flex h-full w-full" style={{ background: "#0f0f0f" }}>
@@ -219,14 +228,14 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
             ✕
           </button>
         </div>
-        {/* Nav items — same top offset as content panel */}
-        <nav style={{ paddingTop: 160 }}>
+        {/* Nav items — vertically centred in the space under the header (Provider mockup) */}
+        <nav style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
           <div style={{ paddingTop: 4, paddingBottom: 4 }}>
             <TabItem
-              icon={<Settings size={15} />}
-              label="Model"
-              active={tab === "model"}
-              onClick={() => setTab("model")}
+              icon={<Server size={15} />}
+              label="Provider"
+              active={tab === "provider"}
+              onClick={() => setTab("provider")}
             />
             <TabItem
               icon={<Globe size={15} />}
@@ -259,12 +268,6 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
               onClick={() => setTab("skills")}
             />
             <TabItem
-              icon={<Server size={15} />}
-              label="Backend"
-              active={tab === "backend"}
-              onClick={() => setTab("backend")}
-            />
-            <TabItem
               icon={<Database size={15} />}
               label="RAG"
               active={tab === "rag"}
@@ -292,25 +295,30 @@ export function SettingsPage({ onClose, onReloadingChange, initialTab = "model" 
         </nav>
       </div>
 
-      {/* Content — same top offset as nav, horizontally centred inner block */}
+      {/* Provider owns its layout: two columns, its own scroll and a fixed footer. */}
+      {tab === "provider" ? (
+        <div className="flex-1 min-w-0 h-full">
+          <ProviderSettingsPanel onReloadingChange={handleReloadingChange} />
+        </div>
+      ) : (
+      /* Content — horizontally centred inner block */
       <div className="flex-1 overflow-y-auto">
         <div
           className="mx-auto px-12 pb-8 w-full"
           style={{ maxWidth: tab === "skills" ? 980 : 720, paddingTop: tab === "skills" ? 40 : paddingTop }}
         >
-          {tab === "model"     && <ModelSettingsPanel onReloadingChange={handleReloadingChange} />}
           {tab === "websearch" && <MCPSettingsPanel />}
           {tab === "tools"     && <McpToolsPanel />}
           {tab === "files"     && <FsAccessSettingsPanel />}
           {tab === "shell"     && <ShellToolingSettingsPanel />}
           {tab === "skills"    && <SkillsSettingsPanel />}
-          {tab === "backend"   && <InferenceProviderSettingsPanel />}
           {tab === "rag"       && <RagSettings />}
           {tab === "agents"    && <MultiAgentSettingsPanel />}
           {tab === "debug"     && <DebugSettings />}
           {tab === "about"     && <AboutPanel />}
         </div>
       </div>
+      )}
     </div>
   );
 }

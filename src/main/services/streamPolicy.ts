@@ -120,7 +120,7 @@ export function classifyHttpFailure(status: number, body: string, label: string,
   if (status === 400 && !triedWithoutStreamOptions && /stream_options|include_usage/i.test(body)) return { kind: 'retry_without_stream_options' }
   if (status === 429 || status >= 500) return { kind: 'retry', retryAfterMs: parseRetryAfter(retryAfter) }
   if (status === 401 || status === 403)
-    return { kind: 'surface', reason: 'error', notice: `${label} rejected the API key (HTTP ${status}). Check the key in Settings → Backend. ${detail}` }
+    return { kind: 'surface', reason: 'error', notice: `${label} rejected the API key (HTTP ${status}). Check the key in Settings → Provider. ${detail}` }
   if (status === 404)
     return { kind: 'surface', reason: 'error', notice: `${label} could not find the model or endpoint (HTTP 404). Check the selected model in Settings. ${detail}` }
   return { kind: 'surface', reason: 'error', notice: `${label} ${status}: ${detail}` }

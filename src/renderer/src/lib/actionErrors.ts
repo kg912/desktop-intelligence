@@ -24,7 +24,7 @@ const EXACT: Record<string, string> = {
 }
 /** Messages that end with a variable detail (an error from the system). */
 const PREFIX: Array<[string, string]> = [
-  ['OpenRouter API key is not configured', 'Add your OpenRouter API key in Settings → Backend first.'],
+  ['OpenRouter API key is not configured', 'Add your OpenRouter API key in Settings → Provider first.'],
   ['Multi-agent sidecar unavailable', SIDECAR_DOWN],
   ['Could not reach the multi-agent sidecar', SIDECAR_DOWN],
 ]

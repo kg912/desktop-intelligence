@@ -48,7 +48,7 @@ export function Layout() {
   const { setContextUsage, isReloading } = useModelRuntime()
   const [sidebarMode,          setSidebarMode]          = useState<SidebarMode | null>('chat')
   const [settingsOpen,         setSettingsOpen]         = useState(false)
-  const [settingsTab,          setSettingsTab]          = useState<SettingsTab>('model')
+  const [settingsTab,          setSettingsTab]          = useState<SettingsTab>('provider')
   const [mcpPermissionRequests, setMcpPermissionRequests] = useState<McpToolPermissionRequest[]>([])
   // fs_request_access dialogs (main sends at most one per chat at a time)
   const [fsAccessRequests, setFsAccessRequests] = useState<FsAccessRequestEvent[]>([])
@@ -723,7 +723,7 @@ export function Layout() {
               onDeleteChat={handleDeleteChat}
               onRenameChat={handleRenameChat}
               onStarChat={handleStarChat}
-              onOpenSettings={() => { if (!isStreaming && !navLocked) { setSettingsTab('model'); setSettingsOpen(true) } }}
+              onOpenSettings={() => { if (!isStreaming && !navLocked) { setSettingsTab('provider'); setSettingsOpen(true) } }}
             />
             {/* Streaming lock — blocks the sidebar while a single-chat response is in
                 flight; never the dock, which needs Abort and Approve during a run. */}

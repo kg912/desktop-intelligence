@@ -78,7 +78,7 @@ export function SecurityTab({ sk, onOverride, onOpenFile }: { sk: SkillSummary; 
   const [error, setError] = useState<string | null>(null)
   const [consentAsk, setConsentAsk] = useState(false)
   const [rawOpen, setRawOpen] = useState(false)
-  // Scan with LLM uses the composer's selection: the provider from Settings → Backend and the selected model.
+  // Scan with LLM uses the composer's selection: the provider from Settings → Provider and the selected model.
   const model = useSelectedModel()
   const [provider, setProvider] = useState('')
   const sel = provider && model ? { provider, model } : undefined

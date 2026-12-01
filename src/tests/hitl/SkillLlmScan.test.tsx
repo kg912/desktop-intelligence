@@ -48,9 +48,9 @@ describe('Scan with LLM button', () => {
     expect(btn('Scan with LLM').textContent).toBe('Scan with LLM')
   })
   it('disabled with the reason on hover when the provider is not configured', async () => {
-    api.skillsScreenerStatus.mockResolvedValue({ jev: { available: false, reason: 'x', consent: false, model: 'j' }, llm: { available: false, reason: 'NVIDIA is not configured: add a key in Settings → Backend.' } })
+    api.skillsScreenerStatus.mockResolvedValue({ jev: { available: false, reason: 'x', consent: false, model: 'j' }, llm: { available: false, reason: 'NVIDIA is not configured: add a key in Settings → Provider.' } })
     render(<SecurityTab sk={sk()} onOverride={() => {}} />)
-    await waitFor(() => expect(btn('Scan with LLM').parentElement!.getAttribute('title')).toBe('NVIDIA is not configured: add a key in Settings → Backend.'))
+    await waitFor(() => expect(btn('Scan with LLM').parentElement!.getAttribute('title')).toBe('NVIDIA is not configured: add a key in Settings → Provider.'))
     expect(btn('Scan with LLM').disabled).toBe(true)
   })
 })

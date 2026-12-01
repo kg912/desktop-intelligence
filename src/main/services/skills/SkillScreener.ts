@@ -23,10 +23,10 @@ import {
 
 export type { ScreenerStatus }
 
-export const NO_KEY_REASON = 'Jev runs on OpenRouter. Add an OpenRouter key in Settings → Backend to use it. Rule checks still run.'
+export const NO_KEY_REASON = 'Jev runs on OpenRouter. Add an OpenRouter key in Settings → Provider to use it. Rule checks still run.'
 export const FLAG_OFF_REASON = 'Model screening is off (Settings → Skills). Rule checks still run.'
 export const NO_MODEL_REASON = 'Select a model in the chat composer first.'
-export const PROVIDER_HIDDEN_REASON = 'This provider is not available. Choose another in Settings → Backend.'
+export const PROVIDER_HIDDEN_REASON = 'This provider is not available. Choose another in Settings → Provider.'
 
 /**
  * Why Scan with LLM cannot run on this provider, or undefined. A hidden provider (DISABLED_PROVIDERS) is unavailable;
@@ -34,8 +34,8 @@ export const PROVIDER_HIDDEN_REASON = 'This provider is not available. Choose an
  */
 export function llmProviderUnavailable(provider: string, keys: { openrouterApiKey?: string; nvidiaApiKey?: string }): string | undefined {
   if (!isSelectableProvider(provider)) return PROVIDER_HIDDEN_REASON
-  if (provider === 'openrouter' && !keys.openrouterApiKey?.trim()) return 'OpenRouter is not configured: add a key in Settings → Backend.'
-  if (provider === 'nvidia' && !keys.nvidiaApiKey?.trim()) return 'NVIDIA is not configured: add a key in Settings → Backend.'
+  if (provider === 'openrouter' && !keys.openrouterApiKey?.trim()) return 'OpenRouter is not configured: add a key in Settings → Provider.'
+  if (provider === 'nvidia' && !keys.nvidiaApiKey?.trim()) return 'NVIDIA is not configured: add a key in Settings → Provider.'
   return undefined
 }
 

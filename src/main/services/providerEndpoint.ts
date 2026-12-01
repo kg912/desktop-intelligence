@@ -61,13 +61,13 @@ export function chatHeaders(provider: BackendProvider, s: ProviderSettings): Rec
   const h: Record<string, string> = { 'Content-Type': 'application/json' }
   if (provider === 'nvidia') {
     const k = s.nvidiaApiKey ?? ''
-    if (!k) throw new Error('NVIDIA API key is not configured. Set it in Settings → Backend.')
+    if (!k) throw new Error('NVIDIA API key is not configured. Set it in Settings → Provider.')
     h['Authorization'] = `Bearer ${k}`
   } else if (provider === 'ollama') {
     if (s.ollamaApiKey) h['Authorization'] = `Bearer ${s.ollamaApiKey}`
   } else if (provider === 'openrouter') {
     const k = s.openrouterApiKey ?? ''
-    if (!k) throw new Error('OpenRouter API key is not configured. Set it in Settings → Backend.')
+    if (!k) throw new Error('OpenRouter API key is not configured. Set it in Settings → Provider.')
     h['Authorization'] = `Bearer ${k}`
   }
   return h
