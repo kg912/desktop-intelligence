@@ -503,6 +503,8 @@ export const IPC_CHANNELS = {
 
   SETTINGS_GET_BACKEND:  'settings:getBackend',
   SETTINGS_SAVE_BACKEND: 'settings:saveBackend',
+  /** Persist-only save of the generation fields (sampling, system prompt, reasoning effort): never reloads or restarts. */
+  SETTINGS_SAVE_GENERATION: 'settings:saveGeneration',
   APP_RESTART: 'app:restart',
   SETTINGS_GET_OLLAMA_MODELS: 'settings:getOllamaModels',
   SETTINGS_GET_MTPLX_MODELS: 'settings:getMtplxModels',
@@ -1395,6 +1397,17 @@ export interface ReloadModelPayload {
   gpuOffload?:            boolean
   /** When true, max_tokens / num_predict is omitted from the API payload entirely. */
   unlimitedOutputTokens?: boolean
+}
+
+/** settings:saveGeneration payload and result: the fields read per request (shared/restartRequirements GENERATION_FIELDS). */
+export interface GenerationSettings {
+  temperature?:               number
+  topP?:                      number
+  maxOutputTokens?:           number
+  unlimitedOutputTokens?:     boolean
+  repeatPenalty?:             number
+  systemPrompt?:              string
+  openrouterReasoningEffort?: OpenRouterReasoningEffort
 }
 
 export interface ReloadResult {

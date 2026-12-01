@@ -31,6 +31,7 @@ import type {
   McpServerRuntimeInfo,
   McpToolPermissionRequest,
   BackendSettings,
+  GenerationSettings,
   ExportChatPdfResult,
   SandboxViolationTraceEvent,
   SandboxStatusInfo,
@@ -211,6 +212,9 @@ const api = {
   getBackendSettings: (): Promise<BackendSettings> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_BACKEND),
 
+  /** Persist-only save of sampling, system prompt and reasoning effort (no reload, no restart). */
+  saveGenerationSettings: (patch: GenerationSettings): Promise<GenerationSettings> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SAVE_GENERATION, patch),
   saveBackendSettings: (patch: Partial<BackendSettings>): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SAVE_BACKEND, patch),
 

@@ -45,6 +45,7 @@ import type {
   ModelConfig,
   ReloadModelPayload,
   ReloadResult,
+  GenerationSettings,
   AvailableModel,
   AppInitPayload,
   StorePlotPayload,
@@ -69,7 +70,7 @@ import { foldSnippets } from '../../shared/snippets'
 import { withSkills, skillDrafts } from '../services/skills/skillServiceInstance'
 import type { SkillBlock } from '../../shared/skills'
 import { randomUUID } from 'crypto'
-import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
+import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, sanitizeGenerationPatch, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
 import { normalizeMtplxBaseUrl } from '../services/providerEndpoint'
@@ -984,6 +985,14 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
       }
     }
   )
+
+  // ── settings:saveGeneration ──────────────────────────────────────
+  // Persist only (specs/provider-settings.md 4.3): the generation fields are read per request, so saving them never
+  // runs `lms` and never takes the reloadInFlight lock. Returns the generation values as now stored.
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_SAVE_GENERATION, async (_, patch: unknown): Promise<GenerationSettings> => {
+    writeSettings(sanitizeGenerationPatch(patch))
+    return sanitizeGenerationPatch(readSettings())
+  })
 
   // ── app:isFirstLaunch ────────────────────────────────────────────
   // Returns true when no modelId has been saved yet (no settings file,

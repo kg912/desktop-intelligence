@@ -2,7 +2,7 @@
  * Pure helpers for handlers.ts — extracted so they can be unit-tested
  * (handlers.ts itself registers ipcMain handlers and has no tests).
  */
-import type { ConnectionState, DaemonState } from '../../shared/types'
+import type { ConnectionState, DaemonState, GenerationSettings } from '../../shared/types'
 import type { AppSettings } from '../services/SettingsStore'
 import { normalizeWebSearchSettings, EXA_TYPES } from '../../shared/webSearch'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
@@ -38,6 +38,26 @@ export const buildLmsLoadArgs = (modelId: string, gpuOffload: boolean | undefine
  */
 export function definedOnly<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>
+}
+
+const NUMBER_FIELDS = ['temperature', 'topP', 'maxOutputTokens', 'repeatPenalty'] as const
+const EFFORTS = new Set(['auto', 'low', 'medium', 'high'])
+
+/**
+ * settings:saveGeneration input (trust boundary): only the generation fields, each of the right type (finite
+ * numbers, a boolean, a string, a known effort). Anything else is dropped, so a stored value is never overwritten
+ * by junk or by another field class.
+ */
+export function sanitizeGenerationPatch(patch: unknown): GenerationSettings {
+  const p = (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>
+  const out: GenerationSettings = {}
+  for (const k of NUMBER_FIELDS) if (typeof p[k] === 'number' && Number.isFinite(p[k])) out[k] = p[k] as number
+  if (typeof p.unlimitedOutputTokens === 'boolean') out.unlimitedOutputTokens = p.unlimitedOutputTokens
+  if (typeof p.systemPrompt === 'string') out.systemPrompt = p.systemPrompt
+  if (typeof p.openrouterReasoningEffort === 'string' && EFFORTS.has(p.openrouterReasoningEffort)) {
+    out.openrouterReasoningEffort = p.openrouterReasoningEffort as GenerationSettings['openrouterReasoningEffort']
+  }
+  return out
 }
 
 const EOS_RE = /<\|(?:endoftext|im_end|eot_id|end)\|>/gi
