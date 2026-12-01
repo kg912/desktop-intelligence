@@ -22,6 +22,7 @@ import type { FsAccessRequestEvent, FsAccessResponse } from '../../../../shared/
 import { SandboxViolationToast } from '../chat/SandboxViolationToast'
 import { ResumeRunsBanner } from '../chat/ResumeRunsBanner'
 import { ClaimsDrawer } from '../chat/ClaimsDrawer'
+import { ShellPaneHost } from '../chat/ShellPane'
 import { layerProps } from '../chat/zLayers'
 import type { ClaimTarget } from '../chat/ClaimsDrawer'
 import { ClaimLinksContext } from '../chat/ClaimLinks'
@@ -650,6 +651,7 @@ export function Layout() {
   return (
     <RunActionsContext.Provider value={runActions}>
     <ClaimLinksContext.Provider value={claimLinks}>
+    <ShellPaneHost>
     <div className="flex h-full w-full bg-background overflow-hidden">
       {claimTarget && claimView && <ClaimsDrawer view={claimView} target={claimTarget} onSelect={setClaimTarget} onClose={() => setClaimTarget(null)} />}
       <AnimatePresence>
@@ -838,6 +840,7 @@ export function Layout() {
         </>
       )}
     </div>
+    </ShellPaneHost>
     </ClaimLinksContext.Provider>
     </RunActionsContext.Provider>
   )

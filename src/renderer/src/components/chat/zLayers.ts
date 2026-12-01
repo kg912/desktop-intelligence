@@ -6,6 +6,8 @@ export const Z_LAYERS = {
   dock: 45,
   /** The agent focus view (AgentFocusView), a modal over the app. */
   agentFocus: 70,
+  /** The shell pane (agent shell v3): opened from a chat block or the focus view's tool calls, so above the focus view. */
+  shellPane: 78,
   /** The claims and evidence drawer; opened from the focus view, so above it. */
   claimsDrawer: 80,
   /** Tool approvals shown as a modal (Layout), which must never be hidden. */
