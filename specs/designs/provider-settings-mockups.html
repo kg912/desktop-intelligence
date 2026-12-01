@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Provider settings mockups</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Mockup of the merged "Provider" settings tab (specs/provider-settings.md).
+   Colours approximate the app tokens in CLAUDE.md section 12; the app uses its own Tailwind tokens and system font stack.
+   All data shown is sample data. */
+:root{
+  --bg:#0f0f0f; --nav:#111; --panel:#141414; --field:#0e0e0e; --hair:rgba(255,255,255,.08);
+  --text:rgba(255,255,255,.9); --mute:rgba(255,255,255,.58); --dim:rgba(255,255,255,.4);
+  --red:#e53935; --redtext:#ff7571; --ok:#43cf8f; --amber:#e2a93b;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#050505;color:var(--text);font-family:var(--sans);font-size:13px;line-height:1.5}
+button{font:inherit;color:inherit;cursor:pointer}
+.stage{padding:18px 24px 40px;display:flex;flex-direction:column;gap:14px;align-items:center}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;max-width:1440px;width:100%}
+.bar .lbl{font-size:12px;color:var(--mute);margin-right:4px}
+.tab{background:#0b0b0b;border:.5px solid var(--hair);border-radius:8px;padding:6px 12px;font-size:12px;color:var(--mute)}
+.tab.on{color:#fff;border-color:rgba(229,57,53,.5);background:rgba(229,57,53,.1)}
+.note{font-size:12px;color:var(--mute);max-width:1440px;width:100%}
+.note code{font-family:var(--mono);font-size:11px;color:var(--text)}
+
+/* ── app window ── */
+#app{width:1440px;height:900px;display:flex;background:var(--bg);border:.5px solid var(--hair);border-radius:12px;overflow:hidden}
+#app.w1000{width:1000px}
+#app.tall{height:1560px}
+.side{width:260px;flex:none;background:var(--nav);border-right:1px solid #1f1f1f;display:flex;flex-direction:column}
+.side-h{display:flex;align-items:center;justify-content:space-between;padding:18px 16px 14px 80px;border-bottom:.5px solid var(--hair)}
+.side-h b{font-size:14px;font-weight:600;color:#fff}
+.side-h span{color:var(--dim);font-size:16px}
+/* the tab list sits in the vertical middle of the space under the header */
+.side-nav{flex:1;display:flex;flex-direction:column;justify-content:center;padding:4px 0}
+.ti{display:flex;align-items:stretch;border-bottom:.5px solid rgba(255,255,255,.03);background:none;border-left:0;border-right:0;border-top:0;padding:0;text-align:left;width:100%}
+.ti i{width:2px;flex:none;background:transparent}
+.ti.on i{background:rgba(229,57,53,.6)}
+.ti div{display:flex;align-items:center;gap:9px;padding:10px 12px;font-size:12px;color:rgba(255,255,255,.38)}
+.ti.on div{color:rgba(255,255,255,.88);font-weight:500}
+.ti svg{width:15px;height:15px;opacity:.3;flex:none}
+.ti.on svg{opacity:1;color:rgba(229,57,53,.85)}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.scroll{flex:1;min-height:0;overflow-y:auto;container-type:inline-size}
+.inner{max-width:1120px;margin:0 auto;padding:60px 48px 28px;display:flex;flex-direction:column;gap:20px}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.head h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.01em;color:#fff}
+.hint{font-size:12px;color:var(--mute);margin:0}
+.run{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}
+.run .dot{width:6px;height:6px;border-radius:50%;background:var(--red);box-shadow:0 0 6px var(--red)}
+.run .mono{color:var(--text)}
+.mono{font-family:var(--mono)}
+
+.banner{display:flex;align-items:flex-start;gap:12px;background:rgba(241,196,15,.07);border:.5px solid rgba(241,196,15,.3);border-radius:10px;padding:10px 14px;color:#ffd54f}
+.banner small{display:block;font-size:12px;color:rgba(255,213,79,.75)}
+.banner svg{flex:none;margin-top:2px}
+
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:32px;align-items:start}
+@container (max-width: 960px){ .cols{grid-template-columns:minmax(0,1fr)} }
+.stack{display:flex;flex-direction:column;gap:22px;min-width:0}
+.stack.r{gap:18px}
+h2{margin:0;font-size:13px;font-weight:600;color:rgba(255,255,255,.92)}
+.card{background:var(--panel);border:.5px solid var(--hair);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+.cards4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px}
+@container (max-width: 700px){ .cards4{grid-template-columns:repeat(2,minmax(0,1fr))} }
+.pc{position:relative;text-align:left;background:#101010;border:.5px solid var(--hair);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-height:92px}
+.pc:hover{border-color:rgba(255,255,255,.22)}
+.pc.on{background:rgba(229,57,53,.09);border-color:rgba(229,57,53,.5)}
+.pc.on::before{content:'';position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--red)}
+.pc b{display:flex;align-items:center;gap:8px;font-weight:600;color:#fff}
+.pc small{font-family:var(--mono);font-size:11px;color:var(--mute)}
+.pill{font-size:11px;padding:1px 8px;border-radius:999px;border:.5px solid rgba(255,255,255,.16);color:var(--mute);white-space:nowrap;align-self:flex-start}
+.pill.ok{color:#81c784;border-color:rgba(129,199,132,.38);background:rgba(46,204,113,.08)}
+.pill.pend{color:#ffd54f;border-color:rgba(255,213,79,.38);background:rgba(241,196,15,.08)}
+.pill.err{color:var(--redtext);border-color:rgba(229,57,53,.4);background:rgba(229,57,53,.08)}
+
+.fld{background:var(--field);border:.5px solid rgba(255,255,255,.13);border-radius:8px;min-height:40px;padding:0 12px;color:var(--text);display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;font-family:var(--mono);font-size:12.5px;text-align:left}
+.fld.ghost{color:var(--dim)}
+.seg{display:inline-flex;border:.5px solid rgba(255,255,255,.14);border-radius:6px;overflow:hidden}
+.seg span{padding:3px 11px;font-size:12px;color:var(--mute)}
+.seg span+span{border-left:.5px solid rgba(255,255,255,.14)}
+.seg span.on{background:rgba(229,57,53,.15);color:var(--redtext)}
+.seg4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.seg4 span{text-align:center;padding:6px 0;border-radius:8px;border:.5px solid rgba(255,255,255,.12);color:var(--mute);font-size:12px}
+.seg4 span.on{background:rgba(229,57,53,.16);border-color:rgba(229,57,53,.5);color:#ff8a80}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:.5px solid var(--hair);border-radius:8px;background:#0c0c0c;overflow:hidden}
+.tiles>div{padding:8px 12px}
+.tiles>div+div{border-left:.5px solid var(--hair)}
+.tiles .t{font-size:11px;color:var(--dim)}
+.tiles .v{font-family:var(--mono);font-size:12px;margin-top:2px}
+.tiles .v i{font-style:normal;font-size:10px;color:var(--dim)}
+.ic{width:22px;height:22px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:10px;border:.5px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:rgba(255,255,255,.5);margin-right:4px}
+.ic.r{background:rgba(229,57,53,.1);border-color:rgba(229,57,53,.25);color:rgba(229,57,53,.75)}
+
+.sw{width:34px;height:20px;border-radius:10px;border:0;background:#d32f2f;position:relative;padding:0;flex:none}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.sw.off{background:#2d2d2d}.sw.off::after{right:auto;left:3px}
+
+.tr{position:relative;height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin:6px 0 2px}
+.tr i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--red)}
+.tr b{position:absolute;top:-5px;width:14px;height:14px;border-radius:50%;background:#fff;margin-left:-7px}
+.ends{display:flex;justify-content:space-between;font-size:10px;color:var(--dim)}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{font-family:var(--mono);font-size:11px;padding:3px 9px;border-radius:6px;border:.5px solid rgba(255,255,255,.12);background:transparent;color:var(--mute)}
+.chip.on{background:rgba(229,57,53,.16);border-color:rgba(229,57,53,.5);color:#ff8a80}
+.param{display:flex;flex-direction:column;gap:2px}
+.param .top{display:flex;justify-content:space-between}
+.param.off{opacity:.45}
+.param .why{font-size:11px;color:var(--amber)}
+
+.lk{opacity:.36;pointer-events:none;filter:saturate(.1)}
+.prev{font-family:var(--mono);font-size:11.5px;line-height:1.8;display:flex;flex-direction:column}
+.prev div{display:flex;justify-content:space-between;gap:12px}
+.prev span:first-child{color:var(--mute)}
+.prev .om{color:var(--dim)}
+.tag{font-size:10px;color:var(--amber);border:.5px solid rgba(226,169,59,.4);border-radius:999px;padding:0 7px;margin-left:8px}
+
+.foot{flex:none;height:68px;border-top:.5px solid var(--hair);background:#0c0c0c;padding:0 48px;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.foot .msg{font-size:12px;color:var(--mute)}
+.btns{display:flex;gap:10px}
+.b{border-radius:8px;padding:9px 18px;font-weight:500;border:.5px solid rgba(255,255,255,.16);background:transparent;color:rgba(255,255,255,.78);display:flex;align-items:center;gap:8px}
+.b.pri{background:#d32f2f;border:0;color:#fff;font-weight:600}
+.b.soft{background:rgba(153,27,27,.4);border:.5px solid rgba(185,28,28,.6);color:#fca5a5;font-weight:600}
+.b[disabled]{background:#161616;color:var(--dim);border-color:var(--hair);cursor:not-allowed}
+svg{display:block}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bar" id="scenes"><span class="lbl">State</span></div>
+  <div class="bar" id="widths"><span class="lbl">Window</span></div>
+  <p class="note">Click a provider card to see the restart-pending state. Sample data only. In the pending state the model, context, sampling and request preview are locked until the restart; the provider cards, connection fields and system prompt stay live.</p>
+  <div id="app"></div>
+</div>
+
+<script>
+const ICON = {
+  server:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>',
+  globe:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+  plug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"/></svg>',
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
+  term:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2-3 2M12 15h4"/></svg>',
+  book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13C17 4 14 4.5 12 6zM12 6v13"/></svg>',
+  db:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+  flow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4a3 3 0 0 1 3 3V14"/></svg>',
+  bug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="7" width="8" height="12" rx="4"/><path d="M9 7l-2-3M15 7l2-3M4 12h4M16 12h4M5 19l3-2M19 19l-3-2"/></svg>',
+  info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>',
+  chip:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
+  cloud:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9.5 4.25 4.25 0 0 1 17.5 18H7z"/></svg>',
+  warn:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18v.01"/></svg>',
+  chev:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+  eye:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  restart:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
+};
+const NAV = [['Provider','server',true],['Web Search','globe'],['MCP Servers','plug'],['File System Access','folder'],['Shell Tooling','term'],['Skills','book'],['RAG','db'],['Multi-Agent','flow'],['Debug','bug'],['About','info']];
+
+const P = {
+  lmstudio:  {name:'LM Studio',  kind:'Local',  sub:'daemon', model:'qwen3.6-35b-a3b', local:true},
+  ollama:    {name:'Ollama',     kind:'Local or cloud', sub:'', model:'qwen3:32b', local:true},
+  mtplx:     {name:'MTPLX',      kind:'Local',  sub:'server', model:'mtplx-qwen3-30b-a3b', local:true},
+  openrouter:{name:'OpenRouter', kind:'Cloud',  sub:'API key', model:'deepseek/deepseek-v4.1-flash-1017', local:false}
+};
+const ORDER = ['lmstudio','ollama','mtplx','openrouter'];
+
+/* What each provider's request carries today. Mirrors SAMPLING_SUPPORT in the spec. */
+const SUPPORT = {
+  lmstudio:  {temperature:'temperature', topP:'top_p', maxTokens:'max_tokens', repeat:'repeat_penalty'},
+  mtplx:     {temperature:'temperature', topP:'top_p', maxTokens:'max_tokens', repeat:null},
+  openrouter:{temperature:'temperature', topP:'top_p', maxTokens:'max_tokens', repeat:null, cap:32768},
+  ollama:    {temperature:'options.temperature', topP:'options.top_p', maxTokens:'options.num_predict', repeat:null}
+};
+
+const SCENES = [
+  {id:'lms',  label:'1 · LM Studio running',       a:'lmstudio',   s:'lmstudio'},
+  {id:'oll',  label:'2 · Ollama running',          a:'ollama',     s:'ollama'},
+  {id:'mtp',  label:'3 · MTPLX running',           a:'mtplx',      s:'mtplx'},
+  {id:'or',   label:'4 · OpenRouter running',      a:'openrouter', s:'openrouter'},
+  {id:'p1',   label:'5 · Switching to MTPLX',      a:'lmstudio',   s:'mtplx'},
+  {id:'p2',   label:'6 · Switching to LM Studio',  a:'openrouter', s:'lmstudio'}
+];
+let st = {active:'lmstudio', selected:'lmstudio', width:1440, tall:false, ollamaMode:'cloud'};
+
+function connection(sel, pending){
+  if (sel==='lmstudio') return `
+    <div class="card">
+      <div class="row"><h2>LM Studio daemon</h2><span class="pill ${pending?'pend':'ok'}">${pending?'Stopped · starts on restart':'Running'}</span></div>
+      <p class="hint">The app starts and stops the LM Studio daemon for you. Models are listed once it is running.</p>
+    </div>`;
+  if (sel==='ollama') return `
+    <div class="card">
+      <div class="row"><h2>Base URL</h2><div class="seg"><span class="${st.ollamaMode==='local'?'on':''}">Local</span><span class="${st.ollamaMode==='cloud'?'on':''}">Cloud</span></div></div>
+      <p class="hint">Use <span class="mono">https://ollama.com</span> for Ollama Cloud, or <span class="mono">http://localhost:11434</span> for a local instance. The toggle fills either value, still editable.</p>
+      <div class="fld"><span>${st.ollamaMode==='cloud'?'https://ollama.com':'http://localhost:11434'}</span></div>
+      <div class="row" style="margin-top:4px"><h2>API key</h2><span class="hint">Required for Ollama Cloud, not for a local instance.</span></div>
+      <div class="fld"><span class="ghost" style="color:var(--dim)">${st.ollamaMode==='cloud'?'••••••••••••••••••••••••':'ollama_…'}</span>${ICON.eye}</div>
+    </div>`;
+  if (sel==='mtplx') return `
+    <div class="card">
+      <div class="row"><h2>Base URL</h2><span class="pill ${pending?'pend':'ok'}">${pending?'Server stopped · starts on restart':'Server ready'}</span></div>
+      <p class="hint">Where the MTPLX server is listening. Defaults to <span class="mono">http://localhost:8000</span>. Change the port here if you configured MTPLX to use a different one.</p>
+      <div class="fld"><span>http://localhost:8000</span></div>
+    </div>`;
+  return `
+    <div class="card">
+      <div class="row"><h2>OpenRouter API key</h2><div class="row" style="gap:10px">${pending?'':'<span class="mono" style="font-size:12px;color:var(--mute)">Credits remaining <span style="color:#fff">$5.97</span></span>'}<span class="pill ${pending?'pend':'ok'}">${pending?'Not connected':'Connected'}</span></div></div>
+      <div class="fld"><span>••••••••••••••••••••••••••••••••••••••••</span>${ICON.eye}</div>
+      <p class="hint">Starts with <span class="mono">sk-or-</span>. Get one at openrouter.ai/keys. Free models: 20 requests per minute, 50 per day.</p>
+    </div>`;
+}
+
+function modelSection(sel, pending){
+  const nm = P[sel].name;
+  if (pending) return `
+    <section><h2 style="margin-bottom:8px">Model</h2>
+    <div class="card" style="flex-direction:row;align-items:center;gap:12px;padding:14px 16px;color:rgba(255,255,255,.7)">
+      <span style="color:#ffd54f;display:flex">${ICON.warn}</span>
+      <span>${sel==='lmstudio'?'Restart required to start the LM Studio daemon. Installed models appear here once it is running.':`Restart required to activate ${nm}. Available models appear here once it is running.`}</span>
+    </div></section>`;
+  if (sel==='openrouter') return `
+    <section><div class="row" style="margin-bottom:8px"><h2>Model</h2><span class="hint">Refresh</span></div>
+    <div class="card">
+      <p class="hint">Enter any model slug, for example <span class="mono">anthropic/claude-sonnet-4</span>. Browse openrouter.ai/models.</p>
+      <div class="fld"><span>${P.openrouter.model}</span>${ICON.chev}</div>
+      <div class="tiles">
+        <div><div class="t">Inputs</div><div style="margin-top:4px"><span class="ic">T</span><span class="ic r">▣</span></div></div>
+        <div><div class="t">in</div><div class="v">$0.03600 <i>/ M tok</i></div></div>
+        <div><div class="t">out</div><div class="v">$0.5000 <i>/ M tok</i></div></div>
+        <div><div class="t">cached</div><div class="v">$0.01000 <i>/ M tok</i></div></div>
+      </div>
+    </div></section>`;
+  const gpu = sel==='lmstudio' ? `
+      <div class="row"><div><div style="font-weight:500">GPU offload</div><p class="hint">Offloads all model layers to the GPU. Applies when the model is reloaded.</p></div><button class="sw" aria-label="GPU offload" aria-checked="true" role="switch"></button></div>` : '';
+  const extra = sel==='lmstudio' ? '' : sel==='mtplx'
+    ? '<p class="hint">Which model MTPLX actually loads is configured in the MTPLX app itself. The app only names it on the request.</p>'
+    : '';
+  return `
+    <section><div class="row" style="margin-bottom:8px"><h2>${sel==='lmstudio'?'Active model':'Model'}</h2><div class="row" style="gap:10px">${sel==='lmstudio'?'<span class="pill ok">Loaded</span>':'<span class="hint">Refresh</span>'}</div></div>
+    <div class="card">
+      <div class="fld"><span>${P[sel].model}${sel==='lmstudio'?' (loaded)':''}</span>${ICON.chev}</div>
+      ${gpu}${extra}
+    </div></section>`;
+}
+
+function track(pct){ return `<div class="tr"><i style="width:${pct}%"></i><b style="left:${pct}%"></b></div>`; }
+
+function samplingCard(sel){
+  const sup = SUPPORT[sel];
+  const repeat = sup.repeat
+    ? `<div class="param"><div class="top"><span>Repeat penalty</span><span class="mono">1.10</span></div>${track(20)}<div class="ends"><span>1.0</span><span>1.5</span></div></div>`
+    : `<div class="param off"><div class="top"><span>Repeat penalty</span><span class="mono">1.10</span></div>${track(20)}<div class="ends"><span class="why">Not sent to ${P[sel].name}</span><span>1.5</span></div></div>`;
+  const cap = sup.cap ? `<div class="hint" style="margin-top:4px">Capped at ${sup.cap.toLocaleString('en-US')} for ${P[sel].name}.</div>` : '';
+  const reasoning = sel==='openrouter' ? `
+    <div style="border-top:.5px solid var(--hair);padding-top:14px">
+      <div style="font-weight:500;margin-bottom:2px">Reasoning effort</div>
+      <p class="hint" style="margin-bottom:8px">Applies when Thinking is on. Auto omits the parameter, which is safest for most models.</p>
+      <div class="seg4"><span class="on">Auto</span><span>Low</span><span>Medium</span><span>High</span></div>
+    </div>` : '';
+  return `
+    <section class="card">
+      <h2>Sampling</h2>
+      <div class="param"><div class="top"><span>Temperature</span><span class="mono">0.70</span></div>${track(35)}<div class="ends"><span>0</span><span>2</span></div></div>
+      <div class="param"><div class="top"><span>Top P</span><span class="mono">0.95</span></div>${track(95)}<div class="ends"><span>0</span><span>1</span></div></div>
+      ${repeat}
+      <div class="param"><div class="top"><span>Max output tokens</span><span class="row" style="gap:8px;font-size:12px;color:var(--mute)">Unlimited <button class="sw" role="switch" aria-checked="true" aria-label="Unlimited output"></button></span></div>
+        <div class="fld ghost" style="justify-content:center;margin-top:6px">70144</div>${cap}</div>
+      ${reasoning}
+    </section>`;
+}
+
+function previewCard(sel){
+  const s = SUPPORT[sel];
+  const rows = [
+    [s.temperature,'0.70'],[s.topP,'0.95'],
+    ...(s.repeat?[[s.repeat,'1.10']]:[]),
+    [s.maxTokens,'omitted · unlimited'],
+    ...(sel==='openrouter'?[['reasoning','omitted · auto']]:[])
+  ];
+  return `
+    <section class="card" style="padding:14px 16px;gap:6px">
+      <h2>Request preview</h2>
+      <p class="hint">Sampling fields the next chat request will carry.</p>
+      <div class="prev">${rows.map(([k,v])=>`<div><span>${k}</span><span class="${v.startsWith('omitted')?'om':''}">${v}</span></div>`).join('')}</div>
+    </section>`;
+}
+
+function contextCard(sel){
+  const hint = sel==='lmstudio' ? 'Changing it reloads the model.' : 'Used to budget how much history is sent.';
+  const pr = ['4K','8K','16K','32K','64K','128K','256K','512K'];
+  return `
+    <section class="card">
+      <div class="row"><h2>Context length</h2><span class="mono" style="font-size:11px;color:var(--mute)">≈ 256K context</span></div>
+      <div class="row" style="justify-content:flex-start"><div class="fld" style="width:140px;justify-content:center">262144</div><span class="hint">tokens</span></div>
+      ${track(86)}
+      <div class="chips">${pr.map(p=>`<span class="chip ${p==='256K'?'on':''}">${p}</span>`).join('')}</div>
+      <p class="hint">${hint}</p>
+    </section>`;
+}
+
+function footer(sel, active, pending){
+  if (pending) return `
+    <div class="msg">Switching from ${P[active].name} to ${P[sel].name}. The app restarts to apply it.</div>
+    <div class="btns"><button class="b">Discard</button><button class="b pri">${ICON.restart}Save &amp; Restart</button></div>`;
+  const msg = {
+    lmstudio:'Changing context length, model or GPU offload reloads the model (30–60 seconds). Everything else saves instantly.',
+    ollama:'Changes apply on the next request.',
+    mtplx:'Changes apply on the next request.',
+    openrouter:'Model and reasoning changes apply instantly. No restart needed.'
+  }[sel];
+  return `<div class="msg">${msg}</div><div class="btns"><button class="b" disabled>Save settings</button></div>`;
+}
+
+function render(){
+  const {active, selected:sel} = st;
+  const pending = sel !== active;
+  const nav = NAV.map(([l,i,on])=>`<button class="ti ${on?'on':''}"><i></i><div>${ICON[i]}<span>${l}</span></div></button>`).join('');
+  const cards = ORDER.map(id=>{
+    const p = P[id], isSel = id===sel, isAct = id===active;
+    const status = isAct ? `<span class="pill ok">${id==='openrouter'?'Connected':'Running'}</span>` : (isSel ? '<span class="pill pend">Restart to switch</span>' : '');
+    return `<button class="pc ${isSel?'on':''}" data-id="${id}"><b>${p.local?ICON.chip:ICON.cloud}${p.name}</b><small>${p.kind}${p.sub?' · '+p.sub:''}</small>${status}</button>`;
+  }).join('');
+  const running = `${P[active].name} · ${P[active].model}`;
+  document.getElementById('app').className = (st.width===1000?'w1000 ':'') + (st.tall?'tall':'');
+  document.getElementById('app').innerHTML = `
+    <aside class="side"><div class="side-h"><b>Settings</b><span>✕</span></div><nav class="side-nav">${nav}</nav></aside>
+    <div class="main">
+      <div class="scroll"><div class="inner">
+        <div class="head"><div><h1>Provider</h1><p class="hint" style="margin-top:2px">Where your models run, which model answers, and how it is sampled.</p></div>
+          <div class="run"><span class="dot"></span><span>Running now</span><span class="mono">${running}</span></div></div>
+        ${pending?`<div class="banner" role="status">${ICON.warn}<div><div style="font-weight:500">Restart required for the provider change to take effect.</div><small>Model, context and sampling settings are locked until the app restarts on ${P[sel].name}.</small></div></div>`:''}
+        <div class="cols">
+          <div class="stack">
+            <section><h2>Inference provider</h2><p class="hint" style="margin-top:2px">Local providers run on this Mac. Switching provider restarts the app.</p><div class="cards4">${cards}</div></section>
+            ${connection(sel, pending)}
+            ${modelSection(sel, pending)}
+            <section><div class="row" style="margin-bottom:8px"><h2>System prompt</h2><span class="mono" style="font-size:11px;color:var(--mute)">2431 / 6000</span></div>
+              <div class="card mono" style="padding:12px 14px;height:112px;overflow:hidden;font-size:12px;line-height:1.7;color:rgba(255,255,255,.75);display:block">### USER CONTEXT<br>1. **PROFILE**:<br>&nbsp;&nbsp;- Name: [your name] | Location: [city]<br>&nbsp;&nbsp;- Profession: [your role]<br>&nbsp;&nbsp;- Hardware: [your machine]</div></section>
+          </div>
+          <div class="stack r ${pending?'lk':''}" ${pending?'aria-disabled="true"':''}>
+            ${contextCard(sel)}
+            ${samplingCard(sel)}
+            ${previewCard(sel)}
+          </div>
+        </div>
+      </div></div>
+      <div class="foot">${footer(sel, active, pending)}</div>
+    </div>`;
+  document.querySelectorAll('.pc').forEach(b=>b.onclick=()=>{ st.selected=b.dataset.id; render(); sync(); });
+}
+
+function sync(){
+  document.querySelectorAll('#scenes .tab').forEach(t=>{
+    const sc = SCENES.find(x=>x.id===t.dataset.id);
+    t.classList.toggle('on', sc.a===st.active && sc.s===st.selected);
+  });
+  document.querySelectorAll('#widths .tab').forEach(t=>t.classList.toggle('on', (t.dataset.w==='1440' && st.width===1440 && !st.tall) || (t.dataset.w==='1000' && st.width===1000 && !st.tall) || (t.dataset.w==='1000t' && st.width===1000 && st.tall)));
+}
+SCENES.forEach(sc=>{
+  const b=document.createElement('button'); b.className='tab'; b.dataset.id=sc.id; b.textContent=sc.label;
+  b.onclick=()=>{ st.active=sc.a; st.selected=sc.s; render(); sync(); };
+  document.getElementById('scenes').appendChild(b);
+});
+[['1440','1440 wide · two columns'],['1000','1000 wide · one column'],['1000t','1000 wide · full page']].forEach(([w,l])=>{
+  const b=document.createElement('button'); b.className='tab'; b.dataset.w=w; b.textContent=l;
+  b.onclick=()=>{ st.width = w==='1440'?1440:1000; st.tall = w==='1000t'; render(); sync(); };
+  document.getElementById('widths').appendChild(b);
+});
+const q = new URLSearchParams(location.search);
+const sc0 = SCENES.find(x=>x.id===q.get('scene')) || SCENES[0];
+st.active=sc0.a; st.selected=sc0.s;
+if (q.get('w')==='1000') st.width=1000;
+if (q.get('tall')==='1') st.tall=true;
+render(); sync();
+</script>
+</body>
+</html>

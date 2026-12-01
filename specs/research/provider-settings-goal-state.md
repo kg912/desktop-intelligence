@@ -1,0 +1,33 @@
+# Provider settings goal: state (specs/provider-settings.md, section 5)
+
+Edited in place after every unit (unlike `progress.md`). Status: `todo`, `doing`, `done`, `waiting` (a dependency is
+blocked), `blocked-interrupted`, `blocked-decision`. Baseline: version 3.4.120.
+
+Mockups: `specs/designs/provider-settings-mockups.html` and `specs/designs/provider-settings/*.png`, approved by the user 2026-11-28 (renamed Provider, nav vertically centred). Decisions D1 to D6 in the spec section 2 are defaults taken because the open questions were not answered.
+
+Golden fixture of saved values: spec section 4.6 (`src/tests/fixtures/providerSettings.golden.ts`, created in U1); it must pass at every unit.
+
+Each Note must carry: for U4 onward, the red run (test name plus assertion message) before the change; for U1 to U3, the source lines the tests cover. U5 also records the three-mutation check (spec section 6.3).
+
+| Unit | Status | Commit | Note |
+|---|---|---|---|
+| U1 | done | 3.4.121 | `src/main/services/__tests__/ChatService.samplingContract.test.ts`, 38 tests, green on unmodified src (characterization, no red run). Covers ChatService.ts 1749-1750 (per-request readSettings of sampling), 1763-1764 (thinkingBudget), 1767-1774 (commonFields), 1873-1887 (Ollama body), 1889-1908 (OpenRouter temp/cap/reasoning), 1924-1929 (MTPLX), 1932-1948 (LM Studio repeat_penalty, thinking). Golden fixture `src/tests/fixtures/providerSettings.golden.ts` (system prompt placeholder 1398 chars); `tsconfig.node.json` includes `src/tests/fixtures` so the main typecheck can see it. Every section 3 cell held; no table correction. Observation F4 logged. |
+| U2 | todo | | Save-path characterization (SETTINGS_RELOAD, SETTINGS_SAVE_BACKEND, reloadInFlight) |
+| U3 | todo | | UI characterization of current Model and Backend panels |
+| U4 | todo | | providerParams.ts: SAMPLING_SUPPORT, samplingPayload |
+| U5 | todo | | ChatService uses samplingPayload; U1 unedited; body diff empty; mutation check |
+| U6 | todo | | restartRequirements.ts with per-field evidence |
+| U7 | todo | | settings:saveGeneration IPC (persist only) |
+| U8 | todo | | LM Studio reload only for context, GPU offload, model |
+| U9 | todo | | useProviderDaemon (LM Studio and MTPLX); MTPLX tests unedited |
+| U10 | todo | | ProviderSettingsPanel against the mockup |
+| U11 | todo | | SettingsPage tab merge; old tab ids map to provider |
+| U12 | todo | | Port U3 tests, remove old panels, mapping listed here |
+| U13 | todo | | Packaged-app smoke (or blocked-interrupted with what is needed) |
+| U14 | todo | | Docs, README rows, close-out note |
+
+## Findings
+
+F1 to F3 are pre-registered in the spec section 9.
+
+- **F4** (U1) LM Studio `thinking.budget_tokens` is computed from the stored `maxOutputTokens` even when Unlimited is on (golden fixture: 70144 gives 52608 while `max_tokens` is omitted). Pinned as-is; not changed.

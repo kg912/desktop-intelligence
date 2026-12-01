@@ -23,3 +23,19 @@ Fonts: Inter and JetBrains Mono. The PNGs were rendered with a fallback monospac
 | 12-coverage-assess.png | Spec B 7b: coverage matrix and assess decision |
 | 13-gantt-segments.png | Spec B 7c: Gantt with real segments |
 | 14-preflight-step-controls.png | Spec B 7d: pre-flight plan editor and step controls |
+
+## Provider settings (specs/provider-settings.md)
+
+Interactive mockup: `provider-settings-mockups.html` (open in a browser; state buttons for the six scenes, window-width buttons for 1440 and 1000). PNG renders (2x) in `provider-settings/`. All data is sample data; fonts as above.
+
+| File | Spec section |
+|---|---|
+| provider-settings/01-lmstudio-running-1440.png | 4.5: LM Studio running, two columns |
+| provider-settings/02-ollama-running-1440.png | 4.5: Ollama running, Local/Cloud base URL and key |
+| provider-settings/03-mtplx-running-1440.png | 4.5: MTPLX running, repeat penalty dimmed |
+| provider-settings/04-openrouter-running-1440.png | 4.5: OpenRouter running, price tiles, reasoning effort, cap note |
+| provider-settings/05-switch-to-mtplx-pending-1440.png | 4.4: restart pending, right column locked |
+| provider-settings/06-switch-to-lmstudio-pending-1440.png | 4.4: LM Studio pending, model selector waits for the daemon |
+| provider-settings/07-lmstudio-running-1000.png | 4.5: one-column layout under 960 px container width |
+| provider-settings/08-switch-to-mtplx-pending-1000.png | 4.4: pending, one column |
+| provider-settings/09-openrouter-running-1000.png | 4.5: OpenRouter, one column |
