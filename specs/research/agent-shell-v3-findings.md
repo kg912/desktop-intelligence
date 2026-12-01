@@ -77,3 +77,17 @@ incident's own case: rewrite `CLAUDE.md`, then commit it.
 journal (`commands` run) plus an in-memory record of the paths `fs_edit` and `fs_write` changed in that chat. That record
 holds paths only: no pre-image and no undo, so it is not the journaling V16 defers. Workers' `fs_*` writes and shell
 applies are both in `FsChangeJournal`, which the run panel (W19) reads.
+
+## W15: stdout and stderr cannot be told apart
+
+3.8 and Y22 ask for a stderr filter in the pane ("All / stdout / stderr", "stderr in red"). The v2 framing runs every
+command as `{ <command>; } 2>&1 </dev/null` in `framing.ts` and the Seatbelt and VM job paths, so both backends return
+one merged stream. X7 (framing cannot be spoofed) rests on that single stream and its sentinel line.
+
+Telling the streams apart would mean changing the framing, and an async marker on stderr could be reordered past the
+sentinel. That weakens a v2 section 5 boundary, which this goal forbids, so it is not done. Instead:
+
+- the view model keeps one `output`;
+- the pane has the All tab, with stdout and stderr shown but disabled, carrying the reason "Commands run with stderr
+  merged into stdout (2>&1), so the two cannot be told apart.";
+- the close-out reports Y22's stdout and stderr filter as **fail (by design: merged stream)**, not as pass.
