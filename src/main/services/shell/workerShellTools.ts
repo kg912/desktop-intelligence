@@ -7,8 +7,9 @@ import type { LMStudioTool, MultiAgentToolContext } from '../McpServerManager'
 import { McpDeniedError } from '../McpServerManager'
 import { SHELL_TOOL_NAMES, type ShellTools } from './shellTools'
 
+/** Workers never commit (v3 V5): their bash description names the run's changes panel, not git_commit. */
 export const toWorkerShellSchemas = (tools: LMStudioTool[]): LMStudioTool[] =>
-  tools.map((t) => ({ ...t, function: { ...t.function, name: `builtin__${t.function.name}` } }))
+  tools.map((t) => ({ ...t, function: { ...t.function, name: `builtin__${t.function.name}`, description: t.function.description.replace('the shell cannot commit: use git_commit.', "the shell cannot commit: the user commits from the run's changes panel.") } }))
 
 /** An MCP server that happens to be called "bash" is not this. */
 export const isWorkerShellTool = (serverName: string, toolName: string): boolean => serverName === 'builtin' && SHELL_TOOL_NAMES.has(toolName)

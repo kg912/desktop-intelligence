@@ -75,6 +75,18 @@ describe('the request (3.4, D10)', () => {
     await t.start()
     expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }], shell: { network: 'none', isolation: 'vm', approval: { mode: 'ask' }, jobs: false, pty: false, networkEscalation: true, maxToolRounds: 30 } })
   })
+  it('v3 W10: the shell context is built for the run\'s chat (its workspace map); worker fs_edit and fs_write name builtin__bash and the run panel', async () => {
+    const t = setup(true)
+    await t.start()
+    expect(t.shell.context).toHaveBeenCalledWith('chat-1')
+    const tools = t.sent().tools as Array<{ name: string; description: string }>
+    expect(tools.find((x) => x.name === 'builtin__fs_edit')!.description).toContain("builtin__bash shell works on a private copy, so change files with this tool; the user commits from the run's changes panel.")
+    expect(tools.find((x) => x.name === 'builtin__fs_read')!.description).not.toContain('builtin__bash')
+    const off = setup(false)
+    await off.start()
+    expect((off.sent().tools as Array<{ name: string; description: string }>).find((x) => x.name === 'builtin__fs_edit')!.description).not.toContain('builtin__bash')
+  })
+
   it('a user-set round limit is kept (capped at 100); unlimited stays unlimited', async () => {
     const a = setup(true); await a.start(20); expect(a.sent().fs?.shell?.maxToolRounds).toBe(20)
     const b = setup(true); await b.start(null); expect(b.sent().fs?.shell?.maxToolRounds).toBe(null)
@@ -158,6 +170,8 @@ describe('workerShellTools bridge', () => {
     expect(await ok.call('bash', { command: 'ls' }, ctx)).toEqual({ approved: true, text: 'ran' })
     expect(tools.call).toHaveBeenCalledWith('bash', { command: 'ls' }, { chatId: 'c', runId: 'r', agentId: 'a', role: 'Coder', model: 'm', writes: ['/w'], hitlTimeoutMs: 1000 }, {})
     expect(ok.schemas().map((s) => s.function.name)).toEqual(['builtin__bash'])
+    expect(ok.schemas()[0].function.description).toContain("the shell cannot commit: the user commits from the run's changes panel.")
+    expect(ok.schemas()[0].function.description).not.toContain('git_commit')
   })
 
   it('v3 Y4: not saved and other failures are tool errors (approved, isError); only a denial is not approved', async () => {

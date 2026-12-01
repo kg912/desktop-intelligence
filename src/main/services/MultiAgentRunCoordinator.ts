@@ -44,6 +44,7 @@ import type { FsRunContext, ProjectContextFile } from '../../shared/fsAccess'
 import type { AgentToolsSettings } from '../../shared/agentTools'
 import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
 import { isWorkerShellTool, type WorkerShellCallContext } from './shell/workerShellTools'
+import { fsSchemasWithShell } from './shell/shellTools'
 import type { ShellRunContext } from '../../shared/fsAccess'
 import { shellToolRounds } from '../../shared/multiAgentModels'
 import type { ExaSearchType, RunWebSearch, WebSearchKeys, WebSearchProvider, WorkerSearchInfo } from '../../shared/webSearch'
@@ -163,7 +164,7 @@ export interface CoordinatorDeps {
     endAgent(runId: string, agentId: string): Promise<void> | void
     endRun(runId: string): Promise<void> | void
     /** The run's shell context for the sidecar (prompt wording); the round limit is added here (D10). */
-    context(): Omit<ShellRunContext, 'maxToolRounds'>
+    context(chatId: string): Omit<ShellRunContext, 'maxToolRounds'>
   }
   /** Agent tool settings, read when a run starts. Absent: project instructions and web_fetch are off. */
   agentTools?(): AgentToolsSettings
@@ -317,14 +318,14 @@ export class MultiAgentRunCoordinator {
     this.starting.set(payload.chatId, { config, task: payload.task, observe, search: this.searchSnapshot() })
     // The shell rides on file access (RunRequest.fs.shell): without it, no shell tool and no shell context.
     const shellTools = fs ? this.shellTools() : []
-    const fsShell = shellTools.length && this.deps.shell ? { shell: { ...this.deps.shell.context(), maxToolRounds: shellToolRounds(config.maxToolRounds) } } : {}
+    const fsShell = shellTools.length && this.deps.shell ? { shell: { ...this.deps.shell.context(payload.chatId), maxToolRounds: shellToolRounds(config.maxToolRounds) } } : {}
     try {
       const projectContext = fs ? await this.projectContext(payload.chatId) : []
       const result = await this.deps.sidecar.startRun({
         chatId: payload.chatId,
         task: payload.task,
         config,
-        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? this.deps.fs!.schemas() : []), ...shellTools, ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
+        tools: [...this.deps.builtin.getToolSchemas(), ...this.webFetchTools(), ...(fs ? (shellTools.length ? fsSchemasWithShell(this.deps.fs!.schemas(), 'worker') : this.deps.fs!.schemas()) : []), ...shellTools, ...this.deps.mcp.getToolSchemasForMultiAgent()].map((tool) => ({
           name: tool.function.name,
           description: tool.function.description,
           parameters: tool.function.parameters as unknown as Record<string, unknown>,

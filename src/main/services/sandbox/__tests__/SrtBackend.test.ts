@@ -338,14 +338,18 @@ describe('SrtBackend.run envReplace (SKILLS_SPEC_V2 §09 prerequisite)', () => {
 describe('SrtBackend.run abort signal (Stop)', () => {
   it('aborting kills the whole process group at once', async () => {
     const ac = new AbortController()
-    const started = Date.now()
-    const pending = makeBackend().run({ ...baseSpec, timeoutMs: 60_000, command: 'sleep 300 & echo "child=$!"; wait', signal: ac.signal })
-    setTimeout(() => ac.abort(), 300)
+    // Abort once the child exists, not at a fixed time: under the full suite's load the shell had not started its
+    // child 300 ms in, and the test read no pid (2026-12-01).
+    const pidFile = join(mkdtempSync(join(tmpdir(), 'di-srt-abort-')), 'pid')
+    const pending = makeBackend().run({ ...baseSpec, timeoutMs: 60_000, command: `sleep 300 & echo "child=$!"; echo $! > '${pidFile}'; wait`, signal: ac.signal })
+    await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() !== '').toBe(true), { timeout: 20_000, interval: 20 })
+    const aborted = Date.now()
+    ac.abort()
     const r = await pending
-    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(Date.now() - aborted).toBeLessThan(5_000)
     expect(r.exitCode).toBe(-1)
     expect(r.stderr).toContain('[SrtBackend] killed: stopped')
-    const child = Number(/child=(\d+)/.exec(r.stdout)?.[1])
+    const child = Number(readFileSync(pidFile, 'utf8').trim())
     expect(child).toBeGreaterThan(0)
     await vi.waitFor(() => expect(isAlive(child)).toBe(false))
   })

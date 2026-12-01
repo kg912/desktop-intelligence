@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { buildShellPolicy } from '../shellPolicy'
-import { describeWorkspace, realStageFacts } from '../workspaceMap'
+import { describeWorkspace, realStageFacts, workspaceFacts } from '../workspaceMap'
 import { ShellService } from '../ShellService'
 import { FakeShellBackend } from '../FakeShellBackend'
 
@@ -61,6 +61,23 @@ describe('describeWorkspace (3.2, exact)', () => {
       expect(realStageFacts(p)).toEqual({ [base]: { packageJson: true, nodeModules: false } })
       expect(realStageFacts({ ...p, isolation: 'seatbelt' })).toEqual({ [base]: { packageJson: true, nodeModules: true } })
     } finally { rmSync(base, { recursive: true, force: true }) }
+  })
+})
+
+describe('workspaceFacts (W10: what the sidecar gets)', () => {
+  it('per root its guest path and files label; the notes; the shell column is left to the step', () => {
+    expect(workspaceFacts(policy(), facts, { jobs: false })).toEqual({
+      roots: [
+        { path: `${H}/app`, guestPath: '/work/app', files: 'read and edit' },
+        { path: `${H}/docs`, guestPath: '/work/docs', files: 'read only' },
+        { path: `${H}/repo`, guestPath: '/work/repo', files: 'read, edits ask you first' },
+      ],
+      notes: [
+        'node_modules is not in the sandbox: npm test, vitest and tsc from node_modules cannot run here; ask the user to use "Run directly on the Mac" or run them yourself',
+        'network is off', 'background jobs are off',
+      ],
+    })
+    expect(workspaceFacts(policy({ isolation: 'seatbelt' }), {}, { jobs: true }).roots[0]).toEqual({ path: `${H}/app`, guestPath: `${H}/app`, files: 'read and edit' })
   })
 })
 

@@ -139,6 +139,8 @@ export interface ShellRunContext {
   networkEscalation: boolean
   /** D10: the workers' round limit with the shell (null = unlimited). */
   maxToolRounds: number | null
+  /** v3 W10: the workspace map's per-root facts; the sidecar adds each step's write set. */
+  workspace?: { roots: { path: string; guestPath: string; files: string }[]; notes: string[] }
 }
 
 /** One project instructions file (CLAUDE.md, else AGENTS.md, directly in a granted root). */

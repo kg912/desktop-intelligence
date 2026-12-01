@@ -30,6 +30,7 @@ import { setupImage, verifyImage, type VmImageManifest } from './vmImage'
 import { createRequire } from 'module'
 import { promises as fsp } from 'fs'
 import { createWorkerShellBridge } from './workerShellTools'
+import { realStageFacts, workspaceFacts } from './workspaceMap'
 
 /** Resolved when a shell starts, never at import (nothing runs until the shell is used). */
 const home = (): string => { try { return realpathSync(homedir()) } catch { return homedir() } }
@@ -169,9 +170,11 @@ const bridge = createWorkerShellBridge({ tools: shellTools, authorize: (ctx) => 
 export const multiAgentShell = {
   schemas: bridge.schemas,
   call: bridge.call,
-  context: () => {
+  context: (chatId: string) => {
     const s = sanitizeShellToolingSettings(readSettings().shellTooling)
-    return { network: s.shellNetwork, isolation: s.shellIsolation, approval: { mode: s.shellApproval }, jobs: s.shellBackground, pty: s.shellPty, networkEscalation: s.shellNetworkEscalation }
+    // v3 W10: the map's per-root facts for the run's chat (the sidecar adds each step's write set).
+    const policy = shellTools.policyFor({ chatId }, s.shellIsolation)
+    return { network: s.shellNetwork, isolation: s.shellIsolation, approval: { mode: s.shellApproval }, jobs: s.shellBackground, pty: s.shellPty, networkEscalation: s.shellNetworkEscalation, workspace: workspaceFacts(policy, realStageFacts(policy), { jobs: s.shellBackground }) }
   },
   endAgent: (runId: string, agentId: string) => shellService.endScope(`run:${runId}:agent:${agentId}`),
   endRun: async (runId: string) => {
