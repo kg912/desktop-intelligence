@@ -17,7 +17,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { AlertTriangle, Eye, EyeOff, RefreshCw, TrendingUp, Type, Image, Video, AudioLines, FileText, Brain } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import { SELECTABLE_PROVIDERS, isSelectableProvider, type BackendProvider, type BackendSettings, type OpenRouterReasoningEffort, type DaemonState } from '../../../../shared/types'
+import { SELECTABLE_PROVIDERS, isSelectableProvider, type BackendProvider, type BackendSettings, type OpenRouterReasoningEffort } from '../../../../shared/types'
+import { useProviderDaemon } from '../../hooks/useProviderDaemon'
 
 // ── OpenRouter account stats ─────────────────────────────────────────────────
 interface ORCredits { total_credits: number; total_usage: number }
@@ -160,10 +161,8 @@ export function InferenceProviderSettingsPanel() {
    */
   const [activeProvider, setActiveProvider] = useState<BackendProvider>('lmstudio')
 
-  // MTPLX daemon lifecycle — drives the gating below.
-  const [mtplxDaemon, setMtplxDaemon] = useState<DaemonState>({
-    phase: 'idle', error: null, stderr: null
-  })
+  // MTPLX daemon lifecycle (initial read plus a live subscription) — drives the gating below.
+  const { daemon: mtplxDaemon, ready: mtplxReady, retry: retryMtplxDaemon } = useProviderDaemon(activeProvider, 'mtplx')
 
   // OpenRouter model list state
   const [openRouterModels, setOpenRouterModels]               = useState<string[]>([])
@@ -184,15 +183,6 @@ export function InferenceProviderSettingsPanel() {
       setSavedSettings(s)
       setLoading(false)
     }).catch(() => setLoading(false))
-  }, [])
-
-  // ── MTPLX daemon subscription ─────────────────────────────────
-  // Initial read plus a live subscription, so the panel follows the cold-boot
-  // sequence (preflight → starting-server → ready) instead of firing a model
-  // fetch at a server that is not listening yet.
-  useEffect(() => {
-    window.api.getMtplxDaemonState().then(setMtplxDaemon).catch(() => {/* non-fatal */})
-    return window.api.onMtplxDaemonStateChange(setMtplxDaemon)
   }, [])
 
   // ── Restart banner ────────────────────────────────────────────
@@ -272,7 +262,7 @@ export function InferenceProviderSettingsPanel() {
    * window is what produced the permanent "Could not fetch models: fetch
    * failed" dead-end.
    */
-  const mtplxReady = activeProvider === 'mtplx' && mtplxDaemon.phase === 'ready'
+  // mtplxReady comes from useProviderDaemon(activeProvider, 'mtplx').
 
   // Auto-fetch once MTPLX is confirmed active and its daemon reports ready.
   useEffect(() => {
@@ -609,11 +599,7 @@ export function InferenceProviderSettingsPanel() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      window.api.retryMtplxDaemon()
-                        .then(setMtplxDaemon)
-                        .catch(() => {/* non-fatal — the subscription will catch up */})
-                    }}
+                    onClick={retryMtplxDaemon}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
                                bg-accent-900/40 hover:bg-accent-800/50 border border-accent-800/50
                                text-accent-400 hover:text-accent-300 transition-colors"
