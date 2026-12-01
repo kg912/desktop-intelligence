@@ -32,7 +32,7 @@ export interface VmCreateSpec {
   nproc: number
   diskMb: number
   policy: { defaultEgress: 'deny'; defaultIngress: 'deny'; rules: unknown[] }
-  volumes: { guestPath: string; hostPath: string }[]
+  volumes: { guestPath: string; hostPath: string; readOnly?: true }[]
   env: Record<string, string>
   cwd: string
 }
@@ -61,7 +61,7 @@ export function vmCreateSpec(p: ShellPolicy, mounts: ShellMount[], instanceId: s
       // public group (no loopback, private, link-local or metadata range). Not offered while X24 fails under it (D19 g).
       rules: [...(p.network.mode === 'public' ? PUBLIC_RULES : []), ...hosts.map((d) => ({ direction: 'egress', destination: { kind: 'domain', domain: d }, protocols: ['tcp'], ports: [{ start: 443, end: 443 }], action: 'allow' }))],
     },
-    volumes: [...mounts.map((m) => ({ guestPath: m.guestPath, hostPath: m.hostPath })), { guestPath: VM_GUEST_HOME, hostPath: home }],
+    volumes: [...mounts.map((m) => ({ guestPath: m.guestPath, hostPath: m.hostPath, ...(m.readOnly ? { readOnly: true as const } : {}) })), { guestPath: VM_GUEST_HOME, hostPath: home }],
     env: { ...p.env },
     cwd: first?.guestPath ?? '/scratch',
   }
@@ -125,7 +125,7 @@ export class VmShellBackend implements ShellBackend {
       .rootDisk(spec.diskMb).rlimit('nproc', spec.nproc).label(VM_LABEL, spec.label)
       .network((n) => n.policy(spec.policy as never))
       .patch((p) => imagePatches(manifest, extrasRoot)(p))
-    for (const v of spec.volumes) b = b.volume(v.guestPath, (m) => m.bind(v.hostPath))
+    for (const v of spec.volumes) b = b.volume(v.guestPath, (m) => (v.readOnly ? m.bind(v.hostPath).readonly() : m.bind(v.hostPath)))
     const sb = await b.create()
     const h = new VmHandle(sb, spec)
     try { await h.startSession() } catch (e) { await h.kill(); throw e }

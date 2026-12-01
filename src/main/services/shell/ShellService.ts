@@ -313,7 +313,7 @@ export class ShellService {
 
   /** v3 V1: the banner is the first line of the text whenever something did not reach the folder. */
   private withBanner(policy: ShellPolicy, r: ShellRunResult): ShellRunResult {
-    const b = applyBanner(r.reachedDisk, policy.roots)
+    const b = applyBanner(r.reachedDisk, policy.roots, runOf(policy.scope) ? 'worker' : 'chat')
     if (!b.lines.length) return r
     return { ...r, text: `${b.lines.join('\n')}\n${r.text}`, banner: b.lines, ...(b.isError ? { isError: true as const } : {}) }
   }
@@ -346,7 +346,12 @@ export class ShellService {
   private mounts(scope: Scope): ShellMount[] {
     if (scope.policy.isolation !== 'vm') return []
     const copies = scope.policy.roots.map((r) => ({ hostPath: scope.staged.get(r.realPath)!.copyPath, guestPath: r.guestPath, readOnly: false }))
-    return [...copies, { hostPath: scope.policy.scratch, guestPath: SCRATCH_GUEST, readOnly: false }]
+    // v3 V4b (spike S1): each copy's .git is mounted again, read-only, over itself, so a guest commit fails by itself.
+    const gits = scope.policy.roots.flatMap((r) => {
+      const st = scope.staged.get(r.realPath)!
+      return st.copy.has('.git/HEAD') ? [{ hostPath: join(st.copyPath, '.git'), guestPath: `${r.guestPath}/.git`, readOnly: true }] : []
+    })
+    return [...copies, ...gits, { hostPath: scope.policy.scratch, guestPath: SCRATCH_GUEST, readOnly: false }]
   }
 
   private async apply(scope: Scope, o: RunOptions): Promise<{ lines: string[]; applied: AppliedRoot[]; refused: ShellRunResult['refused']; notApplied: number; gate?: 'approved' | 'denied'; reachedDisk: ReachedDisk }> {

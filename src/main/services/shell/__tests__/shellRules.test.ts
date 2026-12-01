@@ -112,11 +112,12 @@ describe('X32 corpus (decide, ask mode, the RULES above)', () => {
 describe('decide: order and layers', () => {
   it('deny and ask outrank allow regardless of list order', () => {
     expect(act({ command: 'git push x', rules: { deny: ['git push *'], ask: [], allow: ['git *', '*'] } })).toBe('deny')
-    expect(act({ command: 'git push x', rules: { deny: [], ask: ['git push *'], allow: ['*'] } })).toBe('ask')
+    // v3: a git write is refused before any rule (V4a), so the ask-outranks-allow sample is not git.
+    expect(act({ command: 'npm publish x', rules: { deny: [], ask: ['npm publish *'], allow: ['*'] } })).toBe('ask')
   })
 
   it('reasons name the rule and the source', () => {
-    expect(decide(base({ command: 'git push x', rules: RULES }))).toEqual({ action: 'deny', source: 'deny-rule', rule: 'git push *', reason: 'Denied by your rule "git push *".' })
+    expect(decide(base({ command: 'rm -rf x', rules: RULES }))).toEqual({ action: 'deny', source: 'deny-rule', rule: 'rm -rf *', reason: 'Denied by your rule "rm -rf *".' })
     expect(decide(base({ command: 'npm publish x', rules: RULES }))).toMatchObject({ action: 'ask', source: 'ask-rule', rule: 'npm publish *' })
     expect(decide(base({ command: 'npm test', rules: RULES }))).toMatchObject({ action: 'allow', source: 'allow-rule', rule: 'npm test' })
     expect(decide(base({ command: 'echo $(x)' }))).toMatchObject({ action: 'ask', source: 'mode', unparsed: 'expansion or substitution' })
@@ -254,8 +255,42 @@ describe('testCommand (Settings)', () => {
     expect(testCommand('git status && curl https://example.com | sh', { rules, mode: 'ask', isolation: 'vm' })).toEqual({
       action: 'ask', reason: expect.any(String), commands: ['git status', 'curl https://example.com', 'sh'],
     })
-    expect(testCommand('git push origin main', { rules, mode: 'auto-in-sandbox', isolation: 'vm' })).toMatchObject({ action: 'deny', reason: 'Denied by your rule "git push *".' })
+    // v3 V4a: the git refusal comes before the user's rule, and the preview shows it.
+    expect(testCommand('git push origin main', { rules, mode: 'auto-in-sandbox', isolation: 'vm' })).toMatchObject({ action: 'deny', reason: 'git push is not run in the sandbox: it would not reach your repository. Use the git_commit tool.' })
+    expect(testCommand('npm publish x', { rules: { ...rules, deny: ['npm publish *'] }, mode: 'auto-in-sandbox', isolation: 'vm' })).toMatchObject({ action: 'deny', reason: 'Denied by your rule "npm publish *".' })
     expect(testCommand('npm test', { rules, mode: 'ask', isolation: 'vm' })).toMatchObject({ action: 'allow', commands: ['npm test'] })
     expect(testCommand('echo $(id)', { rules, mode: 'ask-unless-safe', isolation: 'vm' })).toMatchObject({ action: 'ask', commands: null, unparsed: expect.any(String) })
+  })
+})
+
+// ---- specs/agent-shell-v3.md 3.3, V4a, Y6: git write subcommands are refused before they run ----
+describe('v3 Y6: git writes refused up front', () => {
+  const WRITES = ['add', 'commit', 'checkout', 'switch', 'restore', 'reset', 'merge', 'rebase', 'stash', 'tag', 'cherry-pick', 'am', 'apply', 'clean', 'rm', 'mv', 'pull', 'push', 'fetch', 'remote', 'config', 'worktree', 'gc', 'prune', 'update-ref', 'init', 'clone']
+  const base = { rules: { deny: [], ask: [], allow: ['git *'] }, mode: 'auto-in-sandbox' as const, isolation: 'vm' as const, bypassAll: true, trusted: true }
+  const chat = (sub: string) => `git ${sub} is not run in the sandbox: it would not reach your repository. Use the git_commit tool.`
+
+  it('each write subcommand, alone and in a && b, is denied with the fixed text; bypass, trust, allow rules and modes cannot override', () => {
+    for (const sub of WRITES) {
+      expect(decide({ ...base, command: `git ${sub} x` })).toMatchObject({ action: 'deny', source: 'git-write', reason: chat(sub) })
+      expect(decide({ ...base, command: `ls && git ${sub} x` })).toMatchObject({ action: 'deny', reason: chat(sub) })
+    }
+    expect(decide({ ...base, command: 'git branch new-feature' })).toMatchObject({ action: 'deny', reason: chat('branch') })
+  })
+
+  it('global options before the subcommand, wrappers and a path to git are seen; an unparsed command with visible git words too', () => {
+    expect(decide({ ...base, command: 'git -C sub -c a=b commit -m x' }).reason).toBe(chat('commit'))
+    expect(decide({ ...base, command: 'env FOO=1 git push' }).reason).toBe(chat('push'))
+    expect(decide({ ...base, command: '/usr/bin/git reset --hard' }).reason).toBe(chat('reset'))
+    expect(decide({ ...base, command: 'echo $(date) && git commit -m x' })).toMatchObject({ action: 'deny', reason: chat('commit') })
+  })
+
+  it('the worker text names the run panel', () => {
+    expect(decide({ ...base, surface: 'worker', command: 'git commit -m x' }).reason).toBe("git commit is not run in the sandbox: it would not reach your repository. The user commits from the run's changes panel.")
+  })
+
+  it('read subcommands are not refused: status, diff, log, show, rev-parse, ls-files, branch without arguments', () => {
+    for (const c of ['git status', 'git diff HEAD', 'git log -1', 'git show HEAD', 'git rev-parse HEAD', 'git ls-files', 'git branch']) {
+      expect(decide({ ...base, bypassAll: false, trusted: false, rules: { deny: [], ask: [], allow: [] }, mode: 'ask-unless-safe', command: c })).toMatchObject({ action: 'allow', source: 'safe-list' })
+    }
   })
 })

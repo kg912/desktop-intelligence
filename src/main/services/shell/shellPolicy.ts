@@ -78,6 +78,9 @@ export function controlFileDenyGlobs(root: string): string[] {
     // Not `/**`: srt strips a trailing `/**` from denyWrite entries (removeTrailingGlobSuffix), which turned this into
     // a regex for the hooks folder alone and let a hook file be written (found by the real-sandbox X23 test, row 542).
     `${git}/**/${ci('hooks')}/**/*`,
+    // v3 V4, V15: nothing inside a git folder is written by the shell (HEAD, refs, objects, index): commits are the
+    // host's git_commit, never the agent's.
+    `${git}/**/*`,
     `${claude}.${ci('json')}`,
     `${claude}.${ci('local')}.${ci('json')}`,
   ]
@@ -108,6 +111,8 @@ export function buildShellSpec(i: ShellPolicyInput): SandboxRunSpec {
       TMPDIR: i.scratch,
       GIT_CONFIG_GLOBAL: `${i.scratch}/gitconfig`,
       GIT_TERMINAL_PROMPT: '0',
+      // v3 V4c: git status and friends never write the index.
+      GIT_OPTIONAL_LOCKS: '0',
       CI: '1',
       npm_config_cache: `${i.scratch}/.npm`,
       PIP_CACHE_DIR: `${i.scratch}/.pip`,
@@ -226,7 +231,7 @@ export function buildShellPolicy(i: ShellPolicyV2Input): ShellPolicy {
     scratch: i.scratch,
     network: { mode: i.network, hosts },
     env: i.isolation === 'vm'
-      ? { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: VM_GUEST_HOME, TMPDIR: '/tmp', LANG: 'C.UTF-8', TERM: 'dumb', CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', GIT_CONFIG_GLOBAL: `${VM_GUEST_HOME}/.gitconfig` }
+      ? { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: VM_GUEST_HOME, TMPDIR: '/tmp', LANG: 'C.UTF-8', TERM: 'dumb', CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', GIT_CONFIG_GLOBAL: `${VM_GUEST_HOME}/.gitconfig`, GIT_OPTIONAL_LOCKS: '0' }
       : {},
     limits: {
       cpus: clamp(lim.cpus, 1, 4, 2),

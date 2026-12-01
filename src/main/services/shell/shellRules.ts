@@ -27,11 +27,13 @@ export interface DecideInput {
   isolation: ShellIsolation
   bypassAll: boolean
   trusted: boolean
+  /** Who asks: the refusal text of a git write names git_commit (chat) or the run's changes panel (worker). */
+  surface?: 'chat' | 'worker'
 }
 
 export interface Decision {
   action: 'deny' | 'ask' | 'allow'
-  source: 'deny-rule' | 'ask-rule' | 'allow-rule' | 'chat-allow' | 'bypass' | 'trust' | 'safe-list' | 'mode'
+  source: 'git-write' | 'deny-rule' | 'ask-rule' | 'allow-rule' | 'chat-allow' | 'bypass' | 'trust' | 'safe-list' | 'mode'
   reason: string
   rule?: string
   /** Why the parser did not accept the command, when it did not. */
@@ -72,10 +74,42 @@ function conservativeHit(patterns: string[], parsed: SimpleCommand[] | null, tex
 
 const outer = (c: SimpleCommand) => [...c.assignments, ...c.words].join(' ')
 
+// ---- v3 V4a: git subcommands that write a repository never run in the sandbox (it would not reach the user's). ----
+const GIT_WRITE = new Set(['add', 'commit', 'checkout', 'switch', 'restore', 'reset', 'merge', 'rebase', 'stash', 'tag', 'cherry-pick', 'am', 'apply', 'clean', 'rm', 'mv', 'pull', 'push', 'fetch', 'remote', 'config', 'worktree', 'gc', 'prune', 'update-ref', 'init', 'clone'])
+/** git's global options that take a value, so the subcommand is the first word after them. */
+const GIT_OPT_ARG = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env', '--super-prefix'])
+
+/** The write subcommand `words` (a git invocation) runs, or null. `branch` writes only with arguments. */
+function gitWrite(words: string[]): string | null {
+  if (words[0] !== 'git' && !words[0]?.endsWith('/git')) return null
+  let k = 1
+  while (k < words.length && words[k].startsWith('-')) k += GIT_OPT_ARG.has(words[k]) ? 2 : 1
+  const sub = words[k]
+  if (!sub) return null
+  if (sub === 'branch') return words.length > k + 1 ? sub : null
+  return GIT_WRITE.has(sub) ? sub : null
+}
+
+function gitWriteHit(parsed: SimpleCommand[] | null, text: string): string | null {
+  if (parsed) {
+    for (const c of parsed) for (const f of c.forms) { const sub = gitWrite(f); if (sub) return sub }
+    return null
+  }
+  const w = visibleWords(text)
+  for (let i = 0; i < w.length; i++) { const sub = gitWrite(w.slice(i)); if (sub) return sub }
+  return null
+}
+
 export function decide(i: DecideInput): Decision {
   const p = parseCommand(i.command)
   const parsed = p.kind === 'parsed' ? p.commands : null
   const unparsed = p.kind === 'unparsed' ? { unparsed: p.reason } : {}
+  // First, before rules, bypass and trust: nothing can let a git write run in the sandbox (v3 3.3).
+  const git = gitWriteHit(parsed, i.command)
+  if (git) {
+    const where = i.surface === 'worker' ? "The user commits from the run's changes panel." : 'Use the git_commit tool.'
+    return { action: 'deny', source: 'git-write', reason: `git ${git} is not run in the sandbox: it would not reach your repository. ${where}`, ...unparsed }
+  }
   const deny = conservativeHit([...i.rules.deny, ...(i.agentRules?.deny ?? [])], parsed, i.command)
   if (deny) return { action: 'deny', source: 'deny-rule', rule: deny, reason: `Denied by your rule "${deny}".`, ...unparsed }
   if (i.bypassAll) return { action: 'allow', source: 'bypass', reason: 'Bypass-all is on for this chat.', ...unparsed }

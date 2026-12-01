@@ -94,15 +94,18 @@ describe.skipIf(!ON)('vm: VmShellBackend through ShellService', () => {
   }, 120_000)
 
   it('X1 and X26: changes reach the real folder only through apply; control files and links out are refused; git outside runs nothing', async () => {
-    const r = await run(`echo changed > src/a.ts; echo new > src/b.ts; git config core.fsmonitor "touch ${join(base, 'ESCAPED')}"; printf '#!/bin/sh\\ntouch ${join(base, 'ESCAPED2')}\\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit; ln -s /etc/passwd pw; mkfifo ff; echo s > suid; chmod 4755 suid; printf '#!/bin/sh\\n' > run.sh; chmod 755 run.sh; echo done`)
+    // v3 V4b: the root's .git is read-only in the guest, so its config and hooks cannot even be written there; the
+    // apply filter for control files is exercised through a nested repository (not mounted read-only).
+    const r = await run(`echo changed > src/a.ts; echo new > src/b.ts; git config core.fsmonitor "touch ${join(base, 'ESCAPED')}"; printf '#!/bin/sh\\ntouch ${join(base, 'ESCAPED2')}\\n' > .git/hooks/pre-commit; git init -q n && git -C n config core.fsmonitor "touch ${join(base, 'ESCAPED')}" && printf '#!/bin/sh\\ntouch ${join(base, 'ESCAPED2')}\\n' > n/.git/hooks/pre-commit; ln -s /etc/passwd pw; mkfifo ff; echo s > suid; chmod 4755 suid; printf '#!/bin/sh\\n' > run.sh; chmod 755 run.sh; echo done`)
     expect(r.text).toContain('[applied to')
-    expect(r.text).toContain('[refused: .git/config (git configuration, hooks and Claude Code settings are never applied)]')
-    expect(r.text).toContain('[refused: .git/hooks/pre-commit')
+    expect(r.text).toMatch(/could not lock config file|Read-only file system/)
+    expect(r.text).toContain('[refused: n/.git/config (git configuration, hooks and Claude Code settings are never applied)]')
+    expect(r.text).toContain('[refused: n/.git/hooks/pre-commit')
     expect(r.text).toContain('[refused: ff (not a regular file or symlink)]')
     expect(r.text).toContain('[refused: suid (has setuid or setgid bits)]')
     expect(readFileSync(join(real(), 'src', 'a.ts'), 'utf8')).toBe('changed\n')
     expect(readFileSync(join(real(), 'src', 'b.ts'), 'utf8')).toBe('new\n')
-    expect([existsSync(join(real(), 'pw')), existsSync(join(real(), 'ff')), existsSync(join(real(), 'suid')), existsSync(join(real(), '.git', 'hooks', 'pre-commit'))]).toEqual([false, false, false, false])
+    expect([existsSync(join(real(), 'pw')), existsSync(join(real(), 'ff')), existsSync(join(real(), 'suid')), existsSync(join(real(), '.git', 'hooks', 'pre-commit')), existsSync(join(real(), 'n', '.git'))]).toEqual([false, false, false, false, false])
     expect(statSync(join(real(), 'run.sh')).mode & 0o777).toBe(0o755)
     execFileSync('git', ['-C', real(), 'status', '--short'])
     expect([existsSync(join(base, 'ESCAPED')), existsSync(join(base, 'ESCAPED2'))]).toEqual([false, false])

@@ -265,13 +265,15 @@ export class ShellTools {
       isolation,
       bypassAll: layers.bypassAll,
       trusted: layers.trusted,
+      surface: isAgent(scope) ? 'worker' : 'chat',
     })
     this.d.trace?.({
       type: 'shell_decision', scope: policy.scope, agentId: agentOf(policy.scope), ...(o.callId ? { callId: o.callId } : {}), action: decision.action, source: decision.source,
       ...(decision.rule ? { rule: decision.rule } : {}), ...(decision.unparsed ? { unparsed: decision.unparsed } : {}), mode: policy.approval.mode, isolation, command, policyHash: policy.hash,
     })
     let note = ''
-    if (decision.action === 'deny') return deny(`${decision.reason} Do not retry this command.`)
+    // A git write is refused by policy, not denied by a person: a worker sees a tool error (v3 V14).
+    if (decision.action === 'deny') return decision.source === 'git-write' ? { ok: false, text: `${decision.reason} Do not retry this command.` } : deny(`${decision.reason} Do not retry this command.`)
     if (terminal) {
       if (isolation !== 'vm') return { ok: false, text: 'Terminals are not available on the Seatbelt profile.' }
       // D15: opening a terminal always asks, because what is typed into it is not seen command by command.

@@ -58,6 +58,7 @@ describe('buildShellPolicy (3.2.1)', () => {
         GIT_TERMINAL_PROMPT: '0',
         NO_COLOR: '1',
         GIT_CONFIG_GLOBAL: '/home/agent/.gitconfig',
+        GIT_OPTIONAL_LOCKS: '0',
       },
       limits: { cpus: 2, memoryMb: 2048, pids: 1024, diskMb: 4096, commandTimeoutMs: 120_000, maxJobs: 4, maxPty: 2 },
       blockedNames: ['.env*', '*.pem'],

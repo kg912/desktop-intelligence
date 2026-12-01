@@ -89,8 +89,8 @@ describe('decision order (3.3) in single chat', () => {
   })
 
   it('a deny rule denies without a dialog, also under bypass-all; bypass-all skips the dialog otherwise', async () => {
-    const { tools, dialogs } = setup({ settings: { shellRules: { deny: ['git push *'], ask: [], allow: [] } }, bypass: true })
-    expect(await tools.call('bash', { command: 'git push origin', description: 'Push' }, chat)).toEqual({ ok: false, denied: true, text: 'Denied by your rule "git push *". Do not retry this command.' })
+    const { tools, dialogs } = setup({ settings: { shellRules: { deny: ['npm publish *'], ask: [], allow: [] } }, bypass: true })
+    expect(await tools.call('bash', { command: 'npm publish x', description: 'Publish' }, chat)).toEqual({ ok: false, denied: true, text: 'Denied by your rule "npm publish *". Do not retry this command.' })
     expect((await tools.call('bash', { command: 'echo ok', description: 'Echo' }, chat)).ok).toBe(true)
     expect(dialogs).toEqual([])
   })

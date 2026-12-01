@@ -62,7 +62,7 @@ describe('W1: the incident of 2026-12-01', () => {
     expect((r as { isError?: boolean }).isError).toBeFalsy()
   })
 
-  it.fails('Y6: a guest git commit is refused before it runs, naming git_commit', async () => {
+  it('Y6: a guest git commit is refused before it runs, naming git_commit', async () => {
     const { tools, vm } = setup({ askBeforeEdit: false })
     const r = await tools.call('bash', { command: 'git add -A && git commit -m "docs"', description: 'Commit' }, { chatId: 'c1' })
     expect(r.text).toBe('git add is not run in the sandbox: it would not reach your repository. Use the git_commit tool. Do not retry this command.')
@@ -99,5 +99,13 @@ describe('W1: the incident of 2026-12-01', () => {
     const bridge = createWorkerShellBridge({ tools, authorize: () => ({ trusted: true }) })
     const r = await bridge.call('bash', { command: 'leak', description: 'Write' }, { chatId: 'c1', runId: 'r1', agentId: 'a1', role: 'coder', model: 'm', requirePermissions: false, hitlTimeoutMs: 1000, writes: [join(base, 'repo')] })
     expect(r).toMatchObject({ approved: true, isError: true })
+  })
+
+  it('Y6/Y13 (worker): a git commit gets the run-panel refusal as a tool error, and nothing runs', async () => {
+    const { tools, vm } = setup({ askBeforeEdit: false })
+    const bridge = createWorkerShellBridge({ tools, authorize: () => ({ trusted: true }) })
+    const r = await bridge.call('bash', { command: 'git commit -am "x"', description: 'Commit' }, { chatId: 'c1', runId: 'r1', agentId: 'a1', role: 'coder', model: 'm', requirePermissions: false, hitlTimeoutMs: 1000, writes: [join(base, 'repo')] })
+    expect(r).toEqual({ approved: true, isError: true, text: "git commit is not run in the sandbox: it would not reach your repository. The user commits from the run's changes panel. Do not retry this command." })
+    expect(vm.commands).toEqual([])
   })
 })

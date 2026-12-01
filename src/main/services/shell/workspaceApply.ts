@@ -48,8 +48,11 @@ const BANNER_LIST = 10
  * Refused, failed or declined: one error line (the result is a tool error). Policy: one line per root (per path for a
  * write-set limit inside a writable root, V14); not an error. Git internals have their own banner (V4d).
  */
-export function applyBanner(reached: ReachedDisk, roots: Pick<ShellRoot, 'realPath' | 'access'>[]): { lines: string[]; isError: boolean } {
+export function applyBanner(reached: ReachedDisk, roots: Pick<ShellRoot, 'realPath' | 'access'>[], surface: 'chat' | 'worker' = 'chat'): { lines: string[]; isError: boolean } {
   const lines: string[] = []
+  if (reached.some((r) => r.paths.some((p) => p.outcome === 'policy' && p.why === 'git'))) {
+    lines.push(surface === 'worker' ? "[git ran on the sandbox copy; your repository is unchanged; the user commits from the run's changes panel.]" : '[git ran on the sandbox copy; your repository is unchanged. Commits are made with git_commit.]')
+  }
   const bad = reached.flatMap((r) => r.paths.filter((p) => p.outcome === 'refused' || p.outcome === 'failed' || p.outcome === 'declined').map((p) => ({ at: join(r.root, p.path), why: p.outcome === 'declined' ? DECLINED[p.why] : (p as { why: string }).why })))
   if (bad.length) {
     const listed = bad.slice(0, BANNER_LIST).map((b) => `${b.at} (${b.why})`).join(', ') + (bad.length > BANNER_LIST ? `, and ${bad.length - BANNER_LIST} more` : '')

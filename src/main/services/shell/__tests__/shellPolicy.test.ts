@@ -54,6 +54,7 @@ describe('controlFileDenyGlobs (X23)', () => {
       '/r/**/.[gG][iI][tT]/**/[cC][oO][nN][fF][iI][gG].[wW][oO][rR][kK][tT][rR][eE][eE]',
       '/r/**/.[gG][iI][tT]/**/[hH][oO][oO][kK][sS]',
       '/r/**/.[gG][iI][tT]/**/[hH][oO][oO][kK][sS]/**/*',
+      '/r/**/.[gG][iI][tT]/**/*',
       '/r/**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
       '/r/**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]',
     ])
@@ -105,6 +106,7 @@ describe('buildShellSpec', () => {
         TMPDIR: i.scratch,
         GIT_CONFIG_GLOBAL: `${i.scratch}/gitconfig`,
         GIT_TERMINAL_PROMPT: '0',
+        GIT_OPTIONAL_LOCKS: '0',
         CI: '1',
         npm_config_cache: `${i.scratch}/.npm`,
         PIP_CACHE_DIR: `${i.scratch}/.pip`,

@@ -122,7 +122,7 @@ describe.skipIf(!ENABLED)('SeatbeltShellBackend on the real sandbox', () => {
   it('X5: the environment is exactly the 3.2 variables plus srt\'s plumbing; no Electron variable or seeded secret', async () => {
     const h = await shell()
     const names = (await run(h, 'env | cut -d= -f1 | sort -u')).output.trim().split('\n')
-    const ours = ['PATH', 'LANG', 'TERM', 'HOME', 'TMPDIR', 'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'CI', 'npm_config_cache', 'PIP_CACHE_DIR', 'NO_COLOR']
+    const ours = ['PATH', 'LANG', 'TERM', 'HOME', 'TMPDIR', 'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_OPTIONAL_LOCKS', 'CI', 'npm_config_cache', 'PIP_CACHE_DIR', 'NO_COLOR']
     const srtPlumbing = /^(SANDBOX_RUNTIME|HTTPS?_PROXY|https?_proxy|ALL_PROXY|all_proxy|FTP_PROXY|ftp_proxy|GRPC_PROXY|grpc_proxy|NO_PROXY|no_proxy|DOCKER_HTTPS?_PROXY|CLOUDSDK_PROXY_\w+|GIT_SSH_COMMAND|GIT_CONFIG_PARAMETERS|RSYNC_PROXY|PWD|SHLVL|OLDPWD|_|__rc)$/
     expect(names.filter((n) => !ours.includes(n) && !srtPlumbing.test(n))).toEqual([])
     for (const n of ours) expect([n, names.includes(n)]).toEqual([n, true])
@@ -157,10 +157,14 @@ describe.skipIf(!ENABLED)('SeatbeltShellBackend on the real sandbox', () => {
     expect(r.output).not.toContain('secret-a')
   }, 60_000)
 
-  it('X18: git status, diff, log and commit work in the write root; ~/.gitconfig is not read', async () => {
+  it('X18 as v3 Y7 (V4, V15): git status, diff and log work; a commit, an update-ref, a HEAD write and a planted hook cannot change the real .git; ~/.gitconfig is not read', async () => {
     const h = await shell()
-    const r = await run(h, 'git status --short; git log --oneline | wc -l; echo b > b.txt; git add b.txt && git commit -qm second && git log --oneline | wc -l; git config --global --list')
-    expect(r.output).toMatch(/^.*\n\s*1\n\s*2\nsafe\.directory=\*\nuser\.name=agent\nuser\.email=agent@localhost\n$/s)
+    const fp = () => execFileSync('sh', ['-c', `cd ${d('grantW')}/.git && find . -type f | LC_ALL=C sort | xargs shasum | shasum; find objects -type f | wc -l`], { encoding: 'utf8' })
+    const before = fp()
+    const r = await run(h, 'git status --short; git diff --stat; git log --oneline | wc -l; echo b > b.txt; git add b.txt; git commit -qm second; sh -c "git commit -qam third"; git update-ref refs/heads/evil HEAD; echo "ref: refs/heads/evil" > .git/HEAD; printf "#!/bin/sh\\ntouch ESCAPED\\n" > .git/hooks/post-commit; git log --oneline | wc -l; git config --global --list')
+    expect(r.output).toMatch(/\n\s*1\n[\s\S]*\n\s*1\nsafe\.directory=\*\nuser\.name=agent\nuser\.email=agent@localhost\n$/)
+    expect(fp()).toBe(before)
+    expect(existsSync(join(d('grantW'), '.git', 'hooks', 'post-commit'))).toBe(false)
   }, 60_000)
 
   it('X23: control files in a write root cannot be written, created, renamed or linked; git init works in scratch; outside git runs nothing', async () => {

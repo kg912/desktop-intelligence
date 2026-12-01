@@ -66,7 +66,13 @@ describe('applyBanner (exact forms)', () => {
     expect(applyBanner(many, [R('/r', 'write')]).lines[0]).toMatch(/^\[13 changes were NOT saved to your folder: \/r\/f0 \(x\), .*\/r\/f9 \(x\), and 3 more\. Fix the cause or use fs_edit\.\]$/)
     expect(applyBanner([{ root: '/r', mode: 'saved', paths: [{ path: 'a', outcome: 'saved', kind: 'created' }] }], [R('/r', 'write')])).toEqual({ isError: false, lines: [] })
     expect(applyBanner([{ root: '/r', mode: 'direct', paths: [] }], [R('/r', 'write')])).toEqual({ isError: false, lines: [] })
-    expect(applyBanner([{ root: '/r', mode: 'saved', paths: [{ path: '.git/HEAD', outcome: 'policy', why: 'git' }] }], [R('/r', 'write')]).lines).toEqual([])
+  })
+
+  it('V4d: changes under a guest .git give the guest-git banner first (chat and worker wording); not an error', () => {
+    const git: ReachedDisk = [{ root: '/r', mode: 'saved', paths: [{ path: 'sub/.git/HEAD', outcome: 'policy', why: 'git' }, { path: '.env', outcome: 'refused', why: 'x' }] }]
+    expect(applyBanner(git, [R('/r', 'write')]).lines[0]).toBe('[git ran on the sandbox copy; your repository is unchanged. Commits are made with git_commit.]')
+    expect(applyBanner(git, [R('/r', 'write')], 'worker').lines[0]).toBe("[git ran on the sandbox copy; your repository is unchanged; the user commits from the run's changes panel.]")
+    expect(applyBanner([{ root: '/r', mode: 'saved', paths: [{ path: '.git/HEAD', outcome: 'policy', why: 'git' }] }], [R('/r', 'write')])).toEqual({ isError: false, lines: ['[git ran on the sandbox copy; your repository is unchanged. Commits are made with git_commit.]'] })
   })
 })
 
