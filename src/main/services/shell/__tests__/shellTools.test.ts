@@ -77,7 +77,8 @@ describe('decision order (3.3) in single chat', () => {
     const { tools, dialogs, app } = setup({ answers: [yes] })
     const r = await tools.call('bash', { command: 'echo hi; ls', description: 'List' }, chat)
     expect(dialogs).toEqual([{ kind: 'command', chatId: 'c1', timeoutMs: 60_000, args: { command: 'echo hi; ls', description: 'List', isolation: 'vm', network: 'none', writeScope: [app], decidedBy: 'Asks before every command.', pattern: null } }])
-    expect(r).toMatchObject({ ok: true, text: 'exit 0 in /work/app\nhi; ls\n' })
+    // The first result of a scope starts with the workspace map (v3 V6).
+    expect(r).toMatchObject({ ok: true, text: '[/work/app: files read and edit | shell changes are saved here]\n[network is off]\nexit 0 in /work/app\nhi; ls\n' })
   })
 
   it('a denial returns the user note to the model and runs nothing; an unanswered dialog is a denial', async () => {
@@ -109,7 +110,8 @@ describe('decision order (3.3) in single chat', () => {
     const { tools, vm } = setup({ settings: { shellApproval: 'auto-in-sandbox' } })
     await tools.call('bash', { command: 'cd /tmp', description: 'cd' }, chat)
     const r = await tools.call('bash', { command: 'pwd', description: 'pwd', restart: true }, chat)
-    expect([r.text, vm.starts.length]).toEqual(['exit 0 in /work/app\n/work/app\n', 2])
+    // restart ends the scope, so the fresh one starts with the workspace map again (v3 V6).
+    expect([r.text, vm.starts.length]).toEqual(['[/work/app: files read and edit | shell changes are saved here]\n[network is off]\nexit 0 in /work/app\n/work/app\n', 2])
   })
 
   it('missing or malformed arguments are refused plainly before anything else', async () => {

@@ -60,7 +60,7 @@ describe('a job', () => {
   it('starts after the usual approval (the dialog says background), then output and kill never prompt', async () => {
     const { tools, dialogs } = setup({ shellApproval: 'ask' })
     const r = await tools.call('bash', { command: 'npm run dev', description: 'Dev server', background: true }, chat)
-    expect(r.text).toBe('Started job j1 (Dev server). Read its output with bash_output { "job_id": "j1" }; stop it with bash_kill.\n')
+    expect(r.text).toBe('[/work/app: files read and edit | shell changes are saved here]\n[network is off]\nStarted job j1 (Dev server). Read its output with bash_output { "job_id": "j1" }; stop it with bash_kill.\n')
     expect(dialogs.map((d) => [d.kind, (d.args as { background?: boolean }).background])).toEqual([['command', true]])
     expect((await tools.call('bash_output', { job_id: 'j1' }, chat)).text).toBe('job j1: running; next cursor 18\nlistening on 3000\n')
     expect((await tools.call('bash_output', { job_id: 'j1' }, chat)).text).toBe('job j1: running; next cursor 18\n(no new output)\n')

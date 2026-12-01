@@ -102,8 +102,9 @@ describe('Y3 and Y5 through the service and the tool', () => {
   it('Y5: everything saved has no banner (first line is the exit line); Seatbelt writable roots have none either', async () => {
     const w = world(writes({ 'ok.txt': 'x\n' }))
     const r = await w.tools.call('bash', { command: 'write', description: 'Write' }, { chatId: 'c1' })
-    expect(r.text.split('\n')[0]).toBe('exit 0 in /work/app')
-    expect(r.isError).toBeUndefined()
+    // The first result starts with the workspace map (notes), never a banner.
+    expect(r.text.split('\n').slice(0, 3)).toEqual(['[/work/app: files read and edit | shell changes are saved here]', '[network is off]', 'exit 0 in /work/app'])
+    expect([r.isError, r.run?.banner]).toEqual([undefined, undefined])
     const sb = await w.shell.run(w.policy('seatbelt'), 'true', {})
     expect([sb.banner, /NOT saved|Nothing was written/.test(sb.text), sb.reachedDisk[0].mode]).toEqual([undefined, false, 'direct'])
   })

@@ -18,6 +18,7 @@ import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 import { JobTable, stripAnsi } from './JobTable'
 import type { PtyHandle } from './ShellBackend'
 import { NeedsRestart } from './VmShellBackend'
+import { describeWorkspace, realStageFacts, type StageFacts } from './workspaceMap'
 const fsp = rawFs.promises
 
 export const MAX_EXEC_CALLS_PER_AGENT = 60
@@ -60,6 +61,8 @@ export interface RunOptions {
   description?: string
   /** D15: open the command in a terminal of this scope's shell instead of running it. */
   pty?: { cols: number; rows: number }
+  /** v3 V6: put the workspace map at the top of a new scope's first result (jobs: background jobs are on). */
+  workspace?: { jobs: boolean }
 }
 
 export interface AppliedRoot { root: string; created: string[]; modified: string[]; deleted: string[] }
@@ -241,6 +244,7 @@ export class ShellService {
         await fsp.rm(scope.dir, { recursive: true, force: true })
         throw e
       }
+      if (o.workspace) pre.push(...describeWorkspace(policy, this.stageFacts(scope), o.workspace).map((l) => `[${l}]`))
     }
     if (slot) scope.hasSlot = true
     if (scope.idle) { clearTimeout(scope.idle); scope.idle = null }
@@ -312,6 +316,14 @@ export class ShellService {
     const b = applyBanner(r.reachedDisk, policy.roots)
     if (!b.lines.length) return r
     return { ...r, text: `${b.lines.join('\n')}\n${r.text}`, banner: b.lines, ...(b.isError ? { isError: true as const } : {}) }
+  }
+
+  /** VM: from each copy's manifest; Seatbelt (no copy): the real folders. */
+  private stageFacts(scope: Scope): StageFacts {
+    if (scope.policy.isolation !== 'vm') return realStageFacts(scope.policy)
+    const out: StageFacts = {}
+    for (const [real, st] of scope.staged) out[real] = { packageJson: st.copy.has('package.json'), nodeModules: [...st.copy.keys()].some((k) => k.startsWith('node_modules/')) }
+    return out
   }
 
   private stageOptions(p: ShellPolicy): StageOptions {

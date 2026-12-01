@@ -307,6 +307,7 @@ export class ShellTools {
       ...(typeof args.timeout_ms === 'number' ? { timeoutMs: args.timeout_ms } : {}),
       ...io,
       askGate: this.gateAsker(scope),
+      workspace: { jobs: s.shellBackground },
       ...(journal ? { journal } : {}),
       ...(background ? { background: true, description } : {}),
     })
