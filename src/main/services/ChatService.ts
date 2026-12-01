@@ -59,7 +59,7 @@ import { FsToolError, MAX_FETCH_CALLS_PER_AGENT } from "./fs/FsToolService";
 import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./web/WebFetchService";
 import { randomUUID } from "crypto";
 import { shellTools } from "./shell/shellInstance";
-import { SHELL_TOOL_NAMES } from "./shell/shellTools";
+import { SHELL_TOOL_NAMES, fsSchemasWithShell } from "./shell/shellTools";
 import {
   LineFramer, MAX_IDENTICAL_CALLS, MAX_RETRIES, MAX_TOOL_ROUNDS, STALL_FIRST_BYTE_MS, STALL_IDLE_MS,
   backoffMs, classifyHttpFailure, decideStreamEnd, emptyOutcome, type AbortSource, type EndReason,
@@ -1779,7 +1779,7 @@ export class ChatService {
             ...(webFetchOn ? [WEB_FETCH_TOOL] : []),
             TICKER_TOOL,
             STOCK_CHART_TOOL,
-            ...fsToolService.getToolSchemas(payload.chatId ?? ""),
+            ...(shellSchemas.length ? fsSchemasWithShell(fsToolService.getToolSchemas(payload.chatId ?? "")) : fsToolService.getToolSchemas(payload.chatId ?? "")),
             ...shellSchemas,
             ...activeMcpTools(mcpTools, deferMcp, deferMcp ? loadedMcpNow() : new Set<string>()),
             ...(deferMcp ? [LOAD_TOOLS_TOOL] : []),
