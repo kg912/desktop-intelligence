@@ -3,9 +3,8 @@
 Edited in place after every unit (unlike `progress.md`). Status: `todo`, `doing`, `done`, `waiting` (a dependency is
 blocked), `blocked-interrupted`, `blocked-decision`. Baseline: version 3.4.95 (CLAUDE.md rewrite, progress row 573).
 
-Mockups: screens 1 to 3 of `specs/designs/agent-shell-v3-mockups.html` approved by the user 2026-12-01. **Screen 4
-(multi-agent and the run commit panel) is not yet approved**: W18 and W19 stay `blocked-decision` until the user says so
-(change them to `todo`, or say so in the resume message).
+Mockups: all four screens of `specs/designs/agent-shell-v3-mockups.html` approved by the user 2026-12-01 (screen 4 is
+multi-agent and the run commit panel). No unit is waiting on a decision.
 
 | Unit | Status | Commit | Note |
 |---|---|---|---|
@@ -26,8 +25,8 @@ Mockups: screens 1 to 3 of `specs/designs/agent-shell-v3-mockups.html` approved 
 | W15 | todo | | shellResult view model |
 | W16 | todo | | ShellBlock, grouping, gallery |
 | W17 | todo | | ShellPane drawer |
-| W18 | blocked-decision | | Needs user approval of mockup screen 4 |
-| W19 | blocked-decision | | Needs user approval of mockup screen 4 |
+| W18 | todo | | Mockup screen 4 approved by the user 2026-12-01 |
+| W19 | todo | | Mockup screen 4 approved by the user 2026-12-01 |
 | W20 | todo | | Copy sweep |
 | W21 | todo | | Incident replay, CDP motion check, packaged smoke |
 | W22 | todo | | Close-out, CLAUDE.md shell sections |
