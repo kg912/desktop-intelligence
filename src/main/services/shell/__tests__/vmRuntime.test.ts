@@ -66,3 +66,13 @@ describe('packaged: the SDK loads from app.asar.unpacked', () => {
     expect(unpackedEntry('/src/app/node_modules/microsandbox/dist/index.js')).toBe('/src/app/node_modules/microsandbox/dist/index.js')
   })
 })
+
+describe('user trees are read with original-fs under Electron (a *.asar file is a file, not a folder)', () => {
+  it('the modules that walk, copy, apply or delete in user folders take fs only through rawFs', () => {
+    for (const f of ['workspaceStage.ts', 'workspaceApply.ts', 'applyGate.ts', 'shellJournal.ts', 'ShellService.ts']) {
+      const src = readFileSync(join(__dirname, '..', f), 'utf8')
+      expect([f, /import \{[^}]*\b(promises|constants|\w+Sync)\b[^}]*\} from 'fs'/.test(src)]).toEqual([f, false])
+      expect(src).toContain("from './rawFs'")
+    }
+  })
+})

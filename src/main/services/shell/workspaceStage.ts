@@ -4,11 +4,13 @@
 // files are filtered when changes are applied back (workspaceApply.ts). Nothing here writes the real folder.
 // All I/O is async (a 20,000-file clone must not block the main process).
 
-import { constants, promises as fsp, type Stats } from 'fs'
+import type { Stats } from 'fs'
+import { rawFs } from './rawFs'
 import { execFile } from 'child_process'
 import { dirname, join, posix, relative, resolve, sep } from 'path'
 import { blockedNameMatcher } from '../../../shared/fsAccess'
 import { isInside } from '../fs/pathPolicy'
+const { constants, promises: fsp } = rawFs
 
 export interface Entry {
   kind: 'file' | 'symlink' | 'other'
@@ -60,11 +62,17 @@ export function excluded(rel: string, o: StageOptions): boolean {
   })
 }
 
+/** Runs `fn` over `items`, at most CONCURRENCY at once. On a failure nothing new starts, and it rejects with the first
+ * error only after every running call has settled (a caller's cleanup must not race writes still in flight). */
 async function pool<T>(items: T[], fn: (t: T) => Promise<void>): Promise<void> {
   let next = 0
+  let failed: { err: unknown } | null = null
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
-    while (next < items.length) await fn(items[next++])
+    while (!failed && next < items.length) {
+      try { await fn(items[next++]) } catch (err) { failed ??= { err } }
+    }
   }))
+  if (failed) throw (failed as { err: unknown }).err
 }
 
 const entryOf = (st: Stats, link?: string): Entry =>

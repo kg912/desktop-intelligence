@@ -2438,8 +2438,8 @@ export class ChatService {
                     query: uiLabel,
                     toolName: detectedName,
                     error: errMsg,
-                    // File tools: the pill names the file even when the call failed.
-                    ...(isMidFs ? { toolArgs: Object.fromEntries(Object.entries(detectedArgs).map(([k, v]) => { try { return [k, JSON.parse(v)]; } catch { return [k, v]; } })) } : {}),
+                    // File and shell tools: the pill or bash block names the file or command even when the call failed.
+                    ...(isMidFs || isMidShell ? { toolArgs: Object.fromEntries(Object.entries(detectedArgs).map(([k, v]) => { try { return [k, JSON.parse(v)]; } catch { return [k, v]; } })) } : {}),
                     ...(isMidBrave ? searchStartMeta : {}),
                   });
                 }
@@ -3089,8 +3089,8 @@ export class ChatService {
                     query: uiLabel,
                     toolName,
                     error: errMsg,
-                    // File tools: the pill names the file even when the call failed.
-                    ...(isFs ? { toolArgs: (() => { try { return JSON.parse(argsRaw || "{}"); } catch { return {}; } })() } : {}),
+                    // File and shell tools: the pill or bash block names the file or command even when the call failed.
+                    ...(isFs || isShell ? { toolArgs: (() => { try { return JSON.parse(argsRaw || "{}"); } catch { return {}; } })() } : {}),
                     ...(isBrave ? searchStartMeta : {}),
                   });
                 }

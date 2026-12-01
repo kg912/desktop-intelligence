@@ -6,11 +6,12 @@
 // "Undo this command" reverts only that call's entries, by the journal's existing rule.
 
 import { createHash } from 'crypto'
-import { promises as fsp } from 'fs'
+import { rawFs } from './rawFs'
 import { revertRun, type FsChangeJournal, type RestoreFn } from '../fs/FsChangeJournal'
 import type { ApplyJournal } from './applyGate'
 import type { ApplyResult } from './workspaceApply'
 import { join } from 'path'
+const fsp = rawFs.promises
 
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 const toolOf = (callId: string): string => `bash ${callId}`

@@ -5,7 +5,8 @@
 // then (4) the journal hook and (5) a temp-file-and-rename write. The apply gate for mass changes sits between
 // planApply and executeApply (applyGate.ts). Fail closed: anything this module cannot classify is refused.
 
-import { constants, promises as fsp, type Stats } from 'fs'
+import type { Stats } from 'fs'
+import { rawFs } from './rawFs'
 import { randomBytes } from 'crypto'
 import { dirname, join, resolve } from 'path'
 import { controlFileReason } from '../../../shared/controlFiles'
@@ -13,6 +14,7 @@ import { blockedNameMatcher } from '../../../shared/fsAccess'
 import { isInside } from '../fs/pathPolicy'
 import type { ShellRoot } from './shellPolicy'
 import { excluded, type Entry, type Manifest, type StagedRoot, type StageOptions } from './workspaceStage'
+const { constants, promises: fsp } = rawFs
 
 export const APPLY_LIMITS = { maxFileBytes: 50 * 1024 * 1024, maxTotalBytes: 500 * 1024 * 1024, maxFiles: 5000 }
 export type ApplyLimits = typeof APPLY_LIMITS

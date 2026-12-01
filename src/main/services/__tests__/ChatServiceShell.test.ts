@@ -120,4 +120,11 @@ describe('a bash call', () => {
     await send()
     expect(bodies()[1].messages.find((m: any) => m.role === 'tool').content).toBe('Denied by your rule "npm *". Do not retry this command.')
   })
+
+  it('a thrown error reaches the bash block with the command (not an empty "done" block)', async () => {
+    shellCall.mockRejectedValueOnce(new Error('Invalid package /x/app.asar'))
+    queue = [sse(toolCall('call_3', 'bash', { command: 'pwd', description: 'Where am I' }))]
+    await send()
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR).at(-1)).toMatchObject({ toolName: 'bash', error: 'Invalid package /x/app.asar', toolArgs: { command: 'pwd', description: 'Where am I' } })
+  })
 })

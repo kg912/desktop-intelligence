@@ -179,3 +179,21 @@ describe.skipIf(!process.env.DI_BUDGETS)('budgets (DI_BUDGETS=1)', () => {
     expect(med(busy)).toBeLessThanOrEqual(120)
   }, 120_000)
 })
+
+describe('a failed copy reports its own error, not the cleanup race', () => {
+  it('one unreadable file among many: the error is EACCES, and no copy is left', async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'stage-fail-')))
+    try {
+      const real = join(base, 'real')
+      mkdirSync(real)
+      writeFileSync(join(real, 'a-locked'), 'x')
+      execFileSync('chmod', ['000', join(real, 'a-locked')])
+      for (let d = 0; d < 40; d++) { mkdirSync(join(real, `d${d}`)); for (let i = 0; i < 100; i++) writeFileSync(join(real, `d${d}`, `f${i}`), 'x'.repeat(16384)) }
+      const copy = join(base, 'copies', 'real')
+      await expect(stageRoot(real, copy, { blockedNames: [], guestOnlyPaths: [], clone: false })).rejects.toMatchObject({ code: 'EACCES' })
+      expect(existsSync(copy)).toBe(false)
+    } finally {
+      execFileSync('chmod', ['-R', 'u+rwx', base]); rmSync(base, { recursive: true, force: true })
+    }
+  })
+})

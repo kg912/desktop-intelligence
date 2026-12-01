@@ -6,7 +6,7 @@
 // removes what a crash left. Approval is not decided here: the tool bridge decides and asks, then calls run().
 
 import { createHash } from 'crypto'
-import { promises as fsp } from 'fs'
+import { rawFs } from './rawFs'
 import { basename, join } from 'path'
 import type { ShellIsolation } from '../../../shared/agentTools'
 import type { ShellPolicy } from './shellPolicy'
@@ -18,6 +18,7 @@ import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 import { JobTable, stripAnsi } from './JobTable'
 import type { PtyHandle } from './ShellBackend'
 import { NeedsRestart } from './VmShellBackend'
+const fsp = rawFs.promises
 
 export const MAX_EXEC_CALLS_PER_AGENT = 60
 export const MAX_EXEC_CALLS_PER_RUN = 240

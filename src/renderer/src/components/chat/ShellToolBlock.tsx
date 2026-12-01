@@ -37,9 +37,11 @@ export function ShellToolBlock({ block }: { block: SearchBlock }) {
   const description = typeof args.description === 'string' ? args.description : block.query
   const view = parseShellResult(block.formattedContent ?? '')
   const ms = block.startedAt && block.endedAt ? block.endedAt - block.startedAt : null
-  const chip = statusChip(view.status, running, ms)
+  // A thrown tool error (phase "error") never produced a result: show it, not "done" over an empty body.
+  const errored = block.phase === 'error'
+  const chip = errored ? { text: 'failed', tone: 'warn' as const } : statusChip(view.status, running, ms)
   const failed = !running && (chip.tone === 'warn')
-  const output = running ? (block.liveOutput ?? '') : view.status.kind === 'refused' ? view.status.reason : view.output
+  const output = errored ? (block.error ?? '') : running ? (block.liveOutput ?? '') : view.status.kind === 'refused' ? view.status.reason : view.output
   const c = collapseOutput(output)
   const changed = view.applied.some((l) => !/: 0 created, 0 modified, 0 deleted$/.test(l))
   const chatId = useContext(ChatIdCtx)

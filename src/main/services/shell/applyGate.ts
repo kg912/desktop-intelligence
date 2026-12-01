@@ -5,10 +5,11 @@
 // dialog has the usual 5-minute auto-deny, which returns a denial).
 
 import { join } from 'path'
-import { promises as fsp } from 'fs'
+import { rawFs } from './rawFs'
 import type { ApplyGateThresholds } from './shellPolicy'
 import { executeApply, journalItems, type ApplyPlan, type ApplyResult, type ExecuteOptions, type JournalItem } from './workspaceApply'
 import { copyEntry, statEntry, type StagedRoot } from './workspaceStage'
+const fsp = rawFs.promises
 
 export interface GateSummary {
   root: string
