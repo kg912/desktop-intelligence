@@ -8,25 +8,25 @@ multi-agent and the run commit panel). No unit is waiting on a decision.
 
 | Unit | Status | Commit | Note |
 |---|---|---|---|
-| W1 | todo | | Reproduce the incident as failing tests; findings file |
-| W2 | todo | | PathOutcome / ReachedDisk, exhaustiveness property test |
-| W3 | todo | | Banner, isError, ChatService minimal diff |
-| W4 | todo | | Worker bridge isError to the sidecar tool-error path |
-| W5 | todo | | Workspace map and capability notes |
-| W6 | todo | | .git policy: spikes S1, S2; git write refusals; guard; banner |
-| W7 | todo | | GitCommitService and canary tests |
-| W8 | todo | | git_commit tool, dialog kind, wiring |
-| W9 | todo | | Routing block, tool descriptions, single-chat prompt, goldens |
-| W10 | todo | | Worker SHELL paragraph, RunRequest context, pytest, goldens |
-| W11 | todo | | Round-budget notice, both surfaces |
-| W12 | todo | | Observability events |
-| W13 | todo | | Multi-agent structured view transport and store |
-| W14 | todo | | useAccordion, CSS motion, reduced motion |
-| W15 | todo | | shellResult view model |
-| W16 | todo | | ShellBlock, grouping, gallery |
-| W17 | todo | | ShellPane drawer |
-| W18 | todo | | Mockup screen 4 approved by the user 2026-12-01 |
-| W19 | todo | | Mockup screen 4 approved by the user 2026-12-01 |
-| W20 | todo | | Copy sweep |
+| W1 | done | 3.4.97 | Cause: askBeforeEdit shown as read-only; guest .git reaching the host was v2 X18 by design (corrected in W2) |
+| W2 | done | 3.4.98 | PathOutcome/ReachedDisk; .git internals never applied; Y1 property test |
+| W3 | done | 3.4.99 | Banner first; isError; kept entries survive pulls |
+| W4 | done | 3.4.100 | Worker isError -> toolError; only denials are not approved |
+| W5 | done | 3.4.101 | describeWorkspace and notes; first result of a scope |
+| W6 | done | 3.4.102 | S1 passed (nested read-only .git mount); S2 passed; git write refusals; guest-git banner; Seatbelt .git deny |
+| W7 | done | 3.4.103 | GitCommitService; Y10/Y11 canaries |
+| W8 | done | 3.4.104 | git_commit tool, dialog in every mode; lazy load |
+| W9 | done | 3.4.105 | FILES AND THE SHELL block; cross-referenced descriptions; shell-on golden |
+| W10 | done | 3.4.106 | Worker block with per-step map; workers cannot commit |
+| W11 | done | 3.4.107 | Round notice at 70 % and cap - 2, both surfaces |
+| W12 | done | 3.4.108 | shell_apply_report and git_commit traces |
+| W13 | done | 3.4.109 | Worker views: per-run 2 MB store, IPC, useShellViews |
+| W14 | done | 3.4.110 | useAccordion and motion CSS |
+| W15 | done | 3.4.111 | View model; stderr merged (finding) |
+| W16 | done | 3.4.112 | ShellBlock, groups; ShellToolBlock removed |
+| W17 | done | 3.4.113 | ShellPane drawer |
+| W18 | done | 3.4.114 | Focus view renders ShellBlock from views |
+| W19 | done | 3.4.115 | Run changes panel and Commit… |
+| W20 | done | 3.4.116 | Copy sweep |
 | W21 | done | 3.4.118 | Y18 replay (VM+Seatbelt, chat+worker); CDP motion check all pass after two fixes; 200 blocks 75 ms; packaged smoke pass |
-| W22 | todo | | Close-out, CLAUDE.md shell sections |
+| W22 | done | 3.4.119 | Close-out and CLAUDE.md |

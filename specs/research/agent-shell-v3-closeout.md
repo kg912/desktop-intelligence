@@ -1,7 +1,7 @@
 # Agent shell v3: close-out (W22)
 
 Spec: `specs/agent-shell-v3.md`. State: `specs/research/shell-v3-goal-state.md`. Findings:
-`specs/research/agent-shell-v3-findings.md`. Units W1–W22 are committed (3.4.96 – 3.4.119, progress rows 574 – 596).
+`specs/research/agent-shell-v3-findings.md`. Units W1–W22 are committed (3.4.96 – 3.4.119, progress rows 574 – 597).
 The evidence was run on 2026-12-01 on the dev machine (Apple silicon):
 
 - `npm test`: 4,375 passed, 36 skipped (the skips are the `DI_VM` / `DI_BUDGETS` tests and Seatbelt-less skips).
