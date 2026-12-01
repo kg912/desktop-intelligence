@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shell block redesign - mockups</title>
+<style>
+:root{color-scheme:dark;--bg:#0f0f0f;--bg2:#141414;--bg3:#1a1a1a;--sf:#1c1c1c;--hv:#242424;--ac:#2a2a2a;--bd:#2d2d2d;--tx:#f5f5f5;--soft:#cfcfcf;--mute:#8b8b8b;--dim:#5a5a5a;--red:#dc2626;--redtx:#ff7571;--ok:#43cf8f;--amber:#e2a93b;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:32px 24px 80px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:44px 0 6px}
+.sub{color:var(--mute);margin:0 0 16px;max-width:760px}
+.wrap{max-width:1180px;margin:0 auto}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--bd);border-radius:12px;background:var(--bg2);overflow:hidden}
+.stage.split{grid-template-columns:minmax(0,1fr) 440px}
+.chat{padding:20px 22px;min-width:0}
+.msg{color:var(--soft);margin:0 0 12px}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:4px}
+/* block */
+.sb{border:1px solid var(--bd);border-radius:10px;background:var(--bg);margin:6px 0;overflow:hidden}
+.sb.failed{border-color:#5a1d1d}.sb.refused{border-color:#5a4616}
+.hd{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;min-height:38px}
+.hd:hover{background:var(--sf)}
+.ico{width:18px;height:18px;flex:none;color:var(--mute)}
+.ttl{flex:none;color:var(--soft);font-weight:500;max-width:46%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv{flex:1;min-width:0;font:12px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{font:11px var(--mono);padding:1px 7px;border-radius:999px;border:1px solid var(--bd);color:var(--mute);flex:none}
+.chip.ok{color:var(--ok);border-color:#1d4a38}.chip.err{color:var(--redtx);border-color:#5a1d1d}.chip.am{color:var(--amber);border-color:#5a4616}
+.chip.run{color:var(--amber);border-color:#5a4616}
+.chev{width:14px;height:14px;color:var(--dim);transition:transform .15s;flex:none}
+.sb.open .chev{transform:rotate(90deg)}
+.bd{display:none;border-top:1px solid var(--bd);overflow:hidden}.sb.open .bd{display:block}
+.pane{will-change:transform,opacity}
+.sec{padding:0}
+.sl{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);background:var(--bg2)}
+.sl .sp{flex:1}.sl button,.act{font:11px var(--mono);letter-spacing:0;text-transform:none;background:none;border:0;color:var(--mute);cursor:pointer;padding:2px 6px;border-radius:5px}
+.sl button:hover,.act:hover{background:var(--ac);color:var(--tx)}
+pre{margin:0;padding:10px 12px;font:12px/1.55 var(--mono);color:var(--soft);white-space:pre-wrap;word-break:break-word}
+.cmd pre{color:var(--tx);max-height:132px;overflow:auto}.cmd .p{color:var(--redtx)}
+.out pre{max-height:210px;overflow:auto;background:#0b0b0b}
+.out .stderr{color:var(--redtx)}
+.ft{display:flex;gap:12px;align-items:center;padding:6px 12px;border-top:1px solid var(--bd);font-size:12px;color:var(--mute);background:var(--bg2)}
+.ft .sp{flex:1}
+.grp{font-size:12px;color:var(--mute);padding:4px 2px}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--amber);animation:p 1.2s infinite}@keyframes p{50%{opacity:.25}}
+/* pane */
+.pane{border-left:1px solid var(--bd);background:var(--bg);display:flex;flex-direction:column;min-width:0;max-height:760px}
+.pane .top{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--bd)}
+.pane .top b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x{background:none;border:0;color:var(--mute);cursor:pointer;font-size:18px;line-height:1}
+.meta{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--bd)}
+.meta div{padding:8px 14px;font-size:11px;color:var(--mute)}.meta b{display:block;color:var(--soft);font:12px var(--mono);font-weight:400;margin-top:2px}
+.pane .scroll{overflow:auto;flex:1}
+.tabs{display:flex;gap:2px;padding:6px 10px;border-top:1px solid var(--bd);border-bottom:1px solid var(--bd);background:var(--bg2)}
+.tab{font:12px var(--mono);padding:3px 10px;border-radius:6px;color:var(--mute);cursor:pointer;border:0;background:none}
+.tab.on{background:var(--ac);color:var(--tx)}
+.ln{display:grid;grid-template-columns:38px 1fr;font:12px/1.55 var(--mono)}
+.ln i{color:var(--dim);text-align:right;padding-right:10px;font-style:normal;user-select:none}.ln span{color:var(--soft);white-space:pre-wrap;word-break:break-word}
+.ln.e span{color:var(--redtx)}
+.files{padding:6px 14px 12px}.files div{display:flex;gap:10px;font:12px var(--mono);padding:3px 0;color:var(--soft)}
+.files em{font-style:normal;width:92px;flex:none;white-space:nowrap}.ap{color:var(--ok)}.na{color:var(--amber)}
+.note{margin:8px 14px;padding:8px 10px;border:1px solid #5a4616;border-radius:8px;color:var(--amber);font-size:12px;background:#1a150a}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0 0;font-size:12px;color:var(--mute)}
+.spec{border:1px solid var(--bd);border-radius:10px;padding:14px 16px;background:var(--bg2);color:var(--soft);font-size:13px;margin-top:14px}
+.spec li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Shell block: redesign</h1>
+<p class="sub">Replaces the always-open block that mixes command and output. Same visual family as the search and fs blocks: one line when collapsed, command and output as separate sections when expanded, and a side pane for the full output. Click anything.</p>
+
+<h2>1. Collapsed by default, every state</h2>
+<p class="sub">One line each. The preview shows the command, not its output. Status is a chip, never a colour you have to infer. Consecutive commands fold into a group so a 12-step investigation is one row, not twelve.</p>
+<div class="stage"><div class="chat">
+<p class="msg">Let me look at the actual tool surface rather than trusting empty greps.</p>
+
+<div class="grp">Ran 3 commands <span style="color:var(--dim)">· 0.7 s total</span> &nbsp;<button class="act" onclick="toggleGroup(this)">show</button></div>
+<div id="g1" style="display:none">
+  <div class="sb"><div class="hd"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Enumerate tool names</span><span class="pv">rg -o "name: '[a-z_]+'" src/main/services/tools</span><span class="chip">VM</span><span class="chip ok">exit 0 · 0.2 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div></div>
+  <div class="sb"><div class="hd"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Review recent commits</span><span class="pv">git log --oneline -25</span><span class="chip">VM</span><span class="chip ok">exit 0 · 0.2 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div></div>
+</div>
+
+<div class="sb" onclick="">
+ <div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Check recommendations against code</span><span class="pv">rg -n "apply_patch|applyPatch" src/ --type ts | head -5</span><span class="chip">VM</span><span class="chip ok">exit 0 · 0.3 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+ <div class="bd">
+  <div class="sec cmd"><div class="sl">Command<span class="sp"></span><button onclick="cp(event)">copy</button></div><pre><span class="p">$ </span>cd /work/desktop-intelligence
+rg -n "apply_patch|applyPatch" src/ --type ts 2&gt;/dev/null | head -5
+echo "=== exit: $? ==="</pre></div>
+  <div class="sec out"><div class="sl">Output · 3 lines<span class="sp"></span><button onclick="cp(event)">copy</button></div><pre>=== apply_patch / patch tool ===
+(no matches)
+=== exit: 0 ===</pre></div>
+  <div class="ft"><span>cwd /work/desktop-intelligence</span><span class="sp"></span><button class="act" onclick="openPane()">Open in pane ↗</button></div>
+ </div>
+</div>
+
+<div class="sb failed"><div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Run the test suite</span><span class="pv">npm test</span><span class="chip">VM</span><span class="chip err">exit 127 · 1.1 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+ <div class="bd"><div class="sec cmd"><div class="sl">Command</div><pre><span class="p">$ </span>cd /work/desktop-intelligence &amp;&amp; npm test</pre></div>
+ <div class="sec out"><div class="sl">Output · stderr · 4 lines</div><pre class="stderr">sh: 1: vitest: not found
+husky - pre-commit script failed (code 127)</pre></div></div></div>
+
+<div class="sb refused"><div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Commit the CLAUDE.md rewrite</span><span class="pv">git commit -F /tmp/msg.txt</span><span class="chip">VM</span><span class="chip am">exit 0 · changes not applied</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+ <div class="bd"><div class="sec cmd"><div class="sl">Command</div><pre><span class="p">$ </span>git commit --no-verify -F /tmp/msg.txt</pre></div>
+ <div class="sec out"><div class="sl">Output · 2 lines</div><pre>[main 1bb2411] docs: rewrite CLAUDE.md
+ 3 files changed, 446 insertions(+), 354 deletions(-)</pre></div>
+ <div class="note"><b>Not applied.</b> This command ran in the sandbox copy. 5 files and the git history were not written to your folder (read-only grant). Nothing was committed on your Mac.</div></div></div>
+
+<div class="sb"><div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Start dev server</span><span class="pv">npm run dev</span><span class="chip">VM</span><span class="chip run"><span class="dot"></span> running · job 2 · 41 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+ <div class="bd"><div class="sec cmd"><div class="sl">Command<span class="sp"></span><button>Stop job</button></div><pre><span class="p">$ </span>npm run dev</pre></div>
+ <div class="sec out"><div class="sl">Output · live · last 6 lines<span class="sp"></span><button onclick="openPane()">Follow in pane ↗</button></div><pre>  VITE v5.4  ready in 612 ms
+  ➜  Local:   http://localhost:5173/</pre></div></div></div>
+
+<div class="legend"><span><span class="chip ok">exit 0</span> done</span><span><span class="chip err">exit N</span> failed, red edge</span><span><span class="chip am">changes not applied</span> succeeded in the sandbox, not on disk</span><span><span class="chip run">running</span> background job</span></div>
+</div></div>
+
+<h2>2. Expanded inline: command and output are separate sections</h2>
+<p class="sub">Command capped at about 6 lines, output at about 12, each scrolls inside its own section. Long or noisy output never grows the chat. Larger than that, "Open in pane".</p>
+<div class="stage"><div class="chat">
+<div class="sb open"><div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Read CLAUDE.md part 2</span><span class="pv">sed -n 120,300p CLAUDE.md</span><span class="chip">VM</span><span class="chip ok">exit 0 · 0.2 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+ <div class="bd">
+  <div class="sec cmd"><div class="sl">Command<span class="sp"></span><button onclick="cp(event)">copy</button></div><pre><span class="p">$ </span>cd /work/desktop-intelligence &amp;&amp; sed -n 120,300p CLAUDE.md</pre></div>
+  <div class="sec out"><div class="sl">Output · 181 lines · showing first 12<span class="sp"></span><button onclick="cp(event)">copy</button></div>
+<pre>## 5. STATE &amp; DATA FLOW
+
+State is React Context plus @preact/signals-react.
+No Zustand, no Redux, no shadcn.
+
+- ModelStore.tsx           context + runtimeSignals.ts
+- chatSignals.ts           streaming state machine
+- useChat.ts               send, stop, regenerate
+- useMultiAgentRun.ts      run lifecycle
+…
+<span style="color:var(--dim)">169 more lines · Open in pane to read them</span></pre></div>
+  <div class="ft"><span>cwd /work/desktop-intelligence</span><span class="sp"></span><button class="act" onclick="openPane()">Open in pane ↗</button></div>
+ </div></div>
+</div></div>
+
+<h2>3. Pane: the full command and output</h2>
+<p class="sub">Slides in from the right like the claims drawer (180 ms). The mockup shows the chat narrowed beside it for clarity; in the app it overlays, so nothing reflows. Same two sections, uncapped. Output has line numbers, a stdout/stderr switch and find. Footer lists exactly what reached your disk, per file.</p>
+<div class="stage split" id="paneStage"><div class="chat">
+<p class="msg">Committing now.</p>
+<div class="sb refused"><div class="hd" onclick="openPane()"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Commit the CLAUDE.md rewrite</span><span class="pv">git commit --no-verify -F /tmp/msg.txt</span><span class="chip">VM</span><span class="chip am">changes not applied</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div></div>
+<p class="msg" style="color:var(--mute);font-size:12px">Clicking a collapsed block's “Open in pane” (or its header while the pane is closed) shows this.</p>
+</div>
+<div class="pane" id="pane">
+ <div class="top"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><b>Commit the CLAUDE.md rewrite</b><span class="chip am">not applied</span><button class="x" onclick="closePane()">×</button></div>
+ <div class="meta"><div>Isolation<b>microVM</b></div><div>Exit<b>0</b></div><div>Time<b>0.5 s</b></div><div>Approval<b>asked</b></div></div>
+ <div class="scroll">
+  <div class="sl">Command<span class="sp"></span><button onclick="cp(event)">copy</button></div>
+  <pre style="color:var(--tx)"><span class="p" style="color:var(--redtx)">$ </span>cd /work/desktop-intelligence
+git commit --no-verify -F /tmp/msg.txt</pre>
+  <div class="tabs"><button class="tab on" onclick="tab(this,'all')">All</button><button class="tab" onclick="tab(this,'out')">stdout</button><button class="tab" onclick="tab(this,'err')">stderr</button><span style="flex:1"></span><button class="tab">Find</button><button class="tab">Wrap</button></div>
+  <div style="background:#0b0b0b;padding:8px 0">
+   <div class="ln o"><i>1</i><span>[main 1bb2411] docs: rewrite CLAUDE.md against the 3.4.94 codebase</span></div>
+   <div class="ln o"><i>2</i><span> 3 files changed, 446 insertions(+), 354 deletions(-)</span></div>
+   <div class="ln e"><i>3</i><span>not applied: 5 files in /Users/you/desktop-intelligence (read-only)</span></div>
+  </div>
+  <div class="note"><b>Nothing was committed on your Mac.</b> The sandbox copy has the commit; your folder is a read-only grant, so no files and no git history were written back.</div>
+  <div class="sl">Written to your folder</div>
+  <div class="files"><div><em class="na">not applied</em>CLAUDE.md</div><div><em class="na">not applied</em>package.json</div><div><em class="na">not applied</em>progress.md</div><div><em class="na">not applied</em>.git/ (history)</div></div>
+ </div>
+</div></div>
+
+
+<h2>4. Multi-agent: same block in the agent's tool calls, and committing from the run</h2>
+<p class="sub"><b>New, needs your approval.</b> Worker tool calls use the same collapsed block inside the agent focus view, with the same animation and the same pane. Workers never commit. After a run, the run's changes panel shows what reached your folder and offers "Commit…", which is the same host-side commit the single chat's <code>git_commit</code> tool uses.</p>
+<div class="stage"><div class="chat">
+ <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><b>Worker 2 · Verify the rewrite</b><span class="chip">step 3 of 5</span><span class="chip ok">done</span></div>
+ <div class="grp" style="margin-top:0">Tool calls</div>
+ <div class="sb"><div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Run the typecheck</span><span class="pv">npm run typecheck</span><span class="chip">VM</span><span class="chip ok">exit 0 · 8.4 s</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+  <div class="bd"><div class="sec cmd"><div class="sl">Command</div><pre><span class="p">$ </span>npm run typecheck</pre></div><div class="sec out"><div class="sl">Output · 3 lines</div><pre>&gt; tsc -p tsconfig.json --noEmit
+(no errors)</pre></div><div class="ft"><span>step shell · private copy</span><span class="sp"></span><button class="act" onclick="openPane()">Open in pane ↗</button></div></div></div>
+ <div class="sb refused"><div class="hd" onclick="tg(this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg><span class="ttl">Update the changelog</span><span class="pv">echo "- ..." &gt;&gt; CHANGELOG.md</span><span class="chip">VM</span><span class="chip am">not saved to your folder</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></div>
+  <div class="bd"><div class="sec cmd"><div class="sl">Command</div><pre><span class="p">$ </span>echo "- docs: rewrite CLAUDE.md" &gt;&gt; CHANGELOG.md</pre></div><div class="note"><b>Not saved.</b> This step may not change CHANGELOG.md (not in its write set). The change stayed in the step's private copy and was discarded.</div></div></div>
+
+ <div style="border:1px solid var(--bd);border-radius:10px;background:var(--bg);margin-top:16px">
+  <div class="sl">Run changes · reached your folder</div>
+  <div class="files"><div><em class="ap">applied</em>CLAUDE.md <span style="color:var(--mute)">· Worker 1</span></div><div><em class="ap">applied</em>package.json <span style="color:var(--mute)">· Worker 1</span></div><div><em class="na">not saved</em>CHANGELOG.md <span style="color:var(--mute)">· Worker 2 · outside write set</span></div></div>
+  <div class="ft"><span>Branch main · 2 changed files · nothing committed</span><span class="sp"></span><button class="act" onclick="document.getElementById('cm').style.display='block'">Commit…</button></div>
+  <div id="cm" style="display:none;border-top:1px solid var(--bd);padding:12px 14px">
+   <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:6px">Commit message</div>
+   <pre style="background:#0b0b0b;border:1px solid var(--bd);border-radius:8px">docs: rewrite CLAUDE.md against the 3.4.94 codebase</pre>
+   <div class="note" style="margin:8px 0">Commits only the 2 files above, on <b>main</b>. Git hooks are not run (the app does not run repository scripts on your Mac). Nothing is pushed.</div>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="act" onclick="document.getElementById('cm').style.display='none'">Cancel</button><button class="act" style="background:var(--red);color:#fff;padding:4px 12px" onclick="this.textContent='Committed 1bb2411 ✓'">Commit 2 files</button></div>
+  </div>
+ </div>
+</div></div>
+
+<div class="spec">
+<b>Behaviour notes</b>
+<ul>
+<li><b>Default state:</b> collapsed, always, including while running. Failed and not-applied blocks stay collapsed too; their chip and edge colour carry the signal.</li>
+<li><b>Header:</b> action title from the model's description, then a one-line command preview, then isolation, status, time. Same height as the search block.</li>
+<li><b>Expanded:</b> command and output are separate sections with their own copy button and height cap. The command section never contains output.</li>
+<li><b>Pane:</b> one pane for all tool blocks. Opens from "Open in pane" or by clicking a collapsed block while a pane is already open. Esc closes.</li>
+<li><b>Apply-back outcome</b> is a first-class chip and a per-file list in the pane. A command that succeeded in the sandbox but wrote nothing to disk is amber, never green.</li>
+<li><b>Grouping:</b> consecutive shell blocks collapse into “Ran N commands”. A failed one breaks the group and stays visible.</li>
+<li><b>Motion:</b> expand and collapse animate height and opacity together, 280 ms, cubic-bezier(.4,0,.2,1), the same curve as the existing accordion; the chevron turns 90° in 150 ms; the body stays mounted until the close finishes. The pane slides 16 px and fades in over 180 ms and out over 140 ms. With reduced motion on, every duration is 0. Try it: click any block.</li>
+<li><b>Multi-agent:</b> screen 4. Same block, same pane, same chips inside each agent's tool calls. Workers never commit.</li>
+<li><b>Palette:</b> existing tokens only (#0f0f0f surfaces, #2d2d2d borders, ok #43cf8f, amber #e2a93b, red #ff7571). No new colours.</li>
+</ul></div>
+</div>
+<script>
+var RM=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var EASE='cubic-bezier(.4,0,.2,1)';
+function tg(h){var sb=h.parentElement,bd=sb.querySelector('.bd');if(!bd)return;var open=sb.classList.contains('open');var d=RM?0:280;
+ if(bd._a){bd._a.cancel()}
+ if(!open){sb.classList.add('open');var H=bd.scrollHeight;bd._a=bd.animate([{height:'0px',opacity:0},{height:H+'px',opacity:1}],{duration:d,easing:EASE});bd._a.onfinish=function(){bd._a=null}}
+ else{var H2=bd.offsetHeight;bd._a=bd.animate([{height:H2+'px',opacity:1},{height:'0px',opacity:0}],{duration:d,easing:EASE});bd._a.onfinish=function(){sb.classList.remove('open');bd._a=null}}}
+function toggleGroup(b){var g=document.getElementById('g1');var s=g.style.display==='none';g.style.display=s?'block':'none';b.textContent=s?'hide':'show'}
+function cp(e){e.stopPropagation();var b=e.target,t=b.textContent;b.textContent='copied';setTimeout(function(){b.textContent=t},900)}
+function openPane(){var pn=document.getElementById('pane');document.getElementById('paneStage').scrollIntoView({behavior:RM?'auto':'smooth',block:'center'});pn.style.display='flex';document.getElementById('paneStage').classList.add('split');if(!RM)pn.animate([{transform:'translateX(16px)',opacity:0},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'})}
+function closePane(){var pn=document.getElementById('pane');var done=function(){pn.style.display='none';document.getElementById('paneStage').classList.remove('split')};if(RM){done();return}var a=pn.animate([{transform:'none',opacity:1},{transform:'translateX(16px)',opacity:0}],{duration:140,easing:'ease-in'});a.onfinish=done}
+function tab(b,k){[].forEach.call(b.parentElement.querySelectorAll('.tab'),function(x){x.classList.remove('on')});b.classList.add('on');[].forEach.call(document.querySelectorAll('#pane .ln'),function(l){l.style.display=(k==='all'||(k==='err'&&l.classList.contains('e'))||(k==='out'&&l.classList.contains('o')))?'grid':'none'})}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closePane()});
+</script>
+</body>
+</html>

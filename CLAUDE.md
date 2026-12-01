@@ -1,445 +1,510 @@
-# CLAUDE.md — Desktop Intelligence: AI Orchestration Layer
-## Authoritative Project Bible & Autonomous Agent Instructions
+# CLAUDE.md — Desktop Intelligence
 
-> **READ THIS ENTIRE FILE BEFORE TOUCHING A SINGLE LINE OF CODE.**
-> This is not optional. Every architectural decision, every aesthetic rule, every
-> bug and its status lives here. Violating any rule here breaks the product.
-
----
-
-## 0. CHANGE HISTORY LOG (MANDATORY — READ BEFORE EVERY SESSION)
-
-Your persistent memory lives in **[progress.md](./progress.md)** at the root of the repository.
-
-**Before touching a single line of code, read every row in progress.md.**
-It contains the complete ordered history of every change ever made to this project.
-Violating this rule causes regressions — changes have been undone before because this was skipped.
-
-### What to do each session
-
-1. **Read** `progress.md` from top to bottom before starting any work.
-2. **Work** — implement the feature or fix as requested.
-3. **Append** a new row to the bottom of `progress.md` when done.
-4. **Bump** `package.json` version and commit (the user pushes manually — never push).
-
-### Row format (append to progress.md, never edit existing rows)
-
-```
-| {next_number} | {YYYY-MM-DD} | {file(s) changed} | {what was done — be specific} | ✅ Done |
-```
-
-Status values: `✅ Done` · `🔴 OPEN` · `🟡 Minor` · `🚧 In Progress` · `❌ Abandoned`
-
-If you abandon an approach, add a row marked `❌ Abandoned` with the reason before trying a new one.
+> Project briefing for an agent working in this repo. Everything here is taken from
+> the code at the version in `package.json`, not from memory. When this file and the
+> code disagree, the code is right — fix this file in the same commit.
 
 ---
 
-## 1. HARDWARE & PERFORMANCE BASELINE
+## 0. HOW TO START A SESSION
 
-**Target Machine:**
-- Apple MacBook Pro 14-inch, M5 Pro
-- 18-core CPU, 20-core GPU, 64GB Unified Memory, 1TB Storage
+1. **Read this file.** It is the map.
+2. **Do not read `progress.md` end to end.** It is 645 lines / ~1.1 MB. Read the last
+   15 rows for current context, then grep it for your area:
+   `grep -n "shell\|journal\|sidecar" progress.md | tail -20`.
+3. **Read the spec for your area** under `specs/` before changing it. The specs carry
+   the decisions (D-numbers) that code comments cite.
+4. **Work.** Then append one row to `progress.md` and bump `package.json`.
 
-**Target Model:**
-- `mlx-community/Qwen3.5-35B-A3B-6bit` via LM Studio / MLX
-- Sustained performance: ~71 tokens/second
-- This is a **reasoning/thinking model** — it supports both thinking and fast modes
+### progress.md row format (append only, never edit existing rows)
 
-**Performance Mandates:**
-- Zero-latency UX. Never block the main thread.
-- Strict memory management — no memory leaks in streaming handlers.
-- All heavy operations (PDF parsing, embedding, vector search) run in background workers or async queues, never on the IPC main thread.
-- Stream processing must forward tokens to renderer as they arrive — no buffering entire response before display.
+```
+| {next} | {YYYY-MM-DD} | {files} | {what was done — be specific} | ✅ Done |
+```
+
+Status: `✅ Done` · `🔴 OPEN` · `🟡 Minor` · `🚧 In Progress` · `❌ Abandoned`
+
+Row numbers are not unique — row 16 appears twice. Use `max + 1`, not `count + 1`.
+Rows are long and detailed by design: what changed, what was found and fixed, what
+was tested and how, and what was deliberately not done. Match that standard.
+
+### Commit rules
+
+- Bump `package.json` version in the same commit as the change.
+- Commit locally. **Never push** — the user pushes.
+- The husky pre-commit hook runs `npm test`.
+- **Never use git worktrees.** Work in the main checkout, on whatever branch is
+  checked out. Abandoned worktrees piled up with unmerged commits before.
 
 ---
 
-## 2. TECH STACK (FROZEN — DO NOT CHANGE WITHOUT EXPLICIT USER INSTRUCTION)
+## 1. WHAT THIS IS
 
-### Frontend (Renderer Process)
-- **Framework:** React 18 + Vite + TypeScript (strict mode)
-- **Styling:** Tailwind CSS v3 + shadcn/ui components
-- **Markdown:** react-markdown + remark-gfm (tables MUST render correctly)
-- **State:** Global React state via ModelStore (Zustand or Context — check existing impl)
-- **No additional UI libraries without user approval**
+An Electron desktop app that orchestrates local and cloud LLMs. Single chat with
+tools, plus a multi-agent mode that plans a dependency graph and runs workers in
+parallel. Built-in renderers (matplotlib, ECharts, Mermaid, SVG, KaTeX), a sandboxed
+Python sidecar, a sandboxed agent shell, a skills framework, and MCP tool connections.
 
-### Backend (Electron Main Process)
-- **Runtime:** Node.js via Electron main process
-- **IPC:** Strict typed IPC channels — no `ipcRenderer.send` without a corresponding typed handler
-- **Process management:** Node.js `child_process` for LMS daemon
-
-### Native Modules (CRITICAL — handle with care)
-- **`better-sqlite3`** — chat history persistence
-- **`hnswlib-node`** — vector store for RAG
-- Both are native modules. They MUST be in `asarUnpack` in electron-builder config.
-- NEVER move these to dependencies that get bundled into the asar archive.
-- After any `npm install`, always run `electron-builder install-app-deps`.
-
-### AI / ML Tools
-- **`@xenova/transformers`** — local embeddings using `all-MiniLM-L6-v2`
-- **`pdf-parse`** — PDF text extraction
-- **`brave-search`** — web search via BraveSearchService (optional; requires API key in Settings)
-- Embeddings run in a separate worker thread — never block IPC with embedding generation.
-
-### Inference Runtime (FROZEN — LM Studio only)
-- **LM Studio** at `http://localhost:1234` — the only supported backend. Ollama support was removed in v1.8.0.
-- Health check: `GET /v1/models` — ModelConnectionManager polls this endpoint.
-- Chat completions: `POST /v1/chat/completions` — OpenAI-compatible SSE streaming.
-- Tool calling: native `delta.tool_calls[]` SSE channel used for Brave Search. Text-stream fallback (detectMidStreamToolCall) preserved for regressions on unknown models.
-
-### Packaging
-- **`electron-builder`** — target: `--mac --arm64`
-- Always test the packaged `.dmg` — behaviour in dev vs packaged differs significantly for native modules and file paths.
+The target user is the author. Optimise for capability and honesty over polish.
 
 ---
 
-## 3. UI/UX AESTHETIC (STRICTLY ENFORCED — NON-NEGOTIABLE)
+## 2. MACHINE & PERFORMANCE BASELINE
 
-### Colour Palette
-```
-Background primary:   #0f0f0f
-Background secondary: #121212
-Background elevated:  #1a1a1a
-Border subtle:        #2a2a2a
-Border strong:        #3a3a3a
+- MacBook Pro 14", M5 Pro, 18-core CPU, 20-core GPU, 64 GB, 1 TB.
+- Primary local model: `mlx-community/Qwen3.5-35B-A3B-6bit` via LM Studio, ~71 tok/s.
 
-Accent primary:       #8b0000  (dark red)
-Accent hover:         #b91c1c
-Accent active:        #dc2626
-Accent glow:          rgba(220, 38, 38, 0.15)
-
-Text primary:         #f5f5f5
-Text secondary:       #a3a3a3
-Text muted:           #525252
-```
-
-### Layout
-- **Gemini/ChatGPT clone layout:**
-  - Left sidebar: collapsible, shows chat history grouped by TODAY / YESTERDAY / EARLIER
-  - Central area: wide chat panel, messages top-to-bottom
-  - Bottom: sticky input bar with auto-expanding textarea
-  - Input bar contains: paperclip attachment icon (left), textarea (centre), send button (right)
-- **User message bubbles:** `bg-red-950/30` with red-tinted border
-- **Assistant messages:** no bubble, left-aligned, full width
-- **Thinking accordion:** muted/collapsed by default, expandable — shows `<think>` content in a dimmed style
-
-### Component Rules
-- All buttons use the dark red accent on hover/active states
-- Glowing UI states use `box-shadow: 0 0 12px rgba(220, 38, 38, 0.3)`
-- No white backgrounds anywhere. Ever.
-- Scrollbars: thin, dark, webkit-styled
-- Fonts: system font stack, no external font imports (performance)
-- Icons: lucide-react only
+Mandates:
+- Never block the main thread. Heavy work (PDF parse, embedding, vector search,
+  sandbox calls) goes to a worker, a forked process, or the sidecar.
+- Stream tokens to the renderer as they arrive. No buffering a whole response.
+- No leaks in streaming handlers — every turn owns an `AbortController`.
 
 ---
 
-## 4. ARCHITECTURE: DATA FLOW (READ CAREFULLY)
+## 3. STACK (FROZEN — ASK BEFORE ADDING A DEPENDENCY)
 
-### 4.1 Chat Message Flow
-```
-User types message + optional attachments
-        ↓
-[Renderer] Validate, build payload, call ipcRenderer.invoke('chat:send', payload)
-        ↓
-[Main IPC Handler] Receives payload
-        ↓
-[FileProcessor] If attachments exist:
-  - Read file as Buffer (NOT DOM File object)
-  - For PDF: run pdf-parse → extract text → chunk → embed → insert into hnswlib
-  - For images: pass as base64 to vision payload
-        ↓
-[RAG Retriever] Vector search hnswlib with user query
-  - Returns top-k chunks with similarity scores
-  - MUST inject these chunks into system prompt BEFORE calling LM Studio
-        ↓
-[LM Studio API Call] POST /v1/chat/completions
-  - Messages array: [system (with RAG context), ...history, user message]
-  - Stream: true
-        ↓
-[Stream Handler] Process SSE stream token by token
-  - Detect and buffer <think> blocks
-  - Forward non-think tokens to renderer immediately
-  - Repetition detection safety net
-        ↓
-[Renderer] Display streamed tokens, render markdown, handle think accordion
-```
+**Shell:** Electron 44, electron-vite 2, Vite 5, TypeScript 5.5 strict.
 
-### 4.2 IPC File Transfer Rule (CRITICAL)
-**The DOM `File` object CANNOT cross the IPC boundary.** It arrives empty in the main process.
+**Renderer:** React 18, Tailwind CSS 3.
+- **No shadcn/ui, no Radix, no Zustand.** Form primitives are hand-rolled in
+  `src/renderer/src/components/ui/controls.tsx`, styled by `.ui-field`, `.ui-select`,
+  `.ui-range`, `.ui-check` in `globals.css`.
+- Icons: `lucide-react` only.
+- State: React Context (`ModelStore.tsx`, split into `ModelConfigContext` and
+  `ModelRuntimeContext` so streaming does not re-render the tree) **plus**
+  `@preact/signals-react` for volatile state (`runtimeSignals.ts`,
+  `signals/chatSignals.ts`).
+- Markdown: `react-markdown` + `remark-gfm` + `remark-math` + `rehype-katex` +
+  `rehype-highlight`. Diagrams: `mermaid` 11. Charts: `echarts` 6.
 
-**Correct approach:**
-```typescript
-// RENDERER — convert before sending
-const buffer = await file.arrayBuffer();
-const payload = {
-  fileName: file.name,
-  fileType: file.type,
-  fileBuffer: buffer,  // ArrayBuffer serialises correctly over IPC
-  // OR: filePath if using dialog.showOpenDialog
-};
-```
+**Main process:** Node via Electron. IPC is a typed channel enum — `IPC_CHANNELS` in
+`src/shared/types.ts:406`. Preload (`src/preload/index.ts`) exposes a
+typed API; no raw `ipcRenderer` in components.
 
-**Never do this:**
-```typescript
-// WRONG — File object is not serialisable over IPC
-ipcRenderer.invoke('chat:send', { file: fileObject });
-```
+**Native modules** (must stay in `asarUnpack`): `better-sqlite3`, `hnswlib-node`
+(deprecated, see §11), `tiktoken`, `onnxruntime-node`, `sqlite-vec`, `microsandbox`,
+`@xenova/transformers`, `sharp`.
 
-### 4.3 RAG Injection Rule (CRITICAL — CURRENTLY BROKEN)
-Retrieved chunks MUST be in the messages array before the fetch call:
+**Other:** `pdf-parse`, `@xenova/transformers` (MiniLM embeddings),
+`@modelcontextprotocol/sdk`, `@anthropic-ai/sandbox-runtime` (Seatbelt),
+`microsandbox` (libkrun VM).
 
-```typescript
-// CORRECT pattern
-const ragChunks = await vectorSearch(query, chatId);
-const ragContext = ragChunks.map(c => c.text).join('\n\n---\n\n');
-
-const systemPrompt = `You are Desktop Intelligence assistant.
-${ragContext.length > 0 ? `\n\nRELEVANT DOCUMENT CONTEXT:\n${ragContext}` : ''}`;
-
-const messages = [
-  { role: 'system', content: systemPrompt },
-  ...chatHistory,
-  { role: 'user', content: userMessage }
-];
-
-// THEN call LM Studio
-fetch('http://localhost:1234/v1/chat/completions', {
-  body: JSON.stringify({ messages, stream: true, ...options })
-});
-```
+**Python sidecar:** `resources/python/multi_agent_sidecar.py`, 3,510 lines with 40
+pytest modules. Runs in a venv at `node_modules/.cache/di-sidecar-venv`
+(`npm run test:sidecar:setup`).
 
 ---
 
-## 5. THINKING MODE (NEW FEATURE — IMPLEMENT THIS)
+## 4. PROVIDERS
 
-Qwen3.5 supports two modes. The app MUST support toggling between them.
+`BackendProvider` (`src/shared/types.ts:207`):
+`'lmstudio' | 'nvidia' | 'ollama' | 'openrouter' | 'mtplx'`.
+`nvidia` is in `DISABLED_PROVIDERS` (`types.ts:216`), so it is not selectable.
+Fallback is `lmstudio`.
 
-### 5.1 Thinking Mode (Deep / Slow)
-- Model reasons step by step before answering
-- Higher quality for complex tasks: math, code, analysis, PDFs
-- Controlled via API: include `"thinking": {"type": "enabled", "budget_tokens": 8000}` in payload
-- OR via chat template token: `/think` prefix in user message for some MLX builds
-- The `<think>...</think>` block is rendered as a collapsible accordion in the UI
-- UI indicator: 🧠 icon or "Thinking" badge on the model selector
+All endpoint, base-URL and header logic lives in
+**`src/main/services/providerEndpoint.ts`** — one helper, shared by `ChatService` and
+the skill screener. Do not hardcode a URL anywhere else.
 
-### 5.2 Fast Mode (Quick / No Thinking)
-- Direct response, no reasoning chain
-- Lower latency, good for simple queries, casual chat
-- Controlled via API: include `"thinking": {"type": "disabled"}` OR `budget_tokens: 0`
-- OR send `/no_think` prefix for MLX builds
-- DO NOT use Jinja template suppression — it causes broken state with vision inputs
-- UI indicator: ⚡ icon or "Fast" badge
+| Provider | Endpoint | Auth |
+|---|---|---|
+| lmstudio | `http://localhost:1234/v1/chat/completions` | none |
+| mtplx | `{base}/v1/chat/completions`, default `http://localhost:8000` | none |
+| ollama | `{base}/api/chat` (native, not OpenAI-shaped) | optional key |
+| openrouter | `https://openrouter.ai/api/v1/chat/completions` | required |
+| nvidia | `https://integrate.api.nvidia.com/v1/chat/completions` | required (disabled) |
 
-### 5.3 UI Toggle Implementation
-- Add a toggle in the input bar area (near the model selector at bottom)
-- Default: Fast mode for general chat, auto-switch to Thinking for PDF/image queries
-- Persist preference per-session in React state (ModelStore)
-- When switching modes mid-conversation, add a subtle divider in chat: "— Switched to Thinking Mode —"
+`normalizeMtplxBaseUrl` strips a trailing `/v1` — the MTPLX app tells users to paste
+one, and every caller appends `/v1` itself, so a saved `/v1` used to 404.
 
-### 5.4 Stop Sequences (ALWAYS include these)
-```typescript
-const stopSequences = [
-  "<|im_end|>",
-  "<|endoftext|>",
-  "Final Answer: Your final answer here",  // Qwen runaway loop prevention
-  "Your final answer here"
-];
-```
+Daemons: `LMSDaemonManager`, `MTPLXDaemonManager`, `ModelConnectionManager` (polls
+`/v1/models`, 8 s timeout, 2 consecutive failures before showing offline).
+
+**Never hardcode a model string.** Read from settings / `ModelStore`.
 
 ---
 
-## 6. KNOWN BUGS & REQUIRED FIXES (PRIORITY ORDER)
+## 5. ARCHITECTURE
 
-### 🔴 P0 — RAG Context Not Injected
-**Symptom:** Model only sees filename, hallucinates document content. Qwen's own reasoning confirms: "I cannot see document content, only the filename."
-**Root cause:** RAG chunks are retrieved from hnswlib but never concatenated into the system prompt before the LM Studio fetch call.
-**Fix location:** `rag/retriever.ts` + wherever the messages array is assembled for the LM Studio API call.
-**Acceptance criteria:** Ask "what is in this PDF?" → model answers with actual content from the document, not hallucinated content from the filename.
+### Processes
 
-### 🔴 P0 — Runaway Generation Loop
-**Symptom:** After 5-8 messages (especially with image/vision input), model loops infinitely outputting "I hope this helps! Final Answer: Your final answer here"
-**Root cause:** Thinking suppression via Jinja left model in broken state. Thinking block never properly closed → model emits the post-thinking response skeleton repeatedly.
-**Fix:** 
-1. Stop sequences array (see Section 5.4)
-2. Stream repetition detector: if identical line appears 3+ consecutive times, abort stream
-3. Switch thinking control to API payload (see Section 5.2), remove all Jinja template hacks
-**Acceptance criteria:** Send 20 messages including images → no loops, clean stop every time.
+```
+Renderer (React + signals)
+   │  typed IPC via preload
+Main (Electron)
+   ├─ ChatService            the single-chat turn and tool loop
+   ├─ MultiAgentRunCoordinator
+   │     └─ Python sidecar   plans, reasons, emits AgentEvents
+   ├─ fsWorker (forked)      sandboxed file ops
+   ├─ sandbox policy host    forked per network policy
+   └─ shell backends         VM (libkrun) or Seatbelt
+```
 
-### 🟡 P1 — Stale Error Banner
-**Symptom:** "LMS Daemon error — lms load timed out after 180s" banner persists even when model is responding correctly.
-**Root cause:** UI error state is set on timeout but never cleared when health check subsequently succeeds.
-**Fix:** In the daemon health check handler, dispatch a "clear error" action on first successful ping after an error state.
-**Acceptance criteria:** Banner disappears within 5 seconds of model becoming responsive.
+The sidecar **never** gets a shell or an MCP transport. Electron is the sole authority
+for tools, permissions, persistence and UI. Every run ends with exactly one terminal
+event (`task_complete` / `task_failed`), synthesised in the coordinator if the sidecar
+dies.
 
-### 🟡 P1 — Tool Routing Confusion
-**Symptom:** Asking "What is this file about?" triggers Web Search tool instead of RAG retrieval.
-**Root cause:** Tool router has no documents in vector DB (because of P0 bug above), falls through to web search as default.
-**Fix:** After fixing P0, add explicit routing rule: if active chat has associated documents, always prioritise RAG retrieval over web search for document-related queries. Keyword triggers: "this file", "this document", "this PDF", "what does it say", "according to".
+### One chat turn
+
+```
+useChat → IPC chat:send → ChatService.send
+  ├─ BASE_SYSTEM_PROMPT (SystemPromptService.ts)
+  ├─ project context (ProjectContextService: CLAUDE.md / AGENTS.md per root)
+  ├─ skills index (only skills whose required tools are offered this turn)
+  ├─ shell system part (only when the shell is offered)
+  ├─ RAG context
+  └─ history + user message
+→ providerEndpoint.chatEndpoint(provider) → SSE
+→ LineFramer / streamPolicy → IPC chat:streamChunk → signals → render
+```
+
+Every request gets its own `AbortController` linked to the turn's controller, so an
+internal abort (text tool call, repetition detector, idle timer) ends one request, not
+the whole turn.
+
+### Loop budgets — `src/main/services/streamPolicy.ts`
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `MAX_TOOL_ROUNDS` | 30 | tool-executing iterations, all tools together |
+| `MAX_IDENTICAL_CALLS` | 2 | identical call refused, then the turn is capped |
+| `MAX_FS_CALLS_PER_AGENT` | 80 | `FsToolService.ts:37` |
+| `MAX_SEARCH_LOOPS` | from settings | web search only; only Brave counts |
+
+When a cap is hit the turn does not fail — it forces a final answer and sets `capHit`,
+which the renderer shows.
 
 ---
 
-## 7. FEATURE ROADMAP (DO NOT IMPLEMENT UNLESS USER EXPLICITLY ASKS)
+## 6. TOOL SURFACE
 
-These are known desired features. Do not spontaneously implement them. Wait for instruction.
+Seven file tools, eight shell tools, search, fetch, stock, skills, MCP. That is the
+whole surface. **There is no `run_python` tool.**
 
-- [ ] MathJax / KaTeX rendering for LaTeX expressions in responses
-- [ ] Image generation tool integration
-- [ ] Multi-document RAG (multiple PDFs in same chat session)
-- [ ] Conversation export (PDF / markdown)
-- [ ] Prompt templates / system prompt customisation UI
-- [ ] Model performance stats overlay (tokens/sec, context length used)
-- [ ] Web search results rendering with source citations
-- [ ] Keyboard shortcuts (Cmd+K for new chat, etc.)
+| Tool | Notes |
+|---|---|
+| `fs_request_access` | ask for one folder; denial is final for the chat |
+| `fs_list` `fs_glob` `fs_grep` `fs_read` | read side; `fs_read` is numbered lines |
+| `fs_edit` | exact string, must match once unless `replace_all` |
+| `fs_write` | create, or overwrite a file already read |
+| `bash` | persistent session in a sandbox; `background` when jobs are on |
+| `bash_output` `bash_kill` | job control |
+| `bash_request_network` | ask for host names, per chat or per agent |
+| `pty_start` `pty_write` `pty_read` `pty_close` | only when `shellPty` is on |
+| `web_search` | Brave or Exa; a `lite` variant for MTPLX |
+| `web_fetch` | public http/https only; refuses loopback, private, CGNAT, link-local; no credentials in the URL |
+| `get_ticker_price` `get_stock_chart` | |
+| `load_skill` `skill_scan` | skills framework |
+| MCP tools | deferred above a token threshold; `load_tools` makes them callable |
 
----
-
-## 8. FILE STRUCTURE (REFERENCE)
-
-```
-desktop-intelligence/
-├── electron/
-│   ├── main/
-│   │   ├── index.ts              — App entry, window creation
-│   │   ├── ipc/
-│   │   │   ├── chatHandler.ts    — Main chat IPC handler, assembles messages array
-│   │   │   ├── fileProcessor.ts  — Receives file buffers, routes to PDF/image handlers
-│   │   │   └── toolRouter.ts     — Decides: RAG vs web search vs direct answer
-│   │   ├── rag/
-│   │   │   ├── ingestor.ts       — pdf-parse → chunking → @xenova embeddings → hnswlib insert
-│   │   │   ├── retriever.ts      — Query hnswlib, return top-k chunks
-│   │   │   └── vectorStore.ts    — hnswlib-node initialisation and management
-│   │   ├── lmsDaemonManager.ts   — Spawns/monitors lms CLI, health check with backoff
-│   │   └── db/
-│   │       └── database.ts       — better-sqlite3 schema and queries
-├── src/
-│   ├── components/
-│   │   ├── Layout.tsx            — Main layout, sidebar + chat area
-│   │   ├── ChatArea.tsx          — Message list, auto-scroll
-│   │   ├── MessageBubble.tsx     — User/assistant message rendering
-│   │   ├── ThinkAccordion.tsx    — Collapsible <think> block renderer
-│   │   ├── InputBar.tsx          — Sticky bottom input with attachment + send
-│   │   ├── Sidebar.tsx           — Chat history, grouped by date
-│   │   └── ErrorBanner.tsx       — Daemon error state display
-│   ├── stores/
-│   │   └── ModelStore.ts         — Global: active model, thinking mode, chat state
-│   └── hooks/
-│       └── useChat.ts            — Chat send logic, streaming handler
-├── electron-builder.config.js    — Build config with asarUnpack for native modules
-└── CLAUDE.md                     — THIS FILE
-```
+MCP deferral (`toolDeferral.ts`): above the threshold the schemas are not sent, the
+system prompt gets a name-only index, and the model calls `load_tools`.
 
 ---
 
-## 9. ELECTRON PACKAGING RULES (NON-NEGOTIABLE)
+## 7. FILE ACCESS MODEL
 
-```javascript
-// electron-builder.config.js — must include these
-{
-  asarUnpack: [
-    "node_modules/better-sqlite3/**",
-    "node_modules/hnswlib-node/**",
-    "@xenova/transformers/dist/**"
-  ],
-  afterPack: "scripts/install-native-deps.js"
-}
-```
+`src/main/services/fs/`:
 
-- After ANY `npm install` of a native module: run `electron-builder install-app-deps`
-- Test native module loading in the packaged app, not just dev mode
-- Use `app.getPath('userData')` for the hnswlib index file path in production — never `__dirname` relative paths, they break in packaged apps
-- SQLite database also lives in `app.getPath('userData')`
-- Log file path for packaged app: `app.getPath('logs')`
+- **`FsGrantStore`** — which folders this chat may touch, read or write.
+- **`FsReadLedger`** — read-before-edit. `fs_edit` on a file not read is refused.
+- **`pathPolicy`** — resolves and confines. Control files are never written by an
+  agent: git config, git hooks, Claude Code project settings.
+- **`FsChangeJournal`** — pre-image blobs + `journal.jsonl` in
+  `<userData>/fs-journal/<chatId>/<runId>/`. 14-day retention, 200 MB/run cap. Fails
+  closed: if the journal cannot be written, the edit is refused before the file is
+  touched.
+- **`fsWorker`** — forked and sandboxed; the only thing that touches user files.
+- **`ProjectContextService`** — reads `CLAUDE.md`, else `AGENTS.md`, directly in each
+  granted root, in grant order. **24,000 character cap across all roots.** That cap is
+  why this file must stay short.
+
+### ⚠️ Known asymmetry — single-chat writes are not journaled
+
+`FsToolService.ts:80`:
+
+> a worker's (actor's) writes are journaled; single chat never
+
+So in a single chat, `fs_edit` / `fs_write` have **no undo**. Shell changes do
+(`shellJournal` + `SHELL_CHAT_CHANGES` / `SHELL_REVERT_CHAT`, surfaced as "Changes made
+by commands"). The safe path is unprotected and the risky path is protected. Closing
+this is the highest-value small change in the repo.
 
 ---
 
-## 10. DIAGNOSTIC LOGGING (KEEP THESE FOREVER)
+## 8. AGENT SHELL
 
-These sentinel logs must remain in the codebase permanently. They are the only way to debug the packaged app since Electron swallows stdout.
+`src/main/services/shell/`. Off by default.
+
+**Backends:** `VmShellBackend` (libkrun microVM, the default), `SeatbeltShellBackend`
+(this Mac), `FakeShellBackend` (tests).
+
+**Settings** (`ShellToolingSettings`, `src/shared/agentTools.ts`):
+
+| Setting | Default |
+|---|---|
+| `shell` | `false` |
+| `shellIsolation` | `'vm'` |
+| `shellApproval` | `'ask'` (`ask-unless-safe`, `auto-in-sandbox`) |
+| `shellNetwork` | `'none'` (`registries`, `custom`, `public`) |
+| `shellCpus` / `shellMemoryMb` | `2` / `'auto'` (1536 agent, 2048 chat) |
+| `shellTimeoutMs` | `120000` |
+| `shellMaxJobs` / `shellPty` | `4` / `false` |
+| `shellApplyGate` | 20 files deleted, 5 %, 500 changed |
+| `shellGuestOnlyPaths` | `node_modules`, `.venv`, `__pycache__`, `.tox`, `target`, `.gradle`, `.next/cache` |
+
+`auto-in-sandbox` is refused outside the VM and falls back to asking — it never
+silently runs.
+
+**Shell git cannot write your repository.** `GIT_SAFE` (`status`, `diff`, `log`,
+`show`, `rev-parse`, `ls-files`, `branch`) is only the list that runs without asking,
+not a ban: a guest `git commit` runs on the sandbox copy and is dropped at apply
+(control files are filtered), and the sandbox's `git log` then shows a commit your
+repository does not have. Commits are made by the user (v3: `git_commit`).
+
+**Staging and apply-back:** each granted root is copied into the guest, commands run
+against the copy, then changes are applied back through `applyGate`. Guest-only paths
+never cross the boundary in either direction.
+
+### ⚠️ A shell write reaches your folder only if the result says so
+
+Roots with `askBeforeEdit` or read-only access are never applied back (use `fs_edit`
+there); `.git`, hooks, config and secrets are filtered; an oversized file can be
+dropped. Today the only sign is a bracket note after the output, so `exit 0` does not
+mean saved. Never report a file or a commit as done on the shell's word: check with
+`fs_read`. Being fixed in `specs/agent-shell-v3.md` (it also adds routing rules).
+
+### ⚠️ `rawFs` is load-bearing
+
+Electron's `fs` treats any `*.asar` file as a directory. This repo contains
+`dist/…/app.asar`, so staging threw `Invalid package` in the packaged app while every
+test passed under plain Node. Any shell code that walks, copies, applies or deletes
+inside user folders must use **`rawFs`** (`original-fs` under Electron, plain `fs`
+elsewhere). A test keeps those five modules off `fs`. Do not "tidy" this away.
+
+---
+
+## 9. MULTI-AGENT
+
+`MultiAgentRunCoordinator.ts` (708 lines) + `MultiAgentSidecarManager.ts` +
+`multiAgentRuntime.ts` (process-wide handle, created in `index.ts`).
+
+- **Model roles:** `orchestrator`, `worker`, `reflection`, `synthesizer`. Config keys:
+  `planner`, `worker`, `judge`, `synthesizer`.
+- **Plans are a dependency graph** (`dependsOn`). A step starts as soon as its
+  dependencies pass, up to the agent cap. The planner gets one correction if it returns
+  a pure chain.
+- **Reflection is a real gate.** The reviewer sees tool evidence and a rubric. Empty,
+  very short or refusal-only answers fail without a model call. An unusable verdict is
+  "gate unavailable" — a failure, never a pass.
+- **Worker round limit** defaults to 30 when the shell is offered (was 12).
+- **Sidecar reliability:** sandboxed to openrouter.ai + loopback, per-launch auth
+  token, 10 s health check, restart with backoff, exits on stdin EOF so it cannot
+  outlive Electron.
+- **Events:** `src/shared/agentEvents.ts`. UI: `AgentFocusView`, `AgentGraphCanvas`, `GanttView`, `ClaimsDrawer`, `PlanEditor`.
+
+---
+
+## 10. SKILLS
+
+`src/main/services/skills/`. Format is `SKILL.md`: YAML frontmatter + markdown body,
+parsed with js-yaml `CORE_SCHEMA` (no custom tags, no timestamps).
+
+- **Screener** has three layers: `rules`, `jev`, `llm`. Risk tiers: `builtin`, `low`,
+  `moderate`, `elevated`, `high`, `review`, `unscanned`. Trust: `quarantined`, `ready`,
+  `override`.
+- **Serious checks** force review (list: the screener's check ids in `skills/`).
+- Triggers: `slash` (`/name`), `auto`, `model`.
+- `.claude/skills/e2e-smoke/SKILL.md` in this repo is a working example of the format —
+  it drives the real app over CDP via `scripts/e2e/di.mjs`.
+
+---
+
+## 11. RAG (v2 — sqlite-vec, not hnswlib)
+
+`src/main/services/rag/`: `RagChunker`, `RagIngestionService`, `RagRetrievalService`,
+`RagVectorStore`, `RerankerService`, `sqliteVecLoader`, `RagEvalService`.
+
+Vectors live in a **`chunks_vec` sqlite-vec virtual table** in the same better-sqlite3
+database. `sqlite-vec` is loaded as an extension before migration.
+
+**`VectorStoreService.ts` is dead code.** It wraps `hnswlib-node`, which was silently
+broken — a dynamic ESM import of a native CJS module returns `undefined` for named
+exports, so `HierarchicalNSW` was `undefined` on every call and zero vectors were ever
+stored. `DatabaseService.ts:275` still cleans up a stale `vectors.hnsw` file. Do not
+resurrect it; do not add to it.
+
+Full document text is also stored in `documents.content`, so retrieval works even if
+the vector table is unavailable.
+
+---
+
+## 12. UI AESTHETIC (NON-NEGOTIABLE)
+
+**No white backgrounds. Ever. No light mode.**
+
+Real palette from `tailwind.config`:
 
 ```
-[FileProcessor] 📄 Received: filePath="..." fileName="..." 
-[FileProcessor] 📦 PDF buffer read: N bytes
-📄 PDF-PARSE EXTRACTED CHARACTERS: N
-[RAG] 🧠 ingestDocument: fileName="..." chatId=<uuid> rawTextLen=N
-[RAG] 🍖 Chunks created: N for "fileName"
-💾 VECTORS INSERTED INTO HNSWLIB: N (fileName="..." chatId=<uuid>)
-[Routing] chatId=<uuid> hasDocuments=true/false (N doc(s))
-🔥 VECTOR DB RESULTS COUNT: N (chatId=<uuid>, candidates=N, sqlRows=N)
-🔥 VECTOR DB RESULTS (first chunk preview): <first 200 chars>
-[RAG] INJECTING RAG CONTEXT ...
-🚀 FINAL LM STUDIO PAYLOAD: <full JSON>
+background   DEFAULT #0f0f0f   secondary #141414   tertiary #1a1a1a   elevated #1f1f1f
+surface      DEFAULT #1c1c1c   hover #242424       active #2a2a2a      border #2d2d2d
+accent       500 #dc2626  600 #b91c1c  700 #991b1b  900 #8b0000  950 #450a0a
+content      primary #f5f5f5
+ma-*         bg #0a0a0a  bg1 #0e0e0e  bg2 #131313  bg3 #191919
+             text #ebebeb  soft #cfcfcf  mute #8b8b8b  dim #5a5a5a
+             red #e53935  redtext #ff7571  ok #43cf8f  amber #e2a93b
 ```
 
-To view these logs from the packaged `.dmg`, launch from Terminal:
+- Glow: `box-shadow: 0 0 12px rgba(220, 38, 38, 0.3)`.
+- Scrollbars: thin, dark, webkit-styled (`#2a2a2a` thumb).
+- Fonts: system stack. No external font imports.
+- `color-scheme: dark` on `:root` so native popups render dark.
+- User messages: `bg-red-950/30` with a red-tinted border. Assistant: no bubble,
+  left-aligned, full width. Thinking: collapsed accordion, dimmed.
+
+---
+
+## 13. PACKAGING
+
+Config lives in the `build` block of `package.json` — there is no
+`electron-builder.config.js` and no `afterPack` script.
+
+- `appId` `com.local.desktopintelligence`, target `dmg` / `arm64`.
+- `asarUnpack`: every native module in §3 plus `onnxruntime-web`, `@microsandbox` and
+  `@superradcompany/microsandbox-darwin-arm64` (read the `build` block for the list).
+- `extraResources`: `resources/python` → `python`.
+- `entitlementsInherit`: `build/entitlements.mac.inherit.plist` (hypervisor).
+- `npm run package` builds then runs electron-builder with `scripts/codesign-retry` on
+  `PATH`.
+
+Rules:
+- After any native-module install: `electron-builder install-app-deps`.
+- Use `app.getPath('userData')` for DB, journal and VM paths. Never `__dirname`.
+- Logs: `app.getPath('logs')`.
+- **Test the packaged `.dmg`, not just dev.** Native modules, asar paths and the VM SDK
+  all behave differently there. `npm run smoke:packaged-vm` exists for this.
+- The VM SDK must load from `app.asar.unpacked`, not inside `app.asar` — inside,
+  Electron reports the asar as a folder, the engine gets an unreal path and finds no
+  `libkrunfw`.
+
+---
+
+## 14. TESTING & GATES
+
+| Command | What |
+|---|---|
+| `npm test` | `npm rebuild better-sqlite3 && vitest run` — also the husky pre-commit hook |
+| `npm run typecheck` | `tsc` on `tsconfig.json` + `tsconfig.node.json` |
+| `npm run test:faults` | fault harness + HITL chat faults |
+| `npm run test:geometry` | separate config |
+| `npm run smoke:packaged-vm` | packaged VM boot |
+| `npm run test:sidecar:setup` | create the Python venv |
+| `npm run replay` | replay a recorded multi-agent run |
+
+268 test files. Vitest 4, `isolate: true`, `.ts` → node, `.tsx` → jsdom.
+
+**Known standing state:** main-process `typecheck` is clean; the **renderer tsc has 64
+pre-existing errors** (`tsconfig.web.json`). Do not report those as regressions, and do
+not "fix" them in an unrelated change.
+
+`npm test` rebuilds `better-sqlite3` for Node, `npm run dev` for Electron (~20 s each
+switch; expected).
+
+---
+
+## 15. DIAGNOSTICS
+
+The old hnswlib sentinel logs are gone with hnswlib. What the code actually emits:
+
+```
+[ChatService] Max search loops: N (read from settings)
+[RAG] 🧠 ingestDocument: … rawTextLen=N
+[DB] chunks_vec creation failed …
+[Spike][sqlite-vec] Packaged-build probe: PASS|FAIL
+```
+
+Electron swallows stdout in the packaged app. To see logs, launch from Terminal:
+
 ```bash
 /Applications/"Desktop Intelligence.app"/Contents/MacOS/"Desktop Intelligence"
 ```
 
+**The real debug path is `ObservabilityService`** (Settings → Debug, off by default).
+When on, every multi-agent run gets a folder with the exact request and raw response
+of each model call, every tool call with arguments and result, and `run.md` (plan,
+timeline, totals, anomalies). Keys and MCP credentials are stripped; a test checks it.
+
 ---
 
-## 11. LM STUDIO API CONTRACT
+## 16. KNOWN STATE (verified, not aspirational)
 
-**Base URL:** `http://localhost:1234`
-**Endpoint:** `POST /v1/chat/completions`
+Recorded so the next session does not re-derive it or mistake it for a bug:
 
-```typescript
-interface LMStudioPayload {
-  model: string;              // From ModelStore — e.g. "mlx-community/Qwen3.5-35B-A3B-6bit"
-  messages: Message[];        // [system, ...history, user] — RAG context in system
-  stream: true;
-  temperature: number;        // 0.7 default, lower for factual/RAG queries
-  max_tokens: number;         // 4096 default
-  stop: string[];             // ALWAYS include stop sequences from Section 5.4
-  thinking?: {                // Thinking mode control
-    type: "enabled" | "disabled";
-    budget_tokens?: number;   // e.g. 8000 for deep thinking
-  };
-}
+- **Single-chat `fs_edit` / `fs_write` are not journaled** → no undo. §7.
+- **No `run_python` tool.** A plain ```` ```python ```` block is syntax-highlighted and
+  never runs; `MarkdownRenderer` only routes to `MatplotlibBlock` when
+  `isPlottingPython()` is true. `PythonWorkerService` returns `{ success, imageBase64,
+  error }` — stdout is discarded.
+- **No `apply_patch`, no `fs_outline`, no `update_plan`.** Multi-file edits are N
+  sequential `fs_edit` calls, each a full model round.
+- **Shell git cannot commit to your repo** (§8). Fix: `specs/agent-shell-v3.md`.
+- **`CHANGELOG.md` is stale** — last entry `3.0.0-beta-81`, 2026-10-03.
+- **`AGENTS.md` is a one-line pointer to this file.** Keep it that way.
+- **`progress.md` is 645 lines / 1.1 MB.** Bounded reads only. §0.
+- **`fs_read` refuses binary files** and caps at 20 MB; `fs_grep` skips files over 2 MB.
+  Perf traces (26–35 MB) cannot be read with the file tools.
+- **Dev build and installed app share `~/.di-vm`** but use different data folders, so
+  whichever sets up second is refused with "not the app's link".
+
+---
+
+## 17. WORKING PRINCIPLES
+
+1. **Read the file before editing it.** State what you found.
+2. **Trace the whole path.** A bug lives somewhere between the user's click and the
+   provider's payload. Find the actual point, not the plausible one.
+3. **Fix one thing at a time.** No refactors inside a bug fix, no features inside a
+   refactor.
+4. **Show the diff and the reasoning before applying.** Apply when the logic holds.
+5. **Append a `progress.md` row and bump the version.** Mandatory.
+6. **Test the packaged app** for anything touching native modules, asar, IPC or the VM.
+7. **Never assume it works because the code looks right.** The RAG pipeline was assumed
+   working for months while `HierarchicalNSW` was `undefined` on every call. Verify with
+   output.
+8. **Preserve the aesthetic.** §12.
+9. **Respect the frozen stack.** Flag any new dependency and get approval.
+10. **When in doubt, ask.** 30 seconds beats 30 minutes of wrong work. Under a `/goal`,
+    follow the goal's stop conditions instead of asking.
+11. **Never use git worktrees.** §0.
+
+---
+
+## 18. FILE MAP
+
+```
+src/main/
+  index.ts           app entry, window, IPC registration, coordinator wiring
+  ipc/ managers/     handlers; LMS, MTPLX and connection daemons
+  services/
+    ChatService.ts (3698)   the turn, the tool loop, streaming
+    SystemPromptService.ts  BASE_SYSTEM_PROMPT
+    streamPolicy.ts         round caps, end reasons
+    providerEndpoint.ts     every endpoint, base URL and header
+    MultiAgentRunCoordinator.ts (708), MultiAgentSidecarManager.ts, ObservabilityService.ts
+    fs/  shell/  sandbox/  rag/  skills/  search/  web/
+src/preload/index.ts   typed bridge
+src/shared/            types.ts (IPC_CHANNELS, BackendProvider), agentTools, agentEvents, fsAccess
+src/renderer/src/
+  store/ signals/ hooks/ (useChat, useMultiAgentRun)
+  components/chat|layout|settings/   gallery/ (shellGallery etc.: visual work without a run)
+resources/python/      multi_agent_sidecar.py + 40 pytest modules
+scripts/e2e/di.mjs     CDP driver for the real app
+.claude/skills/        e2e-smoke: in-repo example of the SKILL.md format
+specs/                 specs + specs/research (decisions live here)
 ```
 
-**Never hardcode the model string.** Always read from `ModelStore.activeModel`.
-
 ---
 
-## 12. WORKING PRINCIPLES FOR CLAUDE CODE
-
-1. **Read before you write.** Before editing any file, read it fully. State what you found.
-
-2. **Trace the full data flow.** For any bug, trace from the source event (user clicks send) to the final output (LM Studio receives payload). The bug lives somewhere in that chain.
-
-3. **Fix one thing at a time.** Don't refactor while fixing bugs. Don't add features while fixing bugs.
-
-4. **Show before applying.** For any fix, show the before/after diff and state your reasoning. Apply only after confirming the logic is sound.
-
-5. **Update the change log.** After every fix, add a row to Section 0. This is mandatory.
-
-6. **Test the packaged app.** Dev mode behaviour is unreliable for native modules and IPC. Always validate that fixes work in the built `.dmg`.
-
-7. **Never assume something works.** The previous sessions assumed the RAG pipeline worked because the code looked correct. It didn't. Always verify with actual output.
-
-8. **Preserve the aesthetic.** No white backgrounds. No light mode. No UI regressions. Every new component must follow Section 3.
-
-9. **Respect the frozen stack.** Do not introduce new dependencies without flagging it and getting user approval. The stack is frozen.
-
-10. **When in doubt, ask.** A 30-second clarification is better than 30 minutes of wrong work.
-
-11. **Never use git worktrees.** Work in the main checkout. The user decides which branch to work on; if they haven't specified one, work on whatever branch is currently checked out. Do not create worktrees (`git worktree add`, `EnterWorktree`, or agents with `isolation: "worktree"`), even for parallel or experimental work. The user removed every worktree on 2026-10-11 because abandoned ones piled up with unmerged commits and uncommitted changes.
-
----
-
-## 13. CURRENT SESSION OBJECTIVES (UPDATE AS COMPLETED)
-
-**Session started:** 2026-03-26
-
-**Priority order:**
-
-- [x] **P0:** Fix RAG injection — root causes: fire-and-forget ingest (timing race), chatId = NULL on first message, @xenova/transformers missing from asarUnpack. All three fixed. Sentinel logs added throughout entire pipeline.
-- [x] **P0:** Fix runaway loop — stop sequences added to every LM Studio payload; client-side repetition detector aborts stream on 3 consecutive identical lines.
-- [ ] **P1:** Implement Thinking vs Fast mode toggle in UI (Section 5)
-- [ ] **P1:** Clear stale error banner after daemon recovery
-- [ ] **P1:** Fix tool routing — documents present → always try RAG first
-
-**Do not start the next item until the current one is verified working.**
-
----
-
-*Last updated: 2026-03-27 | Version: 1.2 | Maintained by: Claude Code (update this on every session)*
+*Last updated: 2026-12-01 | Version: 3.4.95 | Maintained by: the agent — update this on every session*
