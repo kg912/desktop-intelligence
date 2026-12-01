@@ -1,7 +1,7 @@
 // specs/agent-shell-v3.md V2 (W3): a shell result the main process marked isError shows the block's failed state.
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
-import { ShellToolBlock } from '../../renderer/src/components/chat/ShellToolBlock'
+import { ChatShellBlock as ShellToolBlock } from '../../renderer/src/components/chat/ShellBlock'
 import type { MessageBlock } from '../../shared/types'
 
 afterEach(cleanup)
@@ -14,12 +14,13 @@ const block = (over: Partial<Search>): Search => ({
 } as Search)
 
 describe('bash block: isError', () => {
-  it('shows "changes not applied" with the red edge; without it, exit 0', () => {
+  it('shows "changes not applied" with the amber edge (v3 W16: amber for not saved); a clean result shows exit 0', () => {
     render(<ShellToolBlock block={block({ shellError: true })} />)
     expect(screen.getByText('changes not applied')).toBeTruthy()
-    expect((screen.getByTestId('shell-block') as HTMLElement).style.borderLeft).toContain('2px solid')
+    expect(screen.getByTestId('shell-block').getAttribute('data-edge')).toBe('amber')
     cleanup()
-    render(<ShellToolBlock block={block({})} />)
+    render(<ShellToolBlock block={block({ formattedContent: 'exit 0 in /work/p\n' })} />)
     expect(screen.queryByText('changes not applied')).toBeNull()
+    expect(screen.getByTestId('shell-status').textContent).toBe('exit 0')
   })
 })

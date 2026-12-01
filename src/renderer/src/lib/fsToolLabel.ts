@@ -68,7 +68,7 @@ export function fsToolLabel(
   switch (toolName) {
     case 'web_fetch':
       return { icon: 'web', text: webFetchLabel(args.url) }
-    // Agent shell (U22): a worker's shell calls; the chat has its own block (ShellToolBlock).
+    // Agent shell (U22): a worker's shell calls; the chat has its own block (ShellBlock).
     case 'bash': {
       const exit = /^exit (\d+|signal) in /m.exec(out)
       const what = str(args.description) || str(args.command).slice(0, 60)

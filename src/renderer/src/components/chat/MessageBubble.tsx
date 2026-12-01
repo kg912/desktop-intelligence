@@ -19,8 +19,8 @@ import { StatsBar } from './StatsBar'
 import { CopyMessageButton } from './CopyMessageButton'
 import { messageCopyText } from '../../lib/markdownUtils'
 import { ToolCallNotification, ResultRows, ProviderChip, SearchingIndicator, SearchSynthesis, SearchDetailToggle, CHIP_IN_HEADER } from './ToolCallNotification'
-import { ShellToolBlock } from './ShellToolBlock'
-import { isShellTool } from '../../lib/shellResult'
+import { ChatShellBlock, ShellGroup } from './ShellBlock'
+import { isShellTool, shellBlockModel } from '../../lib/shellResult'
 import { isWebSearchToolName } from '../../../../shared/webSearch'
 import { ChevronIcon } from './ChevronIcon'
 import { cn } from '../../lib/utils'
@@ -398,6 +398,7 @@ type SearchBlock = Extract<MessageBlock, { type: 'search' }>
 type BlockGroup =
   | { kind: 'merged-search'; blocks: SearchBlock[] }
   | { kind: 'merged-skill'; blocks: SkillBlock[] }
+  | { kind: 'merged-shell'; blocks: SearchBlock[] }
   | { kind: 'single'; block: MessageBlock; index: number }
 
 function isWebSearchBlock(b: SearchBlock): boolean {
@@ -407,6 +408,11 @@ function isWebSearchBlock(b: SearchBlock): boolean {
 
 /** Searches merge only with the same provider and Exa type: a change starts a new block. Old blocks (no provider) were Brave. */
 const searchKey = (b: SearchBlock): string => (b.provider === 'exa' ? `exa:${b.mode ?? ''}` : 'brave')
+
+const shellDone = (b: MessageBlock): boolean =>
+  b.type === 'search' && isShellTool(b.toolName) && b.phase === 'done' &&
+  shellBlockModel({ toolName: b.toolName, args: b.toolArgs, phase: 'done', text: b.formattedContent ?? '', isError: b.shellError }).state === 'done'
+const shellMs = (b: SearchBlock): number => (b.startedAt && b.endedAt ? b.endedAt - b.startedAt : 0)
 
 function groupBlocks(blocks: MessageBlock[], skillVersions: Record<string, string> = {}): BlockGroup[] {
   const groups: BlockGroup[] = []
@@ -420,6 +426,13 @@ function groupBlocks(blocks: MessageBlock[], skillVersions: Record<string, strin
       const run: SkillBlock[] = []
       while (i < blocks.length && mergeable(blocks[i])) run.push(blocks[i++] as SkillBlock)
       groups.push(run.length === 1 ? { kind: 'single', block: run[0], index: i - 1 } : { kind: 'merged-skill', blocks: run })
+      continue
+    }
+    // v3 Y23: two or more consecutive successful, finished shell commands fold into "Ran N commands".
+    if (shellDone(b)) {
+      const run: SearchBlock[] = []
+      while (i < blocks.length && shellDone(blocks[i])) run.push(blocks[i++] as SearchBlock)
+      groups.push(run.length === 1 ? { kind: 'single', block: run[0], index: i - 1 } : { kind: 'merged-shell', blocks: run })
       continue
     }
     // Only merge done web-search blocks
@@ -639,6 +652,8 @@ function RailSegment({
         let iconType: 'thinking' | 'web-search' | 'mcp' | 'skill'
         if (group.kind === 'merged-search') {
           iconType = 'web-search'
+        } else if (group.kind === 'merged-shell') {
+          iconType = 'mcp'
         } else if (group.kind === 'merged-skill') {
           iconType = 'skill'
         } else if (group.block.type === 'thinking') {
@@ -660,7 +675,7 @@ function RailSegment({
           : iconType === 'mcp' ? '0.5px solid rgba(229,57,53,0.35)' : '0.5px solid rgba(255,255,255,0.15)'
 
         // Per-block props computed before render to avoid inline complexity
-        const globalLastBlock = group.kind === 'merged-search' || group.kind === 'merged-skill'
+        const globalLastBlock = group.kind === 'merged-search' || group.kind === 'merged-skill' || group.kind === 'merged-shell'
           ? group.blocks[group.blocks.length - 1]
           : group.block
         const globalIdx    = allBlocks.indexOf(globalLastBlock)
@@ -671,14 +686,14 @@ function RailSegment({
           && group.block.id === allBlocks[allBlocks.length - 1].id
 
         const isThinkingBlock = group.kind === 'single' && group.block.type === 'thinking'
-        const rowKey = group.kind === 'merged-search' || group.kind === 'merged-skill' ? group.blocks[0].id : group.block.id
+        const rowKey = group.kind === 'merged-search' || group.kind === 'merged-skill' || group.kind === 'merged-shell' ? group.blocks[0].id : group.block.id
         const isScrollable = scrollableStates[rowKey] ?? false
 
         // Compute default expanded state
         let defaultExpanded = false
         if (group.kind === 'merged-search') {
           defaultExpanded = !hasNonSearch
-        } else if (group.kind === 'merged-skill') {
+        } else if (group.kind === 'merged-skill' || group.kind === 'merged-shell') {
           defaultExpanded = false
         } else if (group.block.type === 'skill') {
           defaultExpanded = group.block.phase === 'blocked' || group.block.phase === 'error' // only failures open
@@ -801,7 +816,12 @@ function RailSegment({
               )}
               {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} expanded={isExpanded} onToggle={handleToggle} />}
               {group.kind === 'merged-skill' && <MergedSkillGroup blocks={group.blocks} expanded={isExpanded} onToggle={handleToggle} />}
-              {group.kind === 'single' && group.block.type === 'search' && isShellTool(group.block.toolName) && <ShellToolBlock block={group.block} />}
+              {group.kind === 'merged-shell' && (
+                <ShellGroup count={group.blocks.length} totalMs={group.blocks.reduce((n, b) => n + shellMs(b), 0)}>
+                  {group.blocks.map((b) => <ChatShellBlock key={b.id} block={b} />)}
+                </ShellGroup>
+              )}
+              {group.kind === 'single' && group.block.type === 'search' && isShellTool(group.block.toolName) && <ChatShellBlock block={group.block} />}
               {group.kind === 'single' && group.block.type === 'search' && !isShellTool(group.block.toolName) && (
                 <ToolCallNotification
                   phase={group.block.phase}

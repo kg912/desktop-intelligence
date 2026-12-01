@@ -4,7 +4,7 @@
 // specs/designs/agent-shell-v2-mockups.html screen 6. Not part of the app build.
 import ReactDOM from 'react-dom/client'
 import '../styles/globals.css'
-import { ShellToolBlock } from '../components/chat/ShellToolBlock'
+import { ChatShellBlock } from '../components/chat/ShellBlock'
 import { ShellChatPanel } from '../components/chat/ShellChatPanel'
 import { ChatIdCtx } from '../components/layout/ChatArea'
 import type { MessageBlock } from '../../../shared/types'
@@ -36,7 +36,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <ChatIdCtx.Provider value="c1">
     <div style={{ padding: 20, background: '#0f0f0f', minHeight: '100vh' }}>
       <div style={{ maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {blocks.map((b) => <ShellToolBlock key={b.id} block={b} />)}
+        {blocks.map((b) => <ChatShellBlock key={b.id} block={b} />)}
         <ShellChatPanel chatId="c1" />
       </div>
     </div>

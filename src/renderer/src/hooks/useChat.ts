@@ -394,7 +394,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         sentToModel?: string;
       } & WebSearchMeta) => {
         const { query, toolName, results, formattedContent, toolArgs, toolImages, toolDiff } = event;
-        const { callId, shellIsolation, isError } = event as { callId?: string; shellIsolation?: 'vm' | 'seatbelt'; isError?: boolean };
+        const { callId, shellIsolation, isError, reachedDisk } = event as { callId?: string; shellIsolation?: 'vm' | 'seatbelt'; isError?: boolean; reachedDisk?: import('../../../shared/shellView').ReachedDisk };
         if (DEBUG) console.log(`[Debug][useChat][ToolDone] query="${query}" toolName=${toolName ?? 'brave_web_search'} resultsCount=${results.length} formattedLen=${formattedContent.length}`);
         updateLastBlock("search", {
           phase: "done",
@@ -404,7 +404,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
           ...(toolArgs   ? { toolArgs }   : {}),
           ...(toolImages ? { toolImages } : {}),
           ...(toolDiff   ? { toolDiff }   : {}),
-          ...(callId     ? { callId, endedAt: Date.now(), liveOutput: undefined, ...(shellIsolation ? { shellIsolation } : {}), ...(isError ? { shellError: true } : {}) } : {}),
+          ...(callId     ? { callId, endedAt: Date.now(), liveOutput: undefined, ...(shellIsolation ? { shellIsolation } : {}), ...(isError ? { shellError: true } : {}), ...(reachedDisk ? { shellReachedDisk: reachedDisk } : {}) } : {}),
           ...searchMetaOf(event),
         } as Partial<MessageBlock>);
         patchAssistant({ isSearching: false });

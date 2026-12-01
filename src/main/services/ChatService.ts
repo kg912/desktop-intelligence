@@ -2398,7 +2398,7 @@ export class ChatService {
                     const midCallId = `mid-${randomUUID()}`;
                     const midShell = await this.runShellTool(detectedName, shellArgs, payload.chatId ?? "", midCallId, getToolResultLimit(), send);
                     midStreamResult = midShell.text;
-                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs, callId: midCallId, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(midShell.isError ? { isError: true } : {}) });
+                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs, callId: midCallId, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(midShell.isError ? { isError: true } : {}), ...(midShell.run?.reachedDisk.length ? { reachedDisk: midShell.run.reachedDisk } : {}) });
                   } else if (isMidFetch) {
                     const fetchArgs: Record<string, unknown> = {};
                     for (const [k, v] of Object.entries(detectedArgs)) {
@@ -3013,7 +3013,7 @@ export class ChatService {
                   }
                   const shellOut = await this.runShellTool(toolName, shellArgs, payload.chatId ?? "", id, getToolResultLimit(), send);
                   toolResult = shellOut.text;
-                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs, callId: id, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(shellOut.isError ? { isError: true } : {}) });
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs, callId: id, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(shellOut.isError ? { isError: true } : {}), ...(shellOut.run?.reachedDisk.length ? { reachedDisk: shellOut.run.reachedDisk } : {}) });
                 } else if (isFetch) {
                   // ── web_fetch (SSRF-checked, main process) ────────────────
                   let fetchArgs: Record<string, unknown> = {};
@@ -3318,7 +3318,7 @@ export class ChatService {
     callId: string,
     limit: number | null,
     send: (channel: string, data: unknown) => void,
-  ): Promise<{ ok: boolean; text: string; isError?: true }> {
+  ): Promise<{ ok: boolean; text: string; isError?: true; run?: { reachedDisk: import('../../shared/shellView').ReachedDisk } }> {
     return shellTools.call(toolName, args, { chatId }, {
       callId,
       ...(this.controller?.signal ? { signal: this.controller.signal } : {}),

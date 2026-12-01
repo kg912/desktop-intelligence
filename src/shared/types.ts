@@ -173,6 +173,8 @@ export type MessageBlock =
       shellIsolation?:  'vm' | 'seatbelt'
       /** v3 V2: a change the command made was refused, failed or declined (the block shows its failed state). */
       shellError?:      boolean
+      /** v3 3.1: per root, what reached the user's folder (the pane's per-file list). */
+      shellReachedDisk?: import('./shellView').ReachedDisk
       startedAt?:       number
       endedAt?:         number
     }
