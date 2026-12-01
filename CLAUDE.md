@@ -180,7 +180,7 @@ which the renderer shows.
 
 ## 6. TOOL SURFACE
 
-Seven file tools, eight shell tools, search, fetch, stock, skills, MCP. That is the
+Seven file tools, eight shell tools plus `git_commit`, search, fetch, stock, skills, MCP. That is the
 whole surface. **There is no `run_python` tool.**
 
 | Tool | Notes |
@@ -193,6 +193,7 @@ whole surface. **There is no `run_python` tool.**
 | `bash_output` `bash_kill` | job control |
 | `bash_request_network` | ask for host names, per chat or per agent |
 | `pty_start` `pty_write` `pty_read` `pty_close` | only when `shellPty` is on |
+| `git_commit` | single chat only; host-side commit, dialog every time (bypass-all excepted) |
 | `web_search` | Brave or Exa; a `lite` variant for MTPLX |
 | `web_fetch` | public http/https only; refuses loopback, private, CGNAT, link-local; no credentials in the URL |
 | `get_ticker_price` `get_stock_chart` | |
@@ -258,23 +259,21 @@ this is the highest-value small change in the repo.
 `auto-in-sandbox` is refused outside the VM and falls back to asking — it never
 silently runs.
 
-**Shell git cannot write your repository.** `GIT_SAFE` (`status`, `diff`, `log`,
-`show`, `rev-parse`, `ls-files`, `branch`) is only the list that runs without asking,
-not a ban: a guest `git commit` runs on the sandbox copy and is dropped at apply
-(control files are filtered), and the sandbox's `git log` then shows a commit your
-repository does not have. Commits are made by the user (v3: `git_commit`).
+**Git (v3).** Git writes (`commit`, `add`, `checkout`, …) are refused before they run,
+whatever the rules or mode; the VM mounts each copy's `.git` read-only; apply never
+writes inside any `.git`; Seatbelt denies writes to all of `.git`. Commits are made on
+the host by `GitCommitService` (`src/main/services/git/`, loaded lazily): `git_commit`
+in a chat, **Commit…** in a run's changes panel; hooks, fsmonitor and filters off,
+exact paths only, never push. Workers cannot commit.
 
 **Staging and apply-back:** each granted root is copied into the guest, commands run
 against the copy, then changes are applied back through `applyGate`. Guest-only paths
-never cross the boundary in either direction.
-
-### ⚠️ A shell write reaches your folder only if the result says so
-
-Roots with `askBeforeEdit` or read-only access are never applied back (use `fs_edit`
-there); `.git`, hooks, config and secrets are filtered; an oversized file can be
-dropped. Today the only sign is a bracket note after the output, so `exit 0` does not
-mean saved. Never report a file or a commit as done on the shell's word: check with
-`fs_read`. Being fixed in `specs/agent-shell-v3.md` (it also adds routing rules).
+never cross the boundary in either direction. Every result carries `reachedDisk` (one
+outcome per changed path); anything not saved puts a banner on the **first** line,
+and a refused, failed or declined change is a tool error (`isError`; for workers the
+sidecar's `toolError`, never "denied"). The prompt's FILES AND THE SHELL block maps
+each folder to what each tool does there. Still: confirm a saved file with `fs_read`.
+stdout and stderr are one stream (`2>&1` in the framing); do not split them.
 
 ### ⚠️ `rawFs` is load-bearing
 
@@ -449,7 +448,7 @@ Recorded so the next session does not re-derive it or mistake it for a bug:
   error }` — stdout is discarded.
 - **No `apply_patch`, no `fs_outline`, no `update_plan`.** Multi-file edits are N
   sequential `fs_edit` calls, each a full model round.
-- **Shell git cannot commit to your repo** (§8). Fix: `specs/agent-shell-v3.md`.
+- **Agent shell v3 is in** (§8; `specs/research/agent-shell-v3-closeout.md`).
 - **`CHANGELOG.md` is stale** — last entry `3.0.0-beta-81`, 2026-10-03.
 - **`AGENTS.md` is a one-line pointer to this file.** Keep it that way.
 - **`progress.md` is 645 lines / 1.1 MB.** Bounded reads only. §0.
@@ -507,4 +506,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-01 | Version: 3.4.95 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-01 | Version: 3.4.119 | Maintained by: the agent — update this on every session*
