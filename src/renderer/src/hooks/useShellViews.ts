@@ -11,8 +11,8 @@ export function useShellViews(chatId: string | null | undefined, runId: string |
     setViews(new Map())
     if (!chatId || !runId || !window.api?.shellCallViews) return
     let live = true
-    window.api.shellCallViews(chatId, runId).then((stored) => {
-      if (live) setViews((m) => new Map([...stored.map((s) => [s.view.callId, s] as const), ...m]))
+    Promise.resolve(window.api.shellCallViews(chatId, runId)).then((stored) => {
+      if (live && Array.isArray(stored)) setViews((m) => new Map([...stored.map((s) => [s.view.callId, s] as const), ...m]))
     }).catch(() => {})
     const off = window.api.onShellCallView?.((p) => {
       if (p.runId === runId) setViews((m) => new Map(m).set(p.callId, { agentId: p.agentId, view: p.view }))

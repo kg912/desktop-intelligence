@@ -669,6 +669,7 @@ export function Layout() {
           onRespond={respondToPermission}
           onNavigate={setFocusViewAgent}
           onClose={closeFocusView}
+          chatId={shownRun.chatId}
         />
       )}
 

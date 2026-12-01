@@ -19,6 +19,13 @@ import { formatUsd } from '../../../../shared/multiAgentModels'
 import type { McpToolPermissionRequest, McpToolPermissionResponse, MultiAgentConfig } from '../../../../shared/types'
 import { ProviderChip } from './ToolCallNotification'
 import { webSearchLabel } from '../../../../shared/webSearch'
+import { createContext, useContext } from 'react'
+import { ShellBlock } from './ShellBlock'
+import { isShellTool, shellBlockModel } from '../../lib/shellResult'
+import { useShellViews, type ShellViews } from '../../hooks/useShellViews'
+
+/** v3 V13: the run's worker shell views (stored and live), for the tool cards below. */
+const ShellViewsCtx = createContext<ShellViews | null>(null)
 
 type Tab = 'live' | 'reasoning' | 'tools' | 'brief' | 'raw'
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -37,6 +44,8 @@ interface Props {
   onRespond: (r: McpToolPermissionResponse) => void
   onNavigate: (agentId: string) => void
   onClose: () => void
+  /** The run's chat: its worker shell views are loaded for the shell blocks (v3 W18). */
+  chatId?: string
 }
 
 type ToolItem = Extract<TimelineItem, { kind: 'tool' }>
@@ -82,7 +91,7 @@ export function placeInGraph(view: RunView, agentId: string): { upstream: string
   }
 }
 
-export function AgentFocusView({ view, agentId, task, config, queue, readOnly, onRespond, onNavigate, onClose }: Props) {
+export function AgentFocusView({ view, agentId, task, config, queue, readOnly, onRespond, onNavigate, onClose, chatId }: Props) {
   const agent = view.agents[agentId]
   const [tab, setTab] = useState<Tab>('live')
   const layer = useRef<HTMLDivElement>(null)
@@ -91,6 +100,7 @@ export function AgentFocusView({ view, agentId, task, config, queue, readOnly, o
   const prev = index > 0 ? order[index - 1] : null
   const next = index >= 0 && index < order.length - 1 ? order[index + 1] : null
   const now = useTick(!!agent && isWorking(agent.status))
+  const shellViews = useShellViews(chatId, view.runId)
 
   // Focus moves into the layer and returns to whatever opened it.
   const openedFrom = useRef(agentId)
@@ -131,6 +141,7 @@ export function AgentFocusView({ view, agentId, task, config, queue, readOnly, o
   const phases = Math.max(0, ...view.steps.map((s) => s.phase))
 
   return (
+    <ShellViewsCtx.Provider value={shellViews}>
     <div className="fixed inset-0" {...layerProps('agentFocus')} data-testid="agent-focus-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !coveredAbove('agentFocus')) onClose() }}>
       <div
         ref={layer}
@@ -185,6 +196,7 @@ export function AgentFocusView({ view, agentId, task, config, queue, readOnly, o
         </div>
       </div>
     </div>
+    </ShellViewsCtx.Provider>
   )
 }
 
@@ -264,6 +276,17 @@ function LiveOutput({ agent, pending }: { agent: AgentView; pending: number }) {
 }
 
 function ToolCard({ item, state, expanded = false }: { item: ToolItem; state: string; expanded?: boolean }) {
+  // v3 W18: a worker shell call with a stored view is the same ShellBlock as in a chat; without one, the preview card.
+  const views = useContext(ShellViewsCtx)
+  const sv = isShellTool(item.tool.replace(/^builtin__/, '')) ? views?.get(item.callId) : undefined
+  if (sv) {
+    const v = sv.view
+    return (
+      <div data-testid={`focus-tool-${item.callId}`}>
+        <ShellBlock model={shellBlockModel({ toolName: v.toolName, args: { command: v.command, description: v.description }, phase: 'done', text: v.text, isError: v.isError, isolation: v.isolation, durationMs: v.durationMs, exitCode: v.exitCode, reachedDisk: v.reachedDisk })} />
+      </div>
+    )
+  }
   const fsLabel = workerFsLabel(item)
   const tone = state === 'allowed' ? 'text-[#4ade80]' : state === 'waiting' ? 'text-[#e6b422]' : state === 'queued' ? 'text-ma-mute' : state === 'running' ? 'text-ma-redtext' : 'text-[#ff8c88]'
   return (
