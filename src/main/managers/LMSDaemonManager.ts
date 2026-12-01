@@ -149,11 +149,8 @@ export class LMSDaemonManager extends EventEmitter {
     if (alreadyRunning) {
       console.log('[LMSDaemon] Pre-flight: server already running — skipping `lms server start`.')
       // If modelId provided and server is up, still try to load the model
-      if (modelId) {
-        await this.runLoadModel(modelId)
-      } else {
-        this.transition('ready')
-      }
+      if (modelId) await this.runLoadModel(modelId)
+      this.transition('ready')
       return
     }
 
@@ -163,12 +160,10 @@ export class LMSDaemonManager extends EventEmitter {
     // 3. Wait briefly for the server to accept connections
     await this.waitForServerUp()
 
-    // 4. Load model if specified
-    if (modelId) {
-      await this.runLoadModel(modelId)
-    } else {
-      this.transition('ready')
-    }
+    // 4. Load model if specified. A successful load ends in 'ready' too: without it the phase stayed 'loading-model'
+    //    for good, and everything waiting on 'ready' (Settings → Provider, recovery, first launch) waited forever.
+    if (modelId) await this.runLoadModel(modelId)
+    this.transition('ready')
   }
 
   private async pingServer(): Promise<boolean> {

@@ -51,4 +51,16 @@ describe('LMSDaemonManager — model, command and output', () => {
     await mgr.start()
     expect(mgr.getState()).toMatchObject({ phase: 'ready', model: null, log: [] })
   })
+
+  it.each([
+    ['server already up', [{ status: 200 }], ['$ lms load good/model']],
+    ['server started first', [new Error('ECONNREFUSED'), { status: 200 }], ['$ lms server start', '$ lms load good/model']],
+  ])('a successful load ends in ready (%s)', async (_n, pings, log) => {
+    for (const p of pings) p instanceof Error ? mockAxiosGet.mockRejectedValueOnce(p) : mockAxiosGet.mockResolvedValueOnce(p)
+    mockAxiosGet.mockResolvedValue({ status: 200 })
+    mockSpawn.mockImplementation(() => child('', 0))
+    const mgr = new LMSDaemonManager()
+    await mgr.start('good/model')
+    expect(mgr.getState()).toMatchObject({ phase: 'ready', model: 'good/model', error: null, log })
+  })
 })
