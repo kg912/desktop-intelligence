@@ -6,6 +6,7 @@
 import type { LMStudioTool, MultiAgentToolContext } from '../McpServerManager'
 import { McpDeniedError } from '../McpServerManager'
 import { SHELL_TOOL_NAMES, type ShellTools } from './shellTools'
+import type { ShellCallView } from '../../../shared/shellView'
 
 /** Workers never commit (v3 V5): their bash description names the run's changes panel, not git_commit. */
 export const toWorkerShellSchemas = (tools: LMStudioTool[]): LMStudioTool[] =>
@@ -21,7 +22,7 @@ export interface WorkerShellCallContext extends MultiAgentToolContext {
   callId?: string
 }
 
-export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 'schemas'>; authorize: (ctx: MultiAgentToolContext) => { trusted: boolean } }) {
+export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 'schemas'>; authorize: (ctx: MultiAgentToolContext) => { trusted: boolean }; onView?: (ctx: WorkerShellCallContext, view: ShellCallView) => void }) {
   return {
     schemas: (): LMStudioTool[] => toWorkerShellSchemas(d.tools.schemas('worker')),
     /** v3 V14: only a denial is "not approved"; a refusal, a failure or changes not saved go back as a tool error. */
@@ -32,7 +33,15 @@ export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 's
         if (e instanceof McpDeniedError) return { approved: false, text: `${e.userNote}.` }
         throw e
       }
+      const startedAt = Date.now()
       const r = await d.tools.call(toolName, args, { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs }, ctx.callId ? { callId: ctx.callId } : {})
+      // v3 V13: the structured view for the run's shell blocks (the sidecar's tool_done keeps its previews).
+      const str = (k: string) => (typeof args[k] === 'string' ? (args[k] as string) : '')
+      d.onView?.(ctx, {
+        callId: ctx.callId ?? '', toolName, command: str('command') || str('input') || str('job_id') || str('pty_id'), description: str('description'),
+        isolation: r.isolation ?? 'vm', exitCode: r.run?.exitCode ?? null, durationMs: Date.now() - startedAt, startedAt, text: r.text,
+        reachedDisk: r.run?.reachedDisk ?? [], ...(r.isError || !r.ok ? { isError: true } : {}),
+      })
       if (r.denied) return { approved: false, text: r.text }
       return !r.ok || r.isError ? { approved: true, text: r.text, isError: true } : { approved: true, text: r.text }
     },

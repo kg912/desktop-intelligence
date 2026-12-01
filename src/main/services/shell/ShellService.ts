@@ -26,6 +26,8 @@ export const MAX_EXEC_CALLS_PER_RUN = 240
 const CAP_TEXT = 'Command limit reached for this step. Write your findings now.'
 const SCRATCH_GUEST = '/scratch'
 const TEMP_LOG = 'temp-files.log'
+/** The worker view store (v3 V13; shellViewStore.ts): kept across launches, unlike scope folders. */
+const VIEWS = 'views'
 const REFUSED_LINES = 20
 
 export interface ShellServiceDeps {
@@ -163,7 +165,7 @@ export class ShellService {
     await this.ensureRoot()
     let copies = 0
     for (const n of await fsp.readdir(this.d.shellRoot)) {
-      if (n === TEMP_LOG || [...this.scopes.values()].some((s) => basename(s.dir) === n)) continue
+      if (n === TEMP_LOG || n === VIEWS || [...this.scopes.values()].some((s) => basename(s.dir) === n)) continue
       await fsp.rm(join(this.d.shellRoot, n), { recursive: true, force: true })
       copies++
     }

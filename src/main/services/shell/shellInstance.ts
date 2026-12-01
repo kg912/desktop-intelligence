@@ -30,6 +30,8 @@ import { setupImage, verifyImage, type VmImageManifest } from './vmImage'
 import { createRequire } from 'module'
 import { promises as fsp } from 'fs'
 import { createWorkerShellBridge } from './workerShellTools'
+import { ShellViewStore } from './shellViewStore'
+import { EventEmitter } from 'events'
 import { realStageFacts, workspaceFacts } from './workspaceMap'
 
 /** Resolved when a shell starts, never at import (nothing runs until the shell is used). */
@@ -164,7 +166,18 @@ export async function revertShellChat(chatId: string, paths?: string[]) {
   return r
 }
 
-const bridge = createWorkerShellBridge({ tools: shellTools, authorize: (ctx) => mcpServerManager.authorizeWorkerExec(ctx) })
+/** v3 V13: worker shell views, kept per run beside the scope folders and sent to the renderer as calls finish. */
+export const shellViews = new ShellViewStore(join(app.getPath('userData'), 'shell', 'views'))
+export const shellViewEvents = new EventEmitter()
+
+const bridge = createWorkerShellBridge({
+  tools: shellTools,
+  authorize: (ctx) => mcpServerManager.authorizeWorkerExec(ctx),
+  onView: (ctx, view) => {
+    shellViews.append(ctx.chatId, ctx.runId, ctx.agentId, view).catch((e) => console.warn('[Shell] view store write failed:', e))
+    shellViewEvents.emit('view', { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, callId: view.callId, view })
+  },
+})
 
 /** CoordinatorDeps.shell. */
 export const multiAgentShell = {

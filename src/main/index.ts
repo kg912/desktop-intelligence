@@ -17,7 +17,7 @@ import { skillService, skillImporter, skillScreener, skillDrafts, withSkills, br
 import { writeFileSync } from 'fs'
 import { sanitizeAgentToolsSettings } from '../shared/agentTools'
 import { fsAccessBroker, multiAgentFs, fsJournalEvents } from './services/fs/fsAccessInstance'
-import { checkVmAtLaunch, multiAgentShell, shellService } from './services/shell/shellInstance'
+import { checkVmAtLaunch, multiAgentShell, shellService, shellViewEvents } from './services/shell/shellInstance'
 import type { FsAccessRequestEvent } from '../shared/fsAccess'
 import { registerRagDiagnosticsHandlers } from './ipc/ragDiagnosticsHandlers'
 import { modelConnectionManager, mtplxConnectionManager } from './managers/ModelConnectionManager'
@@ -460,6 +460,9 @@ app.whenReady().then(async () => {
   // Built-in file access requests (fs_request_access) — same queue as MCP approvals.
   fsAccessBroker.on('request', (req: FsAccessRequestEvent) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.FS_ACCESS_REQUEST, req)
+  })
+  shellViewEvents.on('view', (p: unknown) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.SHELL_CALL_VIEW, p)
   })
   fsJournalEvents.on('changed', (runId: string) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.FS_RUN_CHANGED, { runId })

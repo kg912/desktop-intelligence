@@ -45,6 +45,7 @@ import type {
   EvidenceRecord,
   AgentStep,
 } from '../shared/types'
+import type { ShellCallView } from '../shared/shellView'
 import type { DebugPrefs, SessionEntry, ObsEvent, MultiAgentTraceLogEntry } from '../main/services/ObservabilityService'
 import type { RunDetail, RunListRow } from '../main/services/MultiAgentRunLogger'
 
@@ -304,6 +305,13 @@ const api = {
   shellRevertCommand: (chatId: string, callId: string): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_REVERT_COMMAND, { chatId, callId }),
   shellRevertChat: (chatId: string, paths?: string[]): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_REVERT_CHAT, { chatId, ...(paths ? { paths } : {}) }),
   shellJobs: (chatId: string): Promise<Array<{ id: string; command: string; state: string; startedAt: number }>> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_JOBS, chatId),
+  /** v3 V13: a run's stored worker shell views, and live ones as calls finish. */
+  shellCallViews: (chatId: string, runId: string): Promise<Array<{ agentId: string; view: ShellCallView }>> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_CALL_VIEWS, { chatId, runId }),
+  onShellCallView: (cb: (p: { chatId: string; runId: string; agentId: string; callId: string; view: ShellCallView }) => void): (() => void) => {
+    const handler = (_e: unknown, p: { chatId: string; runId: string; agentId: string; callId: string; view: ShellCallView }) => cb(p)
+    ipcRenderer.on(IPC_CHANNELS.SHELL_CALL_VIEW, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SHELL_CALL_VIEW, handler)
+  },
   shellKillJob: (chatId: string, jobId: string): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_KILL_JOB, { chatId, jobId }),
 
   // ── Agent Skills (SKILLS spec §11) ─────────────────────────────

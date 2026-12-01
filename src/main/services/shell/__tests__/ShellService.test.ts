@@ -225,6 +225,8 @@ describe('ShellService: launch sweep (X38 at the service level)', () => {
     const { svc, vm, real } = world()
     const shellRoot = join(base, 'shell')
     mkdirSync(join(shellRoot, 'stale-scope', 'copies', 'x'), { recursive: true, mode: 0o700 })
+    // v3 V13: the worker view store lives beside the scope folders and is not a leftover.
+    mkdirSync(join(shellRoot, 'views', 'chat1'), { recursive: true }); writeFileSync(join(shellRoot, 'views', 'chat1', 'run1.json'), '[]')
     writeFileSync(join(real, '.di-apply-abc.tmp'), 'half')
     writeFileSync(join(shellRoot, 'temp-files.log'), `+${join(real, '.di-apply-abc.tmp')}\n+${join(real, 'not-ours.txt')}\n+${join(real, '.di-apply-gone.tmp')}\n-${join(real, '.di-apply-gone.tmp')}\n`)
     writeFileSync(join(real, 'not-ours.txt'), 'keep')
@@ -232,6 +234,7 @@ describe('ShellService: launch sweep (X38 at the service level)', () => {
     ;(vm as unknown as { sweepOrphans: (id: string) => Promise<number> }).sweepOrphans = async (id) => { swept = id; return 2 }
     expect(await svc.init()).toEqual({ copies: 1, tempFiles: 1, orphans: 2 })
     expect([existsSync(join(shellRoot, 'stale-scope')), existsSync(join(real, '.di-apply-abc.tmp')), existsSync(join(real, 'not-ours.txt')), swept]).toEqual([false, false, true, 'test'])
+    expect(existsSync(join(shellRoot, 'views', 'chat1', 'run1.json'))).toBe(true)
   })
 
   it('with the shell never used, the sweep creates nothing (section 6)', async () => {

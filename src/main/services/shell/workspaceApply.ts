@@ -24,16 +24,9 @@ const CONTROL = 'git configuration, hooks and Claude Code settings are never app
 /** `guest`: the guest's own st_mode when the backend records one (VM); used for the filters and the written mode only. */
 interface RawEntry extends Entry { nlink: number; rawMode: number; guest?: number }
 
-/** v3 3.1: what happened to one changed path. Every path a command changed gets exactly one (Y1). */
-export type PolicyWhy = 'read-only-root' | 'ask-before-edit-root' | 'outside-write-set' | 'guest-only' | 'git'
-export type PathOutcome =
-  | { path: string; outcome: 'saved'; kind: 'created' | 'modified' | 'deleted' }
-  | { path: string; outcome: 'policy'; why: PolicyWhy }
-  | { path: string; outcome: 'refused'; why: string }
-  | { path: string; outcome: 'failed'; why: string }
-  | { path: string; outcome: 'declined'; why: 'gate-denied' | 'gate-declined' }
-/** Per root: saved (VM, applied back), none (never applied), direct (Seatbelt writes the real folder). */
-export type ReachedDisk = { root: string; mode: 'saved' | 'none' | 'direct'; paths: PathOutcome[] }[]
+/** v3 3.1: what happened to one changed path (types shared with the renderer). Every changed path gets exactly one (Y1). */
+import type { PathOutcome, PolicyWhy, ReachedDisk } from '../../../shared/shellView'
+export type { PathOutcome, PolicyWhy, ReachedDisk }
 
 /** A path inside a git folder that is not a control file (objects, refs, HEAD, index, logs): never applied (v3 V4). */
 export const isGitInternal = (seg: string[]): boolean => seg.slice(0, -1).some((x) => x.toLowerCase() === '.git')

@@ -195,7 +195,7 @@ const SEATBELT_CONSENT = 'Commands will run directly on your Mac inside a restri
 export const PUBLIC_INTERNET_CONSENT = 'Commands in this chat will be able to reach any public internet address: they can download code and send anything in the working copy to any server. Your Mac, your local network and cloud metadata addresses stay unreachable. It ends with the chat (or run).'
 
 /** isError (v3 V2): the command ran but a change it made was refused, failed or declined; sent as a tool error. */
-export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult; isError?: true; /** A denial by the user, a rule or the agent layer (not a failure): workers see it as denied. */ denied?: true }
+export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult; isError?: true; /** The profile the call ran on (worker views). */ isolation?: ShellIsolation; /** A denial by the user, a rule or the agent layer (not a failure): workers see it as denied. */ denied?: true }
 const deny = (text: string): ShellCallResult => ({ ok: false, text, denied: true })
 
 export class ShellTools {
@@ -365,7 +365,7 @@ export class ShellTools {
     // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
     const head = run.banner?.length ? `${run.banner.join('\n')}\n` : ''
     const text = note ? `${head}[User note: "${note}"]\n\n${run.text.slice(head.length)}` : run.text
-    return { ok: true, text, run, ...(run.isError ? { isError: true as const } : {}) }
+    return { ok: true, text, run, isolation, ...(run.isError ? { isError: true as const } : {}) }
   }
 
   /**

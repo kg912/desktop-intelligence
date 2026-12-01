@@ -95,4 +95,6 @@ export async function registerAgentToolsHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.SHELL_REVERT_CHAT, async (_e, r: { chatId?: unknown; paths?: unknown }) => (await ui()).revertChat(r))
   ipcMain.handle(IPC_CHANNELS.SHELL_JOBS, async (_e, c: unknown) => (await ui()).jobs(c))
   ipcMain.handle(IPC_CHANNELS.SHELL_KILL_JOB, async (_e, r: { chatId?: unknown; jobId?: unknown }) => (await ui()).killJob(r))
+  ipcMain.handle(IPC_CHANNELS.SHELL_CALL_VIEWS, async (_e, r: { chatId?: unknown; runId?: unknown }) =>
+    typeof r?.chatId === 'string' && typeof r?.runId === 'string' ? (await import('../services/shell/shellInstance')).shellViews.list(r.chatId, r.runId).catch(() => []) : [])
 }
