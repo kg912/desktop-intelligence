@@ -61,6 +61,8 @@ export interface RunOptions {
   description?: string
   /** D15: open the command in a terminal of this scope's shell instead of running it. */
   pty?: { cols: number; rows: number }
+  /** The model's tool call id: carried in the apply report (v3 W12). */
+  callId?: string
   /** v3 V6: put the workspace map at the top of a new scope's first result (jobs: background jobs are on). */
   workspace?: { jobs: boolean }
 }
@@ -286,7 +288,7 @@ export class ShellService {
         : j.reason
       this.d.trace?.({ type: 'shell_job', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, ...(j.ok ? { jobId: j.jobId, state: 'running' } : { refused: j.reason }) })
       this.armIdle(scope)
-      return this.withBanner(policy, { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
+      return this.withBanner(policy, o, { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
     }
     const r = await scope.handle.exec(command, { timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.onOutput ? { onOutput: o.onOutput } : {}), ...(o.outputLimit ? { outputLimit: o.outputLimit } : {}) })
     if (r.exitCode !== null) scope.cwd = r.cwd
@@ -308,12 +310,23 @@ export class ShellService {
       refused: after.refused.map((x) => ({ path: x.path, reason: x.reason })), notApplied: after.notApplied, ...(after.gate ? { gate: after.gate } : {}),
     })
     this.armIdle(scope)
-    return this.withBanner(policy, { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
+    return this.withBanner(policy, o, { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
   }
 
   /** v3 V1: the banner is the first line of the text whenever something did not reach the folder. */
-  private withBanner(policy: ShellPolicy, r: ShellRunResult): ShellRunResult {
+  private withBanner(policy: ShellPolicy, o: RunOptions, r: ShellRunResult): ShellRunResult {
     const b = applyBanner(r.reachedDisk, policy.roots, runOf(policy.scope) ? 'worker' : 'chat')
+    // v3 W12: what reached the folder, per path (paths and reasons only, never contents), when anything changed.
+    const all = r.reachedDisk.flatMap((x) => x.paths)
+    if (all.length) {
+      const count = (ps: PathOutcome[], k: PathOutcome['outcome']) => ps.filter((p) => p.outcome === k).length
+      const kinds = [...(all.some((p) => p.outcome === 'policy' && p.why === 'git') ? ['git'] : []), ...(b.isError ? ['error'] : []), ...(all.some((p) => p.outcome === 'policy' && p.why !== 'git') ? ['policy'] : [])]
+      this.d.trace?.({
+        type: 'shell_apply_report', scope: policy.scope, agentId: agentOf(policy.scope), ...(o.callId ? { callId: o.callId } : {}), isError: b.isError, banner: kinds,
+        roots: r.reachedDisk.filter((x) => x.paths.length).map((x) => ({ root: x.root, mode: x.mode, saved: count(x.paths, 'saved'), policy: count(x.paths, 'policy'), refused: count(x.paths, 'refused'), failed: count(x.paths, 'failed'), declined: count(x.paths, 'declined') })),
+        paths: all.slice(0, 200).map((p) => ({ path: p.path, outcome: p.outcome, why: p.outcome === 'saved' ? p.kind : p.why })),
+      })
+    }
     if (!b.lines.length) return r
     return { ...r, text: `${b.lines.join('\n')}\n${r.text}`, banner: b.lines, ...(b.isError ? { isError: true as const } : {}) }
   }

@@ -359,6 +359,7 @@ export class ShellTools {
       askGate: this.gateAsker(scope),
       workspace: { jobs: s.shellBackground },
       ...(journal ? { journal } : {}),
+      ...(callId ? { callId } : {}),
       ...(background ? { background: true, description } : {}),
     })
     // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
@@ -386,7 +387,7 @@ export class ShellTools {
       if (!a.approved) return deny(buildDeniedToolMessage(a.userNote))
     }
     const r = await this.d.git.commit(input)
-    this.d.trace?.({ type: 'git_commit', scope: this.key(scope), agentId: null, ok: r.ok, files: paths.length, ...(r.ok ? { hash: r.hash } : { error: r.text }) })
+    this.d.trace?.({ type: 'git_commit', scope: this.key(scope), agentId: null, ok: r.ok, files: paths, branch: pre.branch, ...(r.ok ? { hash: r.hash } : { error: r.text }) })
     return r.ok ? { ok: true, text: `${r.text}\nHEAD is now ${r.hash}.` } : err(r.text)
   }
 

@@ -80,4 +80,32 @@ describe('X37 trace', () => {
     expect(all).not.toContain('GIT_CONFIG_GLOBAL')
     expect(all).not.toContain('/home/agent')
   })
+
+  it('v3 W12: shell_apply_report per command: per root mode and outcome counts, paths with outcome and reason, the banner kind, isError; never file contents', async () => {
+    const { tools, events } = setup()
+    await tools.call('bash', { command: 'write', description: 'w' }, { chatId: 'c3' }, { callId: 'k9' })
+    const report = events.find((e) => e.type === 'shell_apply_report')!
+    expect(report).toEqual({
+      type: 'shell_apply_report', scope: 'chat:c3', agentId: null, callId: 'k9', isError: true, banner: ['error'],
+      roots: [{ root: expect.stringMatching(/\/app$/), mode: 'saved', saved: 1, policy: 0, refused: 1, failed: 0, declined: 0 }],
+      paths: [{ path: '.env', outcome: 'refused', why: 'matches a blocked file name (.env)' }, { path: 'a.txt', outcome: 'saved', why: 'modified' }],
+    })
+    // The guest wrote "X=1" into .env and "b" into a.txt: no event carries either.
+    expect(JSON.stringify(events)).not.toContain('X=1')
+  })
+
+  it('v3 W12: git_commit is traced with the scope, files, branch and the hash or the error (no message text)', async () => {
+    const events: Record<string, unknown>[] = []
+    const { ShellTools: T } = await import('../shellTools')
+    const { tools: base0 } = setup()
+    const t = new T({
+      shell: (base0 as unknown as { d: { shell: ShellService } }).d.shell, settings: () => ({ ...defaultShellToolingSettings(), shell: true }), ready: () => ({ ok: true }),
+      grants: () => [], blockedNames: () => [], layers: () => ({ blocked: false, trusted: false, bypassAll: true }), dialog: async () => ({ approved: true, userNote: '', alwaysAllow: false }),
+      trace: (e) => events.push(e), committable: () => ['/Users/you/p/a.txt'],
+      git: { preview: async () => ({ ok: true, repo: '/Users/you/p', branch: 'main' }), commit: async () => ({ ok: true, hash: 'f'.repeat(40), text: 'committed' }) },
+    })
+    await t.call('git_commit', { paths: ['/Users/you/p/a.txt'], message: 'secret-message-text' }, { chatId: 'c4' })
+    expect(events.find((e) => e.type === 'git_commit')).toEqual({ type: 'git_commit', scope: 'chat:c4', agentId: null, ok: true, files: ['/Users/you/p/a.txt'], branch: 'main', hash: 'f'.repeat(40) })
+    expect(JSON.stringify(events)).not.toContain('secret-message-text')
+  })
 })
