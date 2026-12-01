@@ -2,7 +2,7 @@
 // shell question arrives through the tool-permission queue with serverName "shell" and the dialog kind as toolName
 // (McpServerManager.shellDialog); main decides what each answer means (shellTools.ts). This only shows and answers.
 import { useState } from 'react'
-import { Bot, Globe, ShieldAlert, Terminal, FolderSync } from 'lucide-react'
+import { Bot, Globe, ShieldAlert, Terminal, FolderSync, GitCommitHorizontal } from 'lucide-react'
 import { displayPath } from '../../../../shared/fsAccess'
 import type { McpToolPermissionRequest, McpToolPermissionResponse } from '../../../../shared/types'
 import { useCountdown } from './McpPermissionDialog'
@@ -141,6 +141,23 @@ export function ShellPermissionDialog({ request, onRespond, inline = false }: { 
         </div>
       </>
     )
+  } else if (kind === 'git') {
+    // v3 3.5, mockup screen 4: the host-side commit. Never auto-approved; only the chat's bypass-all skips it.
+    icon = <GitCommitHorizontal className="w-4 h-4 text-accent-400" />
+    const files = Array.isArray(a.files) ? (a.files as string[]) : []
+    title = 'Commit these files?'
+    deny = 'Cancel'
+    allow = `Commit ${files.length} file${files.length === 1 ? '' : 's'}`
+    body = (
+      <>
+        <p className="text-xs text-content-muted">Commit message</p>
+        <div data-testid="shell-git-message" className={BOX} style={HAIR}>{str('message')}</div>
+        <div data-testid="shell-git-files" className={`${BOX} text-[11.5px] text-content-secondary`} style={HAIR}>{files.map((f) => displayPath(f, '', 70)).join('\n')}</div>
+        <p data-testid="shell-git-note" className="text-xs text-content-secondary">
+          Commits only the {files.length === 1 ? 'file' : `${files.length} files`} above, on <b className="text-content-primary">{str('branch')}</b>. Git hooks are not run (the app does not run repository scripts on your Mac). Nothing is pushed.
+        </p>
+      </>
+    )
   } else if (kind === 'terminal_input') {
     title = `Type into terminal ${str('pty_id')}?`
     allow = 'Type it'
@@ -163,7 +180,7 @@ export function ShellPermissionDialog({ request, onRespond, inline = false }: { 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-content-primary mr-auto">{title}</h3>
-              {kind !== 'isolation' && <IsolationChip isolation={a.isolation} />}
+              {kind !== 'isolation' && kind !== 'git' && <IsolationChip isolation={a.isolation} />}
             </div>
             {agent && (
               <p className="flex items-center gap-1.5 text-xs text-content-muted mt-0.5"><Bot className="w-3.5 h-3.5 text-accent-500" />{agent.role} ({agent.agentId})</p>

@@ -13,7 +13,9 @@ import { sandboxService } from '../sandbox/sandboxServiceInstance'
 import { getSandboxStatus } from '../sandbox/sandboxStatus'
 import { mcpServerManager } from '../McpServerManager'
 import { observabilityService } from '../ObservabilityService'
-import { fsChangeJournal, fsJournalEvents, fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
+import { fsChangeJournal, fsJournalEvents, fsPolicyDeps, fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
+import { resolveTarget } from '../fs/pathPolicy'
+import type { GitCommitService } from '../git/GitCommitService'
 import { revertRun } from '../fs/FsChangeJournal'
 import { createApplyJournal, revertShellCall } from './shellJournal'
 import { isInside } from '../fs/pathPolicy'
@@ -115,6 +117,14 @@ function ready(isolation: ShellIsolation): { ok: true } | { ok: false; reason: s
   return st.ready ? { ok: true } : { ok: false, reason: st.errors[0] ?? 'The sandbox is not ready.' }
 }
 
+/** v3 3.5: loaded on the first commit only, so with the shell off nothing of it is loaded (section 6). */
+let gitCommitService: Promise<GitCommitService> | null = null
+const gitService = (): Promise<GitCommitService> => (gitCommitService ??= import('../git/GitCommitService').then(({ GitCommitService }) => new GitCommitService({
+  resolve: (p) => resolveTarget(p, fsPolicyDeps),
+  hooksDir: join(userData(), 'git-empty-hooks'),
+  env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: homedir(), LANG: process.env.LANG ?? 'en_US.UTF-8' },
+})))
+
 export const shellTools = new ShellTools({
   shell: shellService,
   settings: () => sanitizeShellToolingSettings(readSettings().shellTooling),
@@ -124,6 +134,9 @@ export const shellTools = new ShellTools({
   layers: (agent) => mcpServerManager.shellLayers(agent),
   dialog: (d) => mcpServerManager.shellDialog(d),
   trace: (e) => observabilityService.emitShellEvent(e),
+  git: { preview: async (i) => (await gitService()).preview(i), commit: async (i) => (await gitService()).commit(i) },
+  // What this chat changed: saved shell changes (the "commands" journal) and fs_edit / fs_write writes.
+  committable: (chatId) => [...new Set([...shellChatChanges(chatId).map((c) => c.path), ...fsToolService.writtenPaths(chatId)])],
   journal: (scope, callId) =>
     'runId' in scope
       ? createApplyJournal({ journal: fsChangeJournal, chatId: scope.chatId, runId: scope.runId, agentId: scope.agentId, callId })

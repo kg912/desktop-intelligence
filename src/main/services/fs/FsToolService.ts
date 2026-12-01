@@ -180,6 +180,7 @@ function defaultWorker(home: string): { args: string[]; codeDirs: string[] } {
 export class FsToolService {
   private worker: Worker | null = null
   private active = new Map<AbortController, { chatId: string; runId?: string }>()
+  private readonly written = new Map<string, Set<string>>()
   private queues = new Map<string, Job[]>()
   /** Calls started per scope while the queue is busy; reset when it drains (fairness, bounded memory). */
   private served = new Map<string, number>()
@@ -276,6 +277,8 @@ export class FsToolService {
         this.o.onJournal?.(opts.actor.runId)
       } else {
         result = await this.run(op, args, run)
+        // v3 W8: what a single chat wrote, by path (git_commit commits only these); no pre-image, no undo (V16).
+        if (writes && !opts.actor) this.written.set(opts.chatId, new Set([...(this.written.get(opts.chatId) ?? []), realPath]))
       }
       return approval ? { ...result, approval } : result
     } finally {
@@ -326,6 +329,11 @@ export class FsToolService {
   }
 
   /** A run is over: its call counters go and its agents' read ledgers are cleared (spec 3.2). */
+  /** Paths fs_edit / fs_write changed in this single chat (v3 W8: what git_commit may commit). */
+  writtenPaths(chatId: string): string[] {
+    return [...(this.written.get(chatId) ?? [])]
+  }
+
   forgetRun(chatId: string, runId: string): void {
     this.calls.delete(runId)
     this.o.ledger.clearScopePrefix(`${chatId}\x00${runId}\x00`)

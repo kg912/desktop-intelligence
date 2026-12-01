@@ -384,6 +384,19 @@ describe('FsToolService — tools offered and call()', () => {
     expect(readFileSync(p, 'utf8')).toBe('beta\n')
   })
 
+  it('v3 W8: single-chat writes are recorded by path (what git_commit may commit), per chat; nothing for a read', async () => {
+    settings.roots = []
+    const g = join(base, 'chatroot2')
+    mkdirSync(g)
+    grants.addGrant('c1', g, 'write')
+    makeFull()
+    const p = join(g, 'w.txt')
+    await svc.call('fs_write', { path: p, content: 'w\n' }, ctx)
+    await svc.call('fs_read', { path: p }, ctx)
+    expect(svc.writtenPaths('c1')).toEqual([realpathSync(p)])
+    expect(svc.writtenPaths('other')).toEqual([])
+  })
+
   it('chat grants always ask; the diff sent for approval is capped at 200 lines', async () => {
     settings.roots = []
     const g = join(base, 'chatroot')

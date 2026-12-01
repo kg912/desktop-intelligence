@@ -25,6 +25,8 @@ export type CommitResult =
   | { ok: false; text: string }
 
 const fail = (text: string): CommitResult => ({ ok: false, text })
+const failc = (text: string): { ok: false; text: string } => ({ ok: false, text })
+export interface CommitInput { paths: string[]; message: string; allowed: string[] }
 const UNMERGED = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']
 
 export class GitCommitService {
@@ -39,25 +41,31 @@ export class GitCommitService {
     })
   }
 
-  async commit(i: { paths: string[]; message: string; allowed: string[] }): Promise<CommitResult> {
+  /** Every check, nothing written: what the approval dialog shows (repository, branch). */
+  async preview(i: CommitInput): Promise<{ ok: true; repo: string; branch: string } | { ok: false; text: string }> {
+    const c = await this.check(i)
+    return c.ok ? { ok: true, repo: c.repo, branch: c.branch } : c
+  }
+
+  private async check(i: CommitInput): Promise<{ ok: true; repo: string; rel: string[]; branch: string; noFilters: string[]; message: string } | { ok: false; text: string }> {
     const message = i.message.trim()
-    if (!message) return fail('A commit message is needed.')
-    if (!i.paths.length) return fail('No files to commit.')
+    if (!message) return failc('A commit message is needed.')
+    if (!i.paths.length) return failc('No files to commit.')
     const allowed = new Set(i.allowed.map((p) => { const r = this.d.resolve(p); return r.ok ? r.real : p }))
     const real: string[] = []
     for (const p of i.paths) {
       const r = this.d.resolve(p)
-      if (!r.ok) return fail(r.reason)
-      if (!allowed.has(r.real)) return fail(`${p} was not changed in this chat or run, so it cannot be committed from here.`)
+      if (!r.ok) return failc(r.reason)
+      if (!allowed.has(r.real)) return failc(`${p} was not changed in this chat or run, so it cannot be committed from here.`)
       real.push(r.real)
     }
     const top = await this.run(dirname(real[0]), ['--no-optional-locks', 'rev-parse', '--show-toplevel', '--absolute-git-dir'])
-    if (top.code !== 0) return fail(`${real[0]} is not in a git repository.`)
+    if (top.code !== 0) return failc(`${real[0]} is not in a git repository.`)
     const [repoRaw, gitDir] = top.out.trim().split('\n')
     const repo = rawFs.realpathSync(repoRaw)
     const outside = real.find((p) => !isInside(repo, p) || p === repo)
-    if (outside) return fail(`${outside} is not in the repository at ${repo}.`)
-    if (UNMERGED.some((n) => rawFs.existsSync(join(gitDir, n)))) return fail('The repository is in the middle of a merge, rebase or cherry-pick. Finish or abort it first.')
+    if (outside) return failc(`${outside} is not in the repository at ${repo}.`)
+    if (UNMERGED.some((n) => rawFs.existsSync(join(gitDir, n)))) return failc('The repository is in the middle of a merge, rebase or cherry-pick. Finish or abort it first.')
     const rel = real.map((p) => p.slice(repo.length + 1))
     // Every configured filter driver is switched off for these git calls (a refresh may re-clean other files); a path
     // that needs a filter is refused instead of being committed raw.
@@ -67,12 +75,19 @@ export class GitCommitService {
     const attrs = await this.run(repo, ['--no-optional-locks', 'check-attr', 'filter', '--', ...rel])
     for (const line of attrs.out.split('\n')) {
       const m = /^(.*): filter: (.*)$/.exec(line)
-      if (m && m[2] !== 'unspecified' && m[2] !== 'unset') return fail(`${join(repo, m[1])} uses the git filter "${m[2]}", which runs a program; commit it yourself.`)
+      if (m && m[2] !== 'unspecified' && m[2] !== 'unset') return failc(`${join(repo, m[1])} uses the git filter "${m[2]}", which runs a program; commit it yourself.`)
     }
     const name = await this.run(repo, ['--no-optional-locks', 'config', 'user.name'])
     const email = await this.run(repo, ['--no-optional-locks', 'config', 'user.email'])
-    if (!name.out.trim() || !email.out.trim()) return fail('Git has no user.name and user.email for this repository. Set them (git config --global user.name "…" and user.email "…") and try again.')
+    if (!name.out.trim() || !email.out.trim()) return failc('Git has no user.name and user.email for this repository. Set them (git config --global user.name "…" and user.email "…") and try again.')
     const branch = (await this.run(repo, ['--no-optional-locks', 'symbolic-ref', '--short', '-q', 'HEAD'])).out.trim() || 'a detached HEAD'
+    return { ok: true, repo, rel, branch, noFilters, message }
+  }
+
+  async commit(i: CommitInput): Promise<CommitResult> {
+    const checked = await this.check(i)
+    if (!checked.ok) return checked
+    const { repo, rel, branch, noFilters, message } = checked
     await mkdir(this.d.hooksDir, { recursive: true, mode: 0o700 })
     const add = await this.run(repo, ['add', '--', ...rel], noFilters)
     if (add.code !== 0) return fail(`git add failed: ${add.err.trim().split('\n')[0]}`)

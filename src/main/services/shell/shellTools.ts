@@ -32,6 +32,24 @@ export const BASH_TOOL: LMStudioTool = {
   },
 }
 
+/** v3 3.5: the host-side commit (single chat only; the user approves every call). */
+export const GIT_COMMIT_TOOL: LMStudioTool = {
+  type: 'function',
+  function: {
+    name: 'git_commit',
+    description:
+      'Commit files you changed in this chat (with fs_edit, fs_write, or shell changes that were saved) to the git repository on the user\'s Mac. The user approves every commit. Only the listed files are committed; git hooks are not run and nothing is pushed. The shell cannot commit; run the tests with bash first.',
+    parameters: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of the changed files to commit.' },
+        message: { type: 'string', description: 'The commit message.' },
+      },
+      required: ['paths', 'message'],
+    },
+  },
+}
+
 export const BASH_REQUEST_NETWORK_TOOL: LMStudioTool = {
   type: 'function',
   function: {
@@ -106,7 +124,7 @@ export const PTY_TOOLS: LMStudioTool[] = [
 
 export { stripAnsi } from './JobTable'
 
-export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network', 'bash_output', 'bash_kill', 'pty_start', 'pty_write', 'pty_read', 'pty_close'])
+export const SHELL_TOOL_NAMES: ReadonlySet<string> = new Set(['bash', 'bash_request_network', 'bash_output', 'bash_kill', 'pty_start', 'pty_write', 'pty_read', 'pty_close', 'git_commit'])
 
 export interface ChatScope { chatId: string }
 export interface AgentScope { chatId: string; runId: string; agentId: string; role: string; model: string; writes: string[]; hitlTimeoutMs: number }
@@ -121,6 +139,7 @@ export type ShellDialog =
   | { kind: 'gate'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: GateSummary & { message: string } }
   | { kind: 'terminal'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { command: string; description: string; isolation: ShellIsolation; choices: string[] } }
   | { kind: 'terminal_input'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { pty_id: string; input: string; command: string } }
+  | { kind: 'git'; chatId: string; agent?: AgentIdentity; timeoutMs: number; args: { message: string; files: string[]; branch: string; repo: string; note: string } }
 interface AgentIdentity { runId: string; agentId: string; role: string; model: string }
 export interface DialogAnswer { approved: boolean; userNote: string; alwaysAllow: 'session' | 'forever' | false }
 
@@ -140,6 +159,13 @@ export interface ShellToolsDeps {
   journal?(scope: ShellScope, callId: string): ApplyJournal | undefined
   /** Trace (X37): decisions, profile consent, escalation. Never environment values. */
   trace?(e: Record<string, unknown>): void
+  /** v3 3.5: the host-side commit (GitCommitService, loaded lazily); absent: git_commit is not offered. */
+  git?: {
+    preview(i: { paths: string[]; message: string; allowed: string[] }): Promise<{ ok: true; repo: string; branch: string } | { ok: false; text: string }>
+    commit(i: { paths: string[]; message: string; allowed: string[] }): Promise<{ ok: true; hash: string; text: string } | { ok: false; text: string }>
+  }
+  /** Paths this chat changed (shell applies and fs_* writes): the only ones git_commit may commit. */
+  committable?(chatId: string): string[]
 }
 
 const CHAT_TIMEOUT_MS = 60_000
@@ -173,7 +199,9 @@ export class ShellTools {
     const s = this.d.settings()
     if (!s.shell || !this.d.ready(s.shellIsolation).ok) return []
     const jobs = s.shellBackground && (scope === 'worker' || (!!scope && this.d.shell.jobCount(this.key(scope)) > 0))
-    return [bashTool(s.shellBackground), ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : []), ...(jobs ? [BASH_OUTPUT_TOOL, BASH_KILL_TOOL] : []), ...(s.shellPty ? PTY_TOOLS : [])]
+    return [bashTool(s.shellBackground), ...(s.shellNetworkEscalation ? [BASH_REQUEST_NETWORK_TOOL] : []), ...(jobs ? [BASH_OUTPUT_TOOL, BASH_KILL_TOOL] : []), ...(s.shellPty ? PTY_TOOLS : []),
+      // Workers never commit (V5): the run's changes panel does it for them.
+      ...(scope !== 'worker' && this.d.git ? [GIT_COMMIT_TOOL] : [])]
   }
 
   private group(scope: ShellScope): string {
@@ -224,6 +252,7 @@ export class ShellTools {
   }
 
   async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number; callId?: string } = {}): Promise<ShellCallResult> {
+    if (name === 'git_commit') return this.gitCommit(args, scope)
     if (name === 'bash_request_network') return this.requestNetwork(args, scope)
     if (name === 'bash_output' || name === 'bash_kill') return this.jobTool(name, args, scope)
     if (name === 'pty_write' || name === 'pty_read' || name === 'pty_close') return this.ptyTool(name, args, scope)
@@ -317,6 +346,29 @@ export class ShellTools {
     const head = run.banner?.length ? `${run.banner.join('\n')}\n` : ''
     const text = note ? `${head}[User note: "${note}"]\n\n${run.text.slice(head.length)}` : run.text
     return { ok: true, text, run, ...(run.isError ? { isError: true as const } : {}) }
+  }
+
+  /**
+   * git_commit (3.5): the dialog opens in every approval mode; rules, trust and project files cannot approve it (there
+   * is no rule form for it); only the chat's bypass-all skips it. Checks run first, so a failing commit never asks.
+   */
+  private async gitCommit(args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {
+    const err = (text: string): ShellCallResult => ({ ok: false, isError: true, text })
+    if (isAgent(scope)) return err("Workers cannot commit; the user commits from the run's changes panel.")
+    if (!this.d.settings().shell || !this.d.git) return err('Commits are not available: the shell is off in Settings.')
+    const paths = Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === 'string' && p.trim() !== '') : []
+    const message = typeof args.message === 'string' ? args.message.trim() : ''
+    if (!paths.length || !message) return err('git_commit needs "paths" (absolute paths of files changed in this chat) and a "message".')
+    const input = { paths, message, allowed: this.d.committable?.(scope.chatId) ?? [] }
+    const pre = await this.d.git.preview(input)
+    if (!pre.ok) return err(pre.text)
+    if (!this.d.layers().bypassAll) {
+      const a = await this.d.dialog({ kind: 'git', chatId: scope.chatId, timeoutMs: BOUNDARY_TIMEOUT_MS, args: { message, files: paths, branch: pre.branch, repo: pre.repo, note: 'Commits only these files. Git hooks are not run (the app does not run repository scripts on your Mac). Nothing is pushed.' } })
+      if (!a.approved) return deny(buildDeniedToolMessage(a.userNote))
+    }
+    const r = await this.d.git.commit(input)
+    this.d.trace?.({ type: 'git_commit', scope: this.key(scope), agentId: null, ok: r.ok, files: paths.length, ...(r.ok ? { hash: r.hash } : { error: r.text }) })
+    return r.ok ? { ok: true, text: `${r.text}\nHEAD is now ${r.hash}.` } : err(r.text)
   }
 
   /** pty_write asks per input unless typing was allowed (D15); pty_read and pty_close never ask. */
