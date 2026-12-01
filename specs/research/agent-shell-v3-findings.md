@@ -65,3 +65,15 @@ On a VM root the shell may write (write access, no "Ask before edits"), everythi
   real VM runs it).
 - **Y7 at apply** (W2): a guest commit on a writable root moves the host `HEAD` (above).
 - **Y4** (W4): a worker change refused at apply (a blocked name) gives `{ approved: true }` with no `isError`.
+
+## W7: where `git_commit`'s allowed paths come from
+
+3.5 says paths must be in "the change journal of this chat or run (`FsChangeJournal`, shell and `fs_*` entries)". In a
+**single chat**, only shell changes are in a journal: `fs_edit` and `fs_write` are not journaled (CLAUDE.md §7, deferred
+by V16). If 3.5 were read literally, a file written with `fs_write` in a chat could never be committed. That is the
+incident's own case: rewrite `CLAUDE.md`, then commit it.
+
+`GitCommitService` therefore takes the allowed paths from its caller. W8 builds the single-chat list from the shell
+journal (`commands` run) plus an in-memory record of the paths `fs_edit` and `fs_write` changed in that chat. That record
+holds paths only: no pre-image and no undo, so it is not the journaling V16 defers. Workers' `fs_*` writes and shell
+applies are both in `FsChangeJournal`, which the run panel (W19) reads.
