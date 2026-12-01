@@ -1,7 +1,7 @@
 // specs/agent-shell-v3.md 3.1 (V1, V2), Y1: every path a command changed appears exactly once in reachedDisk with an
 // outcome and, unless saved, a reason. Seeded random mixes over real temporary folders, FakeShellBackend as the guest.
 import { describe, it, expect, afterEach } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { ShellService } from '../ShellService'
@@ -133,5 +133,18 @@ describe('Y1: nothing dropped silently', () => {
     expect(r.reachedDisk[0].paths).toEqual([{ path: '.git/HEAD', outcome: 'policy', why: 'git' }])
     expect(r.text).toContain(`[not applied: 1 file in ${w.app} (git internals; your repository is unchanged)]`)
     expect(existsSync(join(w.app, '.git/refs/heads/evil'))).toBe(false)
+  })
+
+  it('a refused change is reported once: later commands (and the pull before them) do not report it again', async () => {
+    const w = world((cmd, ctx) => {
+      if (cmd !== 'link') return undefined
+      symlinkSync('/etc/passwd', join(ctx.mounts[0].hostPath, 'pw'))
+      return { output: '' }
+    })
+    const first = await w.svc.run(w.policy(false), 'link', {})
+    expect(first.reachedDisk[0].paths).toEqual([{ path: 'pw', outcome: 'refused', why: 'a symlink that points outside the folder' }])
+    writeFileSync(join(w.app, 'user-edit.txt'), 'u\n')
+    const second = await w.svc.run(w.policy(false), 'true', {})
+    expect([second.reachedDisk[0].paths, second.banner]).toEqual([[], undefined])
   })
 })

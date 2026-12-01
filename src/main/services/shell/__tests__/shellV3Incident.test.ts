@@ -47,14 +47,15 @@ function setup(o: { askBeforeEdit: boolean; responder?: FakeResponder }) {
 }
 
 describe('W1: the incident of 2026-12-01', () => {
-  it('cause of "(read-only)": a writable root with "Ask before edits" is never applied, and the note calls it read-only', async () => {
+  it('cause of "(read-only)": a writable root with "Ask before edits" is never applied; the note now names that, not read-only', async () => {
     const { tools, repo } = setup({ askBeforeEdit: true, responder: appendIn('progress.md') })
     const r = await tools.call('bash', { command: 'echo x >> progress.md', description: 'Append' }, { chatId: 'c1' })
-    expect(r.text).toContain(`[not applied: 1 file in ${repo} (read-only)]`)
+    expect(r.text).toContain(`[not applied: 1 file in ${repo} (edits there ask first; use fs_edit)]`)
+    expect(r.text).not.toContain('(read-only)')
     expect(readFileSync(join(repo, 'progress.md'), 'utf8').endsWith('x\n')).toBe(false)
   })
 
-  it.fails('Y2: the result starts with the policy banner naming the root and fs_edit; not an error', async () => {
+  it('Y2: the result starts with the policy banner naming the root and fs_edit; not an error', async () => {
     const { tools, repo } = setup({ askBeforeEdit: true, responder: appendIn('progress.md') })
     const r = await tools.call('bash', { command: 'echo x >> progress.md', description: 'Append' }, { chatId: 'c1' })
     expect(r.text.split('\n')[0]).toBe(`[Nothing was written to your folder: ${repo} is one you edit with fs_edit, which asks you first. 1 file changed in the sandbox copy only. Use fs_edit or fs_write to change files there.]`)

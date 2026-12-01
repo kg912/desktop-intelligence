@@ -211,6 +211,9 @@ export async function pullRoot(root: StagedRoot, o: StageOptions): Promise<PullR
     if (st) copyNow.set(p, entryOf(st, st.isSymbolicLink() ? await fsp.readlink(join(root.copyPath, p)) : undefined))
     else copyNow.delete(p)
   }
+  // Paths apply saw and kept (refused, never applied) stay in the manifest even when the stage walk leaves them out
+  // (an escaping link, a FIFO), so the next apply does not report them again as new changes (v3 Y5).
+  for (const p of root.kept ?? []) if (!copyNow.has(p) && root.copy.has(p)) copyNow.set(p, root.copy.get(p)!)
   root.copy = copyNow
   return r
 }

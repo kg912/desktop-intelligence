@@ -39,7 +39,7 @@ export function ShellToolBlock({ block }: { block: SearchBlock }) {
   const ms = block.startedAt && block.endedAt ? block.endedAt - block.startedAt : null
   // A thrown tool error (phase "error") never produced a result: show it, not "done" over an empty body.
   const errored = block.phase === 'error'
-  const chip = errored ? { text: 'failed', tone: 'warn' as const } : statusChip(view.status, running, ms)
+  const chip = errored ? { text: 'failed', tone: 'warn' as const } : block.shellError && !running ? { text: 'changes not applied', tone: 'warn' as const } : statusChip(view.status, running, ms)
   const failed = !running && (chip.tone === 'warn')
   const output = errored ? (block.error ?? '') : running ? (block.liveOutput ?? '') : view.status.kind === 'refused' ? view.status.reason : view.output
   const c = collapseOutput(output)

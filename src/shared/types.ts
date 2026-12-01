@@ -171,6 +171,8 @@ export type MessageBlock =
       callId?:          string
       liveOutput?:      string
       shellIsolation?:  'vm' | 'seatbelt'
+      /** v3 V2: a change the command made was refused, failed or declined (the block shows its failed state). */
+      shellError?:      boolean
       startedAt?:       number
       endedAt?:         number
     }

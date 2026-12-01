@@ -2388,8 +2388,9 @@ export class ChatService {
                       try { shellArgs[k] = JSON.parse(v); } catch { shellArgs[k] = v; }
                     }
                     const midCallId = `mid-${randomUUID()}`;
-                    midStreamResult = (await this.runShellTool(detectedName, shellArgs, payload.chatId ?? "", midCallId, getToolResultLimit(), send)).text;
-                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs, callId: midCallId, shellIsolation: shellTools.isolationOf(payload.chatId ?? "") });
+                    const midShell = await this.runShellTool(detectedName, shellArgs, payload.chatId ?? "", midCallId, getToolResultLimit(), send);
+                    midStreamResult = midShell.text;
+                    send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName: detectedName, results: [], formattedContent: midStreamResult, toolArgs: shellArgs, callId: midCallId, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(midShell.isError ? { isError: true } : {}) });
                   } else if (isMidFetch) {
                     const fetchArgs: Record<string, unknown> = {};
                     for (const [k, v] of Object.entries(detectedArgs)) {
@@ -3001,8 +3002,9 @@ export class ChatService {
                   } catch {
                     /* use empty args: bash answers that a command is needed */
                   }
-                  toolResult = (await this.runShellTool(toolName, shellArgs, payload.chatId ?? "", id, getToolResultLimit(), send)).text;
-                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs, callId: id, shellIsolation: shellTools.isolationOf(payload.chatId ?? "") });
+                  const shellOut = await this.runShellTool(toolName, shellArgs, payload.chatId ?? "", id, getToolResultLimit(), send);
+                  toolResult = shellOut.text;
+                  send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs, callId: id, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(shellOut.isError ? { isError: true } : {}) });
                 } else if (isFetch) {
                   // ── web_fetch (SSRF-checked, main process) ────────────────
                   let fetchArgs: Record<string, unknown> = {};
@@ -3306,7 +3308,7 @@ export class ChatService {
     callId: string,
     limit: number | null,
     send: (channel: string, data: unknown) => void,
-  ): Promise<{ ok: boolean; text: string }> {
+  ): Promise<{ ok: boolean; text: string; isError?: true }> {
     return shellTools.call(toolName, args, { chatId }, {
       callId,
       ...(this.controller?.signal ? { signal: this.controller.signal } : {}),

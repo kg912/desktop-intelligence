@@ -121,6 +121,15 @@ describe('a bash call', () => {
     expect(bodies()[1].messages.find((m: any) => m.role === 'tool').content).toBe('Denied by your rule "npm *". Do not retry this command.')
   })
 
+  it('v3 V2: a result with isError marks the block failed (isError on TOOL_DONE); the model gets the text, banner first', async () => {
+    const banner = '[1 change was NOT saved to your folder: /Users/you/p/.env (matches a blocked file name (.env)). Fix the cause or use fs_edit.]'
+    shellCall.mockResolvedValueOnce({ ok: true, isError: true, text: `${banner}\nexit 0 in /work/p\n` })
+    queue = [sse(toolCall('call_4', 'bash', { command: 'echo K=1 > .env', description: 'Write' })), sse(text('done'))]
+    await send()
+    expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE).at(-1)).toMatchObject({ toolName: 'bash', callId: 'call_4', isError: true })
+    expect(bodies()[1].messages.find((m: any) => m.role === 'tool').content.split('\n')[0]).toBe(banner)
+  })
+
   it('a thrown error reaches the bash block with the command (not an empty "done" block)', async () => {
     shellCall.mockRejectedValueOnce(new Error('Invalid package /x/app.asar'))
     queue = [sse(toolCall('call_3', 'bash', { command: 'pwd', description: 'Where am I' }))]

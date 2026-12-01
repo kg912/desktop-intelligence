@@ -38,6 +38,36 @@ export type ReachedDisk = { root: string; mode: 'saved' | 'none' | 'direct'; pat
 /** A path inside a git folder that is not a control file (objects, refs, HEAD, index, logs): never applied (v3 V4). */
 export const isGitInternal = (seg: string[]): boolean => seg.slice(0, -1).some((x) => x.toLowerCase() === '.git')
 
+const DECLINED = { 'gate-denied': 'you declined these changes', 'gate-declined': 'these changes need your approval' } as const
+const POLICY_TEXT = { 'read-only-root': 'is read-only', 'ask-before-edit-root': 'is one you edit with fs_edit, which asks you first', 'outside-write-set': "is outside this step's write set" } as const
+const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+const BANNER_LIST = 10
+
+/**
+ * v3 3.1: the lines that start a shell result when anything the command changed did not reach the user's folder.
+ * Refused, failed or declined: one error line (the result is a tool error). Policy: one line per root (per path for a
+ * write-set limit inside a writable root, V14); not an error. Git internals have their own banner (V4d).
+ */
+export function applyBanner(reached: ReachedDisk, roots: Pick<ShellRoot, 'realPath' | 'access'>[]): { lines: string[]; isError: boolean } {
+  const lines: string[] = []
+  const bad = reached.flatMap((r) => r.paths.filter((p) => p.outcome === 'refused' || p.outcome === 'failed' || p.outcome === 'declined').map((p) => ({ at: join(r.root, p.path), why: p.outcome === 'declined' ? DECLINED[p.why] : (p as { why: string }).why })))
+  if (bad.length) {
+    const listed = bad.slice(0, BANNER_LIST).map((b) => `${b.at} (${b.why})`).join(', ') + (bad.length > BANNER_LIST ? `, and ${bad.length - BANNER_LIST} more` : '')
+    lines.push(`[${bad.length} ${bad.length === 1 ? 'change was' : 'changes were'} NOT saved to your folder: ${listed}. Fix the cause or use fs_edit.]`)
+  }
+  for (const r of reached) {
+    const whole = roots.find((x) => x.realPath === r.root)?.access !== 'write'
+    for (const why of ['read-only-root', 'ask-before-edit-root', 'outside-write-set'] as const) {
+      const ps = r.paths.filter((p) => p.outcome === 'policy' && p.why === why)
+      if (!ps.length) continue
+      const subject = whole ? `${r.root} ${POLICY_TEXT[why]}`
+        : `${ps.slice(0, BANNER_LIST).map((p) => join(r.root, p.path)).join(', ')}${ps.length > BANNER_LIST ? `, and ${ps.length - BANNER_LIST} more,` : ''} ${ps.length === 1 ? 'is' : 'are'} outside this step's write set`
+      lines.push(`[Nothing was written to your folder: ${subject}. ${files(ps.length)} changed in the sandbox copy only. Use fs_edit or fs_write to change files there.]`)
+    }
+  }
+  return { lines, isError: bad.length > 0 }
+}
+
 export interface Change { path: string; kind: 'created' | 'modified' | 'deleted'; entry?: RawEntry }
 
 export interface ApplyPlan {
@@ -174,7 +204,7 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
     plan.changes.push({ path, kind, ...(entry ? { entry } : {}) })
   }
   const line = (n: number, why: string) => `[not applied: ${n} file${n === 1 ? '' : 's'} in ${root.realPath} (${why})]`
-  if (skipped.readOnly) plan.notApplied.push(line(skipped.readOnly, 'read-only'))
+  if (skipped.readOnly) plan.notApplied.push(line(skipped.readOnly, root.readWhy === 'ask-before-edit-root' ? 'edits there ask first; use fs_edit' : root.readWhy === 'outside-write-set' ? "outside this step's declared writes" : 'read-only'))
   if (skipped.writeSet) plan.notApplied.push(line(skipped.writeSet, "outside this step's declared writes"))
   if (skipped.git) plan.notApplied.push(line(skipped.git, 'git internals; your repository is unchanged'))
   return plan

@@ -13,7 +13,7 @@ import type { ShellPolicy } from './shellPolicy'
 import { sq } from './shellPolicy'
 import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
 import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
-import { planApply, type ApplyLimits, type PathOutcome, type ReachedDisk } from './workspaceApply'
+import { applyBanner, planApply, type ApplyLimits, type PathOutcome, type ReachedDisk } from './workspaceApply'
 import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 import { JobTable, stripAnsi } from './JobTable'
 import type { PtyHandle } from './ShellBackend'
@@ -73,6 +73,10 @@ export interface ShellRunResult {
   gate?: 'approved' | 'denied'
   /** v3 3.1: per root, what reached the user's folder; every changed path exactly once. */
   reachedDisk: ReachedDisk
+  /** v3 V2: something the command changed was refused, failed or declined (the result is a tool error). */
+  isError?: true
+  /** The banner lines that start `text` (a caller inserting text keeps them first). */
+  banner?: string[]
 }
 
 interface Scope {
@@ -278,7 +282,7 @@ export class ShellService {
         : j.reason
       this.d.trace?.({ type: 'shell_job', scope: scope.key, agentId: agentOf(scope.key), backend: scope.handle.backend, vmId: scope.handle.id, policyHash: policy.hash, ...(j.ok ? { jobId: j.jobId, state: 'running' } : { refused: j.reason }) })
       this.armIdle(scope)
-      return { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) }
+      return this.withBanner(policy, { text: [...pre, line, ...after.lines].join('\n') + '\n', exitCode: j.ok ? 0 : null, cwd: scope.cwd, applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
     }
     const r = await scope.handle.exec(command, { timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(o.onOutput ? { onOutput: o.onOutput } : {}), ...(o.outputLimit ? { outputLimit: o.outputLimit } : {}) })
     if (r.exitCode !== null) scope.cwd = r.cwd
@@ -300,7 +304,14 @@ export class ShellService {
       refused: after.refused.map((x) => ({ path: x.path, reason: x.reason })), notApplied: after.notApplied, ...(after.gate ? { gate: after.gate } : {}),
     })
     this.armIdle(scope)
-    return { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) }
+    return this.withBanner(policy, { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
+  }
+
+  /** v3 V1: the banner is the first line of the text whenever something did not reach the folder. */
+  private withBanner(policy: ShellPolicy, r: ShellRunResult): ShellRunResult {
+    const b = applyBanner(r.reachedDisk, policy.roots)
+    if (!b.lines.length) return r
+    return { ...r, text: `${b.lines.join('\n')}\n${r.text}`, banner: b.lines, ...(b.isError ? { isError: true as const } : {}) }
   }
 
   private stageOptions(p: ShellPolicy): StageOptions {

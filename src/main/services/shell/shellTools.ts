@@ -18,7 +18,7 @@ export const BASH_TOOL: LMStudioTool = {
   function: {
     name: 'bash',
     description:
-      'Run a shell command in a persistent bash session in a sandbox (the working folder and environment variables carry over between calls). Returns the exit code, the working folder and the combined output (long output is cut in the middle). Commands must finish: stdin is empty. The shell is offline unless the network setting says otherwise. Changes to your copy of the granted folders are applied back after each command, except git configuration, hooks, secrets and files you may not edit.',
+      'Run a shell command in a persistent bash session in a sandbox (the working folder and environment variables carry over between calls). Returns the exit code, the working folder and the combined output (long output is cut in the middle). Commands must finish: stdin is empty. The shell is offline unless the network setting says otherwise. It works on a private copy of the granted folders; a change reaches the real folder only when the result does not start with a [Nothing was written ...] or [... NOT saved ...] note.',
     parameters: {
       type: 'object',
       properties: {
@@ -149,7 +149,8 @@ const SEATBELT_CONSENT = 'Commands will run directly on your Mac inside a restri
 
 export const PUBLIC_INTERNET_CONSENT = 'Commands in this chat will be able to reach any public internet address: they can download code and send anything in the working copy to any server. Your Mac, your local network and cloud metadata addresses stay unreachable. It ends with the chat (or run).'
 
-export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult }
+/** isError (v3 V2): the command ran but a change it made was refused, failed or declined; sent as a tool error. */
+export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult; isError?: true }
 
 export class ShellTools {
   /** The profile each chat or run uses, fixed at its first command (3.2.3: switching profiles ends the scope). */
@@ -309,7 +310,9 @@ export class ShellTools {
       ...(background ? { background: true, description } : {}),
     })
     // ok: the command ran (whatever its exit code); false: refused, denied or unavailable.
-    return { ok: true, text: note ? `[User note: "${note}"]\n\n${run.text}` : run.text, run }
+    const head = run.banner?.length ? `${run.banner.join('\n')}\n` : ''
+    const text = note ? `${head}[User note: "${note}"]\n\n${run.text.slice(head.length)}` : run.text
+    return { ok: true, text, run, ...(run.isError ? { isError: true as const } : {}) }
   }
 
   /** pty_write asks per input unless typing was allowed (D15); pty_read and pty_close never ask. */

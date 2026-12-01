@@ -78,6 +78,8 @@ describe('ShellService: a VM scope', () => {
     const { svc, real, docs, policy } = world({}, guestWrites({ '/work/app/src/a.ts': 'changed\n', '/work/app/new.ts': 'n\n', '/work/docs/readme.md': 'edited\n', '/work/app/.git/config': '[core]\n' }))
     const r = await svc.run(policy(), 'write', {})
     expect(r.text).toBe([
+      `[1 change was NOT saved to your folder: ${real}/.git/config (git configuration, hooks and Claude Code settings are never applied). Fix the cause or use fs_edit.]`,
+      `[Nothing was written to your folder: ${docs} is read-only. 1 file changed in the sandbox copy only. Use fs_edit or fs_write to change files there.]`,
       'exit 0 in /work/app',
       'wrote',
       `[applied to ${real}: 1 created, 1 modified, 0 deleted]`,
@@ -145,7 +147,8 @@ describe('ShellService: the apply gate', () => {
     const asked: GateSummary[] = []
     const r = await svc.run(policy(), 'wipe', { askGate: async (s) => { asked.push(s); return false } })
     expect([asked.length, asked[0].deleted]).toEqual([1, 25])
-    expect(r.text).toBe(`exit 0 in /work/app\nwrote\n[not applied to ${real}: you declined the changes of this command; the copy was reset]\n`)
+    expect(r.text.split('\n')[0]).toMatch(/^\[25 changes were NOT saved to your folder: .*\(you declined these changes\), and 15 more\. Fix the cause or use fs_edit\.\]$/)
+    expect(r.text.split('\n').slice(1).join('\n')).toBe(`exit 0 in /work/app\nwrote\n[not applied to ${real}: you declined the changes of this command; the copy was reset]\n`)
     expect(existsSync(join(real, 'f0.txt'))).toBe(true)
   })
 
