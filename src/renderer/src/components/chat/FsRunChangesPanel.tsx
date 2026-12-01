@@ -127,3 +127,66 @@ export function FsRunChangesPanel({ runId, live, chatId }: { runId: string; live
     </section>
   )
 }
+
+// ---- v3 3.8 (V5; mockup screen 4): what the run's changes did on disk, per agent, and Commit… ----
+type RunPlan = NonNullable<Awaited<ReturnType<typeof window.api.runCommitPlan>>>
+const NOT_SAVED_WHY: Record<string, string> = {
+  'read-only-root': 'read-only folder', 'ask-before-edit-root': 'edits ask first', 'outside-write-set': "outside this step's write set",
+  git: 'git internals', 'gate-denied': 'declined', 'gate-declined': 'needs approval',
+}
+
+/** Run changes · reached your folder: applied (journal) and not saved (worker views) rows; the host-side commit. */
+export function RunCommitSection({ chatId, runId, goal, live }: { chatId: string; runId: string; goal: string; live: boolean }) {
+  const [plan, setPlan] = useState<RunPlan | null>(null)
+  const [dialog, setDialog] = useState(false)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const api = typeof window === 'undefined' ? undefined : (window.api as Partial<typeof window.api> | undefined)
+  const load = useCallback(() => { Promise.resolve(api?.runCommitPlan?.(chatId, runId)).then((p) => setPlan(p ?? null), () => setPlan(null)) }, [api, chatId, runId])
+  useEffect(() => { load(); return api?.onFsRunChanged?.((e) => { if (e.runId === runId) load() }) }, [api, runId, load])
+  if (!plan || (!plan.saved.length && !plan.notSaved.length)) return null
+  const n = plan.saved.length
+  const why = live ? 'Available when the run has ended.' : plan.commit.ok ? undefined : plan.commit.text
+  const doCommit = async (): Promise<void> => {
+    setBusy(true)
+    try { setResult(await window.api.runCommit(chatId, runId, message)); setDialog(false); load() }
+    catch (err) { setResult({ ok: false, text: describeActionError(err) }) }
+    finally { setBusy(false) }
+  }
+  return (
+    <section className="mt-3 rounded-xl border-[0.5px] border-white/[0.08] bg-[#0a0a0a]" data-testid="run-commit" aria-label="Run changes">
+      <div className="border-b-[0.5px] border-white/[0.08] px-[14px] py-2.5 text-[13px] font-semibold">Run changes · reached your folder</div>
+      <ol className="px-[14px] py-1.5">
+        {plan.saved.map((r) => (
+          <li key={r.path} data-testid="run-reach-row" className="flex gap-2.5 py-0.5 font-mono text-[12px] text-[#cfcfcf]">
+            <em className="not-italic w-[80px] flex-none text-emerald-400">applied</em><span className="truncate">{displayPath(r.path, '', 64).split('/').pop()} · {r.agents.join(', ')}</span>
+          </li>
+        ))}
+        {plan.notSaved.map((r) => (
+          <li key={`${r.agentId}:${r.path}`} data-testid="run-reach-row" className="flex gap-2.5 py-0.5 font-mono text-[12px] text-[#cfcfcf]">
+            <em className="not-italic w-[80px] flex-none text-[#e2a93b]">not saved</em><span className="truncate">{r.path.split('/').pop()} · {r.agentId} · {NOT_SAVED_WHY[r.why] ?? r.why}</span>
+          </li>
+        ))}
+      </ol>
+      <div data-testid="run-commit-footer" className="flex items-center gap-3 border-t-[0.5px] border-white/[0.08] px-[14px] py-2 text-[12px] text-[#8a8a8a]">
+        <span className="flex-1">{plan.commit.ok ? `Branch ${plan.commit.branch} · ` : ''}{n} changed file{n === 1 ? '' : 's'} · {result?.ok ? 'committed' : 'nothing committed'}</span>
+        <button className={BUTTON} disabled={!!why || busy || n === 0} title={why ?? (n === 0 ? 'Nothing reached your folder, so there is nothing to commit.' : undefined)}
+          onClick={() => { setMessage(goal.split('\n')[0].trim()); setDialog(true) }}>Commit…</button>
+      </div>
+      {dialog && plan.commit.ok && (
+        <div className="border-t-[0.5px] border-white/[0.08] px-[14px] py-2.5" role="dialog" aria-label="Commit the run's changes">
+          <p className="mb-1 text-[11px] text-[#8a8a8a]">Commit message</p>
+          <textarea data-testid="run-commit-message" value={message} onChange={(e) => setMessage(e.target.value)} rows={2}
+            className="w-full resize-none rounded-lg border-[0.5px] border-white/[0.12] bg-black/30 px-2.5 py-1.5 font-mono text-[12px] text-[#e8e8e8] outline-none" />
+          <p data-testid="run-commit-note" className="mt-1.5 text-[12px] text-[#cfcfcf]">Commits only the {n === 1 ? 'file' : `${n} files`} above, on <b>{plan.commit.branch}</b>. Git hooks are not run (the app does not run repository scripts on your Mac). Nothing is pushed.</p>
+          <div className="mt-2 flex justify-end gap-2">
+            <button className={BUTTON} onClick={() => setDialog(false)} disabled={busy}>Cancel</button>
+            <button className={cn(BUTTON, 'border-[#e53935] bg-[#e53935] text-white hover:bg-[#d8322e]')} disabled={busy || !message.trim()} onClick={() => void doCommit()}>Commit {n} file{n === 1 ? '' : 's'}</button>
+          </div>
+        </div>
+      )}
+      {result && <p data-testid="run-commit-result" role="status" className={cn('px-[14px] py-2 text-[12.5px]', result.ok ? 'text-[#d8d8d8]' : 'text-[#ff8c88]')}>{result.text}</p>}
+    </section>
+  )
+}

@@ -16,6 +16,7 @@ import { observabilityService } from '../ObservabilityService'
 import { fsChangeJournal, fsJournalEvents, fsPolicyDeps, fsToolService, getFsAccessSettings } from '../fs/fsAccessInstance'
 import { resolveTarget } from '../fs/pathPolicy'
 import type { GitCommitService } from '../git/GitCommitService'
+import type { RunCommitDeps } from '../git/runCommit'
 import { revertRun } from '../fs/FsChangeJournal'
 import { createApplyJournal, revertShellCall } from './shellJournal'
 import { isInside } from '../fs/pathPolicy'
@@ -165,6 +166,13 @@ export async function revertShellChat(chatId: string, paths?: string[]) {
   fsJournalEvents.emit('changed', SINGLE_CHAT_JOURNAL)
   return r
 }
+
+/** v3 3.8: what the run's changes panel commits through (the same GitCommitService as git_commit). */
+export const runCommitDeps = (chatId: string, runId: string): RunCommitDeps => ({
+  journal: () => fsChangeJournal.changes(chatId, runId),
+  views: () => shellViews.list(chatId, runId),
+  git: { preview: async (i) => (await gitService()).preview(i), commit: async (i) => (await gitService()).commit(i) },
+})
 
 /** v3 V13: worker shell views, kept per run beside the scope folders and sent to the renderer as calls finish. */
 export const shellViews = new ShellViewStore(join(app.getPath('userData'), 'shell', 'views'))

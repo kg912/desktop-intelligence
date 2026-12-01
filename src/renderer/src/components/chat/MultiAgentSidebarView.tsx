@@ -19,7 +19,7 @@ import { GanttView } from './GanttView'
 import { displayPath } from '../../../../shared/fsAccess'
 import { workerFsLabel } from '../../lib/fsToolLabel'
 import { PlanEditor } from './PlanEditor'
-import { FsRunChangesPanel } from './FsRunChangesPanel'
+import { FsRunChangesPanel, RunCommitSection } from './FsRunChangesPanel'
 import { FsEditNotice, isFsEditRequest } from './FsEditNotice'
 import { ShellPermissionDialog } from './ShellPermissionDialog'
 import { RunActionsContext } from './RunActions'
@@ -213,6 +213,7 @@ export function MultiAgentSidebarView(props: Props) {
         )}
         <CoverageSection view={view} config={config} readOnly={readOnly} onAssess={props.onAssess} />
         {view.runId && <FsRunChangesPanel runId={view.runId} live={live} />}
+        {view.runId && props.chatId && <RunCommitSection chatId={props.chatId} runId={view.runId} goal={props.task} live={live} />}
         {view.phase === 'failed' && view.failureReason && view.steps.length > 0 && (
           <p className="rounded-xl border-[0.5px] border-ma-red/35 bg-ma-red/[0.08] p-3 text-[12.5px] text-ma-redtext">Run failed: {view.failureReason}</p>
         )}

@@ -95,6 +95,20 @@ export async function registerAgentToolsHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.SHELL_REVERT_CHAT, async (_e, r: { chatId?: unknown; paths?: unknown }) => (await ui()).revertChat(r))
   ipcMain.handle(IPC_CHANNELS.SHELL_JOBS, async (_e, c: unknown) => (await ui()).jobs(c))
   ipcMain.handle(IPC_CHANNELS.SHELL_KILL_JOB, async (_e, r: { chatId?: unknown; jobId?: unknown }) => (await ui()).killJob(r))
+  // v3 3.8: the run's changes panel. With the shell off there is no plan, and nothing of GitCommitService is loaded.
+  const ID = /^[A-Za-z0-9._-]{1,128}$/
+  ipcMain.handle(IPC_CHANNELS.RUN_COMMIT_PLAN, async (_e, r: { chatId?: unknown; runId?: unknown }) => {
+    if (!shell.get().shell || typeof r?.chatId !== 'string' || typeof r?.runId !== 'string' || !ID.test(r.chatId) || !ID.test(r.runId)) return null
+    const [{ runCommitDeps }, { runCommitPlan }] = await Promise.all([import('../services/shell/shellInstance'), import('../services/git/runCommit')])
+    return runCommitPlan(runCommitDeps(r.chatId, r.runId))
+  })
+  ipcMain.handle(IPC_CHANNELS.RUN_COMMIT, async (_e, r: { chatId?: unknown; runId?: unknown; message?: unknown }) => {
+    if (!shell.get().shell) return { ok: false, text: 'The shell is off in Settings.' }
+    if (typeof r?.chatId !== 'string' || typeof r?.runId !== 'string' || !ID.test(r.chatId) || !ID.test(r.runId)) return { ok: false, text: 'No such run.' }
+    if (typeof r?.message !== 'string' || !r.message.trim()) return { ok: false, text: 'A commit message is needed.' }
+    const [{ runCommitDeps }, { runCommit }] = await Promise.all([import('../services/shell/shellInstance'), import('../services/git/runCommit')])
+    return runCommit(runCommitDeps(r.chatId, r.runId), r.message)
+  })
   ipcMain.handle(IPC_CHANNELS.SHELL_CALL_VIEWS, async (_e, r: { chatId?: unknown; runId?: unknown }) =>
     typeof r?.chatId === 'string' && typeof r?.runId === 'string' ? (await import('../services/shell/shellInstance')).shellViews.list(r.chatId, r.runId).catch(() => []) : [])
 }

@@ -305,6 +305,10 @@ const api = {
   shellRevertCommand: (chatId: string, callId: string): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_REVERT_COMMAND, { chatId, callId }),
   shellRevertChat: (chatId: string, paths?: string[]): Promise<FsRevertResult> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_REVERT_CHAT, { chatId, ...(paths ? { paths } : {}) }),
   shellJobs: (chatId: string): Promise<Array<{ id: string; command: string; state: string; startedAt: number }>> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_JOBS, chatId),
+  /** v3 3.8: a run's changes panel plan (null with the shell off) and its Commit…. */
+  runCommitPlan: (chatId: string, runId: string): Promise<{ saved: { path: string; agents: string[] }[]; notSaved: { path: string; agentId: string; why: string }[]; commit: { ok: true; branch: string; repo: string } | { ok: false; text: string } } | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.RUN_COMMIT_PLAN, { chatId, runId }),
+  runCommit: (chatId: string, runId: string, message: string): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke(IPC_CHANNELS.RUN_COMMIT, { chatId, runId, message }),
   /** v3 V13: a run's stored worker shell views, and live ones as calls finish. */
   shellCallViews: (chatId: string, runId: string): Promise<Array<{ agentId: string; view: ShellCallView }>> => ipcRenderer.invoke(IPC_CHANNELS.SHELL_CALL_VIEWS, { chatId, runId }),
   onShellCallView: (cb: (p: { chatId: string; runId: string; agentId: string; callId: string; view: ShellCallView }) => void): (() => void) => {

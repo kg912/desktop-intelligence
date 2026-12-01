@@ -564,6 +564,9 @@ export const IPC_CHANNELS = {
   /** v3 V13: a worker shell call's structured view (main→renderer), and a run's stored views (renderer asks). */
   SHELL_CALL_VIEW:      'shell:callView',
   SHELL_CALL_VIEWS:     'shell:callViews',
+  /** v3 3.8: the run's changes panel (what reached the folder, per agent) and its Commit… */
+  RUN_COMMIT_PLAN:      'shell:runCommitPlan',
+  RUN_COMMIT:           'shell:runCommit',
   // Agent Skills (specs/SKILLS_FRAMEWORK_SPEC.html §11)
   SKILLS_LIST:             'skills:list',
   SKILLS_GET:              'skills:get',
