@@ -518,4 +518,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-01 | Version: 3.4.134 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-01 | Version: 3.4.135 | Maintained by: the agent — update this on every session*

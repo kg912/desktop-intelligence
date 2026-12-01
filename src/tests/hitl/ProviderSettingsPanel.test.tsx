@@ -242,7 +242,7 @@ describe('pending provider switch (mockup states 5 and 6)', () => {
     fireEvent.click(card('mtplx'))
     expect(screen.getByRole('status').textContent).toContain('Restart required for the provider change to take effect.')
     expect(screen.getByRole('status').textContent).toContain('locked until the app restarts on MTPLX')
-    expect(within(card('mtplx')).getByText('Restart to switch')).toBeTruthy()
+    expect(within(card('mtplx')).getByText('Restart')).toBeTruthy()
     expect(within(card('lmstudio')).getByText('Running')).toBeTruthy()
     expect(right().getAttribute('aria-disabled')).toBe('true')
     for (const l of ['Context length', 'Temperature', 'Top P', 'Repeat penalty']) expect((screen.getByLabelText(l) as HTMLInputElement).disabled).toBe(true)

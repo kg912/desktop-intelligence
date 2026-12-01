@@ -26,7 +26,7 @@ const OLLAMA_LOCAL = 'http://localhost:11434'
 const OLLAMA_CLOUD = 'https://ollama.com'
 
 const NAME: Record<BackendProvider, string> = { lmstudio: 'LM Studio', ollama: 'Ollama', mtplx: 'MTPLX', openrouter: 'OpenRouter', nvidia: 'NVIDIA Build' }
-const KIND: Record<BackendProvider, string> = { lmstudio: 'Local · daemon', ollama: 'Local or cloud', mtplx: 'Local · server', openrouter: 'Cloud · API key', nvidia: 'Cloud · API key' }
+const KIND: Record<BackendProvider, string> = { lmstudio: 'Local', ollama: 'Local/Cloud', mtplx: 'Local', openrouter: 'Cloud', nvidia: 'Cloud · API key' }
 /** The setting that names the request model for providers whose model is a saved slug. */
 const SLUG: Partial<Record<BackendProvider, 'ollamaModel' | 'openrouterModel' | 'mtplxModel'>> = { ollama: 'ollamaModel', openrouter: 'openrouterModel', mtplx: 'mtplxModel' }
 
@@ -617,7 +617,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
                 <p className="ps-hint" style={{ marginTop: 2 }}>Local providers run on this computer. Switching provider restarts the app.</p>
                 <div className="ps-cards">
                   {SELECTABLE_PROVIDERS.map((id) => {
-                    const status = id === active ? (id === 'openrouter' ? 'Connected' : 'Running') : id === p ? 'Restart to switch' : ''
+                    const status = id === active ? (id === 'openrouter' ? 'Connected' : 'Running') : id === p ? 'Restart' : ''
                     return (
                     <button key={id} type="button" className="ps-pc" aria-pressed={id === p} aria-label={[NAME[id], KIND[id], status].filter(Boolean).join(', ')} onClick={() => set({ backendProvider: id })}>
                       <b>{id === 'openrouter' ? <Cloud size={16} /> : <Cpu size={16} />}{NAME[id]}</b>
