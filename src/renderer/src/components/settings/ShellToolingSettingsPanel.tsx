@@ -138,7 +138,7 @@ export function ShellToolingSettingsPanel() {
             {vmProfile && vm && <span data-testid="shell-vm-state" className={`font-mono text-[10.5px] rounded-[5px] px-[7px] py-px ${vm.ok ? 'text-emerald-400' : 'text-amber-400'}`} style={{ border: `0.5px solid ${vm.ok ? 'rgba(16,185,129,.4)' : 'rgba(245,158,11,.45)'}` }}>{vm.ok ? 'ready' : 'not ready'}</span>}
           </div>
           <Help>{vmProfile
-            ? 'A Linux virtual machine with its own kernel. Agents work on a private copy of your folders; changes come back after each command, except git configuration, hooks and secret files.'
+            ? 'A Linux virtual machine with its own kernel. Agents work on a private copy of your folders; a change comes back only to a folder below whose commands can change it, and a result says when one did not. Nothing inside .git comes back.'
             : 'Commands run directly on your Mac inside a restricted profile, not in a virtual machine. Use it only for projects that need macOS tools. Each chat or run asks you to confirm it first.'}</Help>
         </div>
         <Seg label="Where commands run" value={s.shellIsolation} onChange={(v) => void save({ shellIsolation: v, ...(v === 'seatbelt' && s.shellApproval === 'auto-in-sandbox' ? { shellApproval: 'ask' } : {}) })}
@@ -176,12 +176,13 @@ export function ShellToolingSettingsPanel() {
       {fsOn && roots.map((r) => (
         <div key={r.path} className="flex flex-wrap items-center gap-3 py-2.5" style={{ borderBottom: HAIR }}>
           <span className="flex-1 min-w-[200px] truncate font-mono text-[12.5px] text-content-primary" title={r.path}>{displayPath(r.path, home)}</span>
-          <span className={`font-mono text-[10.5px] rounded-[5px] px-[7px] py-px ${r.access === 'write' && !r.askBeforeEdit ? 'text-emerald-400' : 'text-content-muted'}`} style={{ border: HAIR2 }}>
-            {r.access === 'read' ? 'read only' : r.askBeforeEdit ? 'read only because Ask before edits is on' : vmProfile ? 'changes applied' : 'writable'}
+          <span data-testid="shell-root-chip" className={`font-mono text-[10.5px] rounded-[5px] px-[7px] py-px ${r.access === 'write' && !r.askBeforeEdit ? 'text-emerald-400' : 'text-content-muted'}`} style={{ border: HAIR2 }}>
+            {r.access === 'read' ? 'read only' : r.askBeforeEdit ? 'commands work on a copy; edits ask first' : vmProfile ? 'changes applied' : 'writable'}
           </span>
         </div>
       ))}
       <Help>Taken from File System Access, plus folders you allow in a chat.</Help>
+      <p data-testid="shell-git-help" className="text-[11.5px] text-content-muted leading-relaxed mt-1">Git: commands can run git status, diff and log, but never commit, switch branches or change history in your folders. Commits are made by the app on your Mac when you approve them (git_commit in a chat, Commit… in a run's changes panel). Repository hooks are not run and nothing is pushed.</p>
 
       <Section title="Approval" />
       <Seg label="Approval mode" value={s.shellApproval} options={modes} onChange={(v) => void save({ shellApproval: v })} />
