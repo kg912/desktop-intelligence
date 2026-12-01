@@ -23,6 +23,7 @@ import type {
   WireMessage,
 } from "../../shared/types";
 import { readSettings } from "./SettingsStore";
+import { samplingPayload } from "../../shared/providerParams";
 import { observabilityService } from "./ObservabilityService";
 import type { ObsEvent } from "./ObservabilityService";
 import { runWebSearch, webSearchToolSchema } from "./search/webSearchTools";
@@ -1746,8 +1747,16 @@ export class ChatService {
               },
             ]
           : currentMessages;
-        const { temperature, topP, maxOutputTokens, repeatPenalty, unlimitedOutputTokens } =
-          readSettings();
+        // Sampling settings are read per request (spec provider-settings section 3); reasoning effort per turn, as before.
+        const requestSettings = readSettings();
+        const { maxOutputTokens } = requestSettings;
+        // Every sampling field comes from samplingPayload, the function Settings → Provider's Request preview uses.
+        const sampling = samplingPayload(
+          provider,
+          { ...requestSettings, openrouterReasoningEffort: appSettings.openrouterReasoningEffort },
+          { thinking: isThinking },
+        );
+        const { options: ollamaOptions, ...flatSampling } = sampling;
 
         // Reset repetition detector for each new streaming request —
         // </think> appears as a completed line at the end of every thinking
@@ -1767,10 +1776,13 @@ export class ChatService {
         const commonFields = {
           model: modelId,
           messages: messagesForRequest,
-          temperature: temperature ?? (isNvidia ? 1 : 0.7),
-          top_p: topP ?? 0.95,
-          ...(unlimitedOutputTokens ? {} : { max_tokens: maxOutputTokens ?? 16384 }),
+          temperature: flatSampling.temperature,
+          top_p: flatSampling.top_p,
+          ...(flatSampling.max_tokens === undefined ? {} : { max_tokens: flatSampling.max_tokens }),
           stream: true,
+          // Provider extras keep their place in the body: repeat_penalty (LM Studio), reasoning (OpenRouter).
+          ...(flatSampling.repeat_penalty === undefined ? {} : { repeat_penalty: flatSampling.repeat_penalty }),
+          ...(flatSampling.reasoning === undefined ? {} : { reasoning: flatSampling.reasoning }),
         };
 
         // Tools payload — same logic for both providers
@@ -1830,12 +1842,9 @@ export class ChatService {
           // NVIDIA Build payload — OpenAI-compatible, no LM Studio extensions.
           // thinking=true on large prompts causes 504s; only enable it when
           // the user explicitly chose thinking mode AND the prompt is not huge.
+          // max_tokens is capped at 8192 for NVIDIA and the temperature default is 0.6 with thinking on
+          // (SAMPLING_SUPPORT / samplingPayload): their hosted inference has strict timeouts.
           const thinkingEnabled = payload.thinkingMode === "thinking";
-          // Cap max_tokens for NVIDIA — their hosted inference has strict timeouts.
-          // 16384 with thinking on a large prompt can cause 504s. Use 8192 by default.
-          const nvidiaMaxTokens = Math.min(maxOutputTokens ?? 8192, 8192);
-          // Recommended temps: 0.6 for thinking mode, 0.7 for non-thinking (Qwen3.5 docs)
-          const nvidiaTemp = temperature ?? (thinkingEnabled ? 0.6 : 0.7);
           // Only send chat_template_kwargs for models that support it.
           // Qwen models use 'enable_thinking'; Mistral/Llama/Nemotron reject the field entirely.
           const isQwenModel = modelId.toLowerCase().includes("qwen");
@@ -1855,8 +1864,6 @@ export class ChatService {
               : {};
           streamBody = JSON.stringify({
             ...commonFields,
-            temperature: nvidiaTemp,
-            ...(unlimitedOutputTokens ? {} : { max_tokens: nvidiaMaxTokens }),
             ...chatTemplateKwargs,
             ...mistralReasoning,
             ...(dropStreamOptions ? {} : { stream_options: { include_usage: true } }),
@@ -1875,34 +1882,18 @@ export class ChatService {
             messages: buildOllamaMessages(messagesForRequest),
             stream:   true,
             think:    isThinking,
-            options: {
-              temperature: temperature ?? 0.7,
-              top_p:       topP        ?? 0.95,
-              ...(unlimitedOutputTokens ? {} : { num_predict: maxOutputTokens ?? 16384 }),
-            },
+            options: ollamaOptions,
             // toolsPayload already returns {} when forceFinalAnswer, so spreading
             // it here emits no tools and no tool_choice — the cleanest signal to
             // the backend that this is a pure text completion turn.
             ...toolsPayload,
           });
         } else if (isOpenRouter) {
-          const thinkingEnabled = payload.thinkingMode === "thinking";
-          const openRouterMaxTokens = Math.min(maxOutputTokens ?? 32768, 32768);
-          const openRouterTemp = temperature ?? (thinkingEnabled ? 0.6 : 0.7);
-          // Reasoning effort: read from persisted settings (default: 'auto' = no param).
-          // 'auto' → omit the reasoning field entirely (safest default; avoids 400s on
-          // models that don't support it, e.g. llama-4-scout routing through Google).
-          // Any other value → send reasoning: { effort: value } which OpenRouter
-          // translates appropriately for each provider.
-          const effortSetting = appSettings.openrouterReasoningEffort ?? 'auto'
-          const reasoningParam = (thinkingEnabled && effortSetting !== 'auto')
-            ? { reasoning: { effort: effortSetting } }
-            : {};
+          // commonFields carry the OpenRouter rules from samplingPayload: max_tokens capped at 32768 (also the unset
+          // value), temperature default 0.6 with thinking on, and reasoning: { effort } only with thinking on and an
+          // effort other than 'auto' ('auto' omits it: avoids 400s on models that do not support it).
           streamBody = JSON.stringify({
             ...commonFields,
-            temperature:    openRouterTemp,
-            ...(unlimitedOutputTokens ? {} : { max_tokens: openRouterMaxTokens }),
-            ...reasoningParam,
             ...(dropStreamOptions ? {} : { stream_options: { include_usage: true } }),
             ...toolsPayload,
           });
@@ -1934,8 +1925,7 @@ export class ChatService {
             : { thinking: { type: "disabled" } };
 
           streamBody = JSON.stringify({
-            ...commonFields,
-            repeat_penalty: repeatPenalty ?? 1.1,
+            ...commonFields, // includes repeat_penalty
             // NOTE: Do NOT send stop: STOP_SEQUENCES to LM Studio.
             // LM Studio handles EOS tokens natively per model; sending <|im_end|> /
             // <|endoftext|> as explicit stop sequences causes immediate stream
