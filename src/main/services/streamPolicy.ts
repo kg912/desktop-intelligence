@@ -43,6 +43,15 @@ export const STALL_FIRST_BYTE_MS = 300_000
 export const STALL_IDLE_MS = 120_000
 /** Tool-executing iterations per turn, all tools together (I8). */
 export const MAX_TOOL_ROUNDS = 30
+/**
+ * v3 3.6 (V8): the line appended to a tool result at 70 % of the round cap and again at cap minus 2 (once each, as
+ * rounds only grow), so the model sees its budget. The cap itself is unchanged. Null: no line for this round.
+ */
+export function roundNotice(round: number, cap: number | null): string | null {
+  if (!cap || round >= cap) return null
+  return round === Math.ceil(cap * 0.7) || round === cap - 2 ? `[round ${round} of ${cap}: if you still have to write a file or finish, do it now]` : null
+}
+
 /** The same tool with the same arguments is run at most this many times per turn. */
 export const MAX_IDENTICAL_CALLS = 2
 

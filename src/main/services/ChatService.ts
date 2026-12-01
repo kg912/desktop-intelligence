@@ -60,8 +60,16 @@ import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./
 import { randomUUID } from "crypto";
 import { shellTools } from "./shell/shellInstance";
 import { SHELL_TOOL_NAMES, fsSchemasWithShell } from "./shell/shellTools";
+
+/** v3 V8: with the shell offered, the round's last tool result gets the budget line at 70 % and cap - 2. */
+function withRoundNotice<T extends { role: string; content: unknown }>(msgs: T[], round: number): T[] {
+  const notice = roundNotice(round, MAX_TOOL_ROUNDS);
+  const i = msgs.map((m) => m.role).lastIndexOf("tool");
+  if (!notice || i < 0 || typeof msgs[i].content !== "string") return msgs;
+  return msgs.map((m, k) => (k === i ? { ...m, content: `${m.content as string}\n${notice}` } : m));
+}
 import {
-  LineFramer, MAX_IDENTICAL_CALLS, MAX_RETRIES, MAX_TOOL_ROUNDS, STALL_FIRST_BYTE_MS, STALL_IDLE_MS,
+  LineFramer, MAX_IDENTICAL_CALLS, MAX_RETRIES, MAX_TOOL_ROUNDS, STALL_FIRST_BYTE_MS, STALL_IDLE_MS, roundNotice,
   backoffMs, classifyHttpFailure, decideStreamEnd, emptyOutcome, type AbortSource, type EndReason,
 } from "./streamPolicy";
 
@@ -2477,6 +2485,7 @@ export class ChatService {
                 // Only web search counts toward MAX_SEARCH_LOOPS; every tool counts toward MAX_TOOL_ROUNDS.
                 if (isMidBrave) searchLoopCount++;
                 toolRounds++;
+                if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds);
                 break;
               }
             }
@@ -3108,6 +3117,7 @@ export class ChatService {
             }
 
             toolRounds++;
+            if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds);
             // Only web search counts toward MAX_SEARCH_LOOPS; MAX_TOOL_ROUNDS bounds every tool together.
             const hadBraveCall = queries.some(
               (q) => isWebSearchToolName(q.name),

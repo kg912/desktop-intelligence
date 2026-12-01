@@ -234,3 +234,47 @@ def test_y16_worker_block_golden():
 def test_request_without_workspace_still_validates_and_dumps_as_before():
     req = request(SHELL)
     assert "workspace" not in req.model_dump(exclude_none=True)["fs"]["shell"]
+
+
+# ---- v3 W11 (3.6, V8), Y17 worker: the round notice on a worker's tool results ----
+
+def test_round_notice_exact_and_once_each():
+    hits = [(r, s.round_notice(r, 30)) for r in range(1, 31) if s.round_notice(r, 30)]
+    assert hits == [(21, "[round 21 of 30: if you still have to write a file or finish, do it now]"),
+                    (28, "[round 28 of 30: if you still have to write a file or finish, do it now]")]
+    assert s.round_notice(9, 12) == "[round 9 of 12: if you still have to write a file or finish, do it now]"
+    assert s.round_notice(5, None) is None
+
+
+def _rounds_run(shell):
+    seen = {}
+
+    def worker(agent_id, body):
+        tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
+        n = len(tool_msgs)
+        # The newest tool result as the model reads it in this request (older ones are later compacted to stubs).
+        if n:
+            seen.setdefault("tools", []).append(tool_msgs[-1]["content"])
+        if n >= 29:
+            return {"content": h.answer("Every command ran and the output was read; nothing else needs doing here.", [])}
+        return {"tool_calls": [{"id": f"call_{n}", "type": "function", "function": {"name": "builtin__bash", "arguments": f'{{"command": "echo {n}", "description": "n"}}'}}]}
+
+    fake = h.Fake({"planner": h.planner({"steps": [{"id": "1.1", "label": "Loop", "role": "Tester", "dependsOn": [], "writes": []}], "checklist": []}),
+                   "worker": worker, "judge": h.passing_judge, "synthesis": lambda _a, _b: {"content": "Final."}})
+    s._stream_openrouter = fake
+    r = s.Run("run", request(shell))
+
+    async def approve(agent_id, role, model, tool, server, args):
+        return (True, "") if agent_id == "orchestrator" else (True, f"exit 0 in /work/app\n{args.get('command')}\n")
+
+    r.wait_for_approval = approve
+    asyncio.run(s.orchestrate(r))
+    return r, seen["tools"]
+
+
+def test_y17_worker_tool_results_of_rounds_21_and_28_end_with_the_notice_and_the_cap_is_unchanged():
+    r, tools = _rounds_run(SHELL)
+    noted = [(i + 1, t.split("\n")[-1]) for i, t in enumerate(tools) if t.split("\n")[-1].startswith("[round")]
+    assert noted == [(21, "[round 21 of 30: if you still have to write a file or finish, do it now]"),
+                     (28, "[round 28 of 30: if you still have to write a file or finish, do it now]")]
+    assert s.tool_round_limit(r) == 30

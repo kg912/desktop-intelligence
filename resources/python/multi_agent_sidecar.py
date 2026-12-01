@@ -1362,6 +1362,14 @@ def tool_round_limit(run: Run) -> int | None:
     return fs.shell.maxToolRounds if fs is not None and fs.shell is not None else run.config.maxToolRounds
 
 
+def round_notice(round_no: int, cap: int | None) -> str | None:
+    """v3 3.6 (V8): the line for a tool result at 70 % of the round limit and at limit - 2 (once each); None otherwise.
+    Same text as Electron's streamPolicy.roundNotice."""
+    if not cap or round_no >= cap:
+        return None
+    return f"[round {round_no} of {cap}: if you still have to write a file or finish, do it now]" if round_no in (math.ceil(cap * 0.7), cap - 2) else None
+
+
 def planner_shell(run: Run) -> str:
     """Appended to the planner's system message when the run offers the shell (3.4); empty otherwise."""
     fs = run.request.fs
@@ -2659,6 +2667,10 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                     # search results are trimmed in this view only (the store above keeps them in full).
                     content = view
                     messages.append({"role": "tool", "tool_call_id": call.get("id") or name, "content": f"[callId: {call_id}]\n{content}" if ok else content})
+                # v3 V8: with the shell offered, the round's last tool result shows the budget at 70 % and limit - 2.
+                notice = round_notice(_round + 1, limit) if run.request.fs is not None and run.request.fs.shell is not None else None
+                if notice and messages[-1].get("role") == "tool" and isinstance(messages[-1].get("content"), str):
+                    messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n" + notice}
                 _round += 1
         except BudgetReached:
             if not output:

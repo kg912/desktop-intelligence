@@ -137,3 +137,24 @@ describe('a bash call', () => {
     expect(sent(IPC_CHANNELS.CHAT_STREAM_TOOL_ERROR).at(-1)).toMatchObject({ toolName: 'bash', error: 'Invalid package /x/app.asar', toolArgs: { command: 'pwd', description: 'Where am I' } })
   })
 })
+
+// ---- specs/agent-shell-v3.md 3.6 (V8), Y17: the round notice on the tool result at 70 % and at cap minus 2 ----
+import { roundNotice, MAX_TOOL_ROUNDS } from '../streamPolicy'
+describe('Y17: round notice (single chat)', () => {
+  it('roundNotice: exact text at 70 % and cap - 2, once each; nothing else; the cap is unchanged', () => {
+    expect(MAX_TOOL_ROUNDS).toBe(30)
+    const hits = Array.from({ length: 30 }, (_, i) => roundNotice(i + 1, 30)).map((n, i) => (n ? [i + 1, n] : null)).filter(Boolean)
+    expect(hits).toEqual([[21, '[round 21 of 30: if you still have to write a file or finish, do it now]'], [28, '[round 28 of 30: if you still have to write a file or finish, do it now]']])
+    expect([9, 10].map((r) => roundNotice(r, 12))).toEqual(['[round 9 of 12: if you still have to write a file or finish, do it now]', '[round 10 of 12: if you still have to write a file or finish, do it now]'])
+    expect(roundNotice(3, null)).toBeNull()
+  })
+
+  it('with the shell offered, the tool results of rounds 21 and 28 end with the notice, and no other does', async () => {
+    shellCall.mockImplementation(async (_n: string, a: { command: string }) => ({ ok: true, text: `exit 0 in /work/p\n${a.command}\n` }))
+    queue = [...Array.from({ length: 29 }, (_, i) => sse(toolCall(`call_${i}`, 'bash', { command: `echo ${i}`, description: 'n' }))), sse(text('done'))]
+    await send()
+    const tools = bodies().at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content as string)
+    const noted = tools.map((c: string, i: number) => [i + 1, c.split('\n').at(-1)]).filter(([, last]: [number, string]) => last.startsWith('[round'))
+    expect(noted).toEqual([[21, '[round 21 of 30: if you still have to write a file or finish, do it now]'], [28, '[round 28 of 30: if you still have to write a file or finish, do it now]']])
+  })
+})
