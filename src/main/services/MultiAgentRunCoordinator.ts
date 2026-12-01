@@ -159,7 +159,7 @@ export interface CoordinatorDeps {
    */
   shell?: {
     schemas(): LMStudioTool[]
-    call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string }>
+    call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string; isError?: true }>
     endAgent(runId: string, agentId: string): Promise<void> | void
     endRun(runId: string): Promise<void> | void
     /** The run's shell context for the sidecar (prompt wording); the round limit is added here (D10). */
@@ -641,7 +641,7 @@ export class MultiAgentRunCoordinator {
         const access = run.shellAccess?.get(pause.agentId) ?? 'read'
         if (access === 'none') { await reply(false, 'This step has no shell.'); return }
         const r = await this.deps.shell.call(pause.toolName, pause.args, { ...ctx, writes: access === 'write' ? run.writes.get(pause.agentId) ?? [] : [], ...(pause.callId ? { callId: pause.callId } : {}) })
-        await reply(r.approved, sanitizeToolResult(r.text))
+        await reply(r.approved, sanitizeToolResult(r.text), undefined, r.isError)
         return
       }
       if (this.deps.fs && isWorkerFsTool(pause.serverName, pause.toolName)) {

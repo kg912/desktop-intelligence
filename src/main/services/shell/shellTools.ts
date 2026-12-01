@@ -150,7 +150,8 @@ const SEATBELT_CONSENT = 'Commands will run directly on your Mac inside a restri
 export const PUBLIC_INTERNET_CONSENT = 'Commands in this chat will be able to reach any public internet address: they can download code and send anything in the working copy to any server. Your Mac, your local network and cloud metadata addresses stay unreachable. It ends with the chat (or run).'
 
 /** isError (v3 V2): the command ran but a change it made was refused, failed or declined; sent as a tool error. */
-export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult; isError?: true }
+export interface ShellCallResult { ok: boolean; text: string; run?: ShellRunResult; isError?: true; /** A denial by the user, a rule or the agent layer (not a failure): workers see it as denied. */ denied?: true }
+const deny = (text: string): ShellCallResult => ({ ok: false, text, denied: true })
 
 export class ShellTools {
   /** The profile each chat or run uses, fixed at its first command (3.2.3: switching profiles ends the scope). */
@@ -241,11 +242,11 @@ export class ShellTools {
     const ready = this.d.ready(isolation)
     if (!ready.ok) return { ok: false, text: `The shell is not available: ${ready.reason}` }
     const layers = this.d.layers(this.identity(scope).agent)
-    if (layers.blocked && isAgent(scope)) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    if (layers.blocked && isAgent(scope)) return deny(`${scope.role} is blocked for this run.`)
     if (isolation === 'seatbelt' && !this.consented.has(group)) {
       const a = await this.d.dialog({ kind: 'isolation', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope), args: { message: SEATBELT_CONSENT } })
       this.d.trace?.({ type: 'shell_profile', scope: group, agentId: isAgent(scope) ? scope.agentId : null, isolation, consented: a.approved })
-      if (!a.approved) return { ok: false, text: `The user did not allow commands to run directly on the Mac for this ${isAgent(scope) ? 'run' : 'chat'}.` }
+      if (!a.approved) return deny(`The user did not allow commands to run directly on the Mac for this ${isAgent(scope) ? 'run' : 'chat'}.`)
       this.consented.add(group)
     }
     this.profile.set(group, isolation)
@@ -270,14 +271,14 @@ export class ShellTools {
       ...(decision.rule ? { rule: decision.rule } : {}), ...(decision.unparsed ? { unparsed: decision.unparsed } : {}), mode: policy.approval.mode, isolation, command, policyHash: policy.hash,
     })
     let note = ''
-    if (decision.action === 'deny') return { ok: false, text: `${decision.reason} Do not retry this command.` }
+    if (decision.action === 'deny') return deny(`${decision.reason} Do not retry this command.`)
     if (terminal) {
       if (isolation !== 'vm') return { ok: false, text: 'Terminals are not available on the Seatbelt profile.' }
       // D15: opening a terminal always asks, because what is typed into it is not seen command by command.
       const a = await this.d.dialog({ kind: 'terminal', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope),
         args: { command, description, isolation, choices: ['Show me each input', 'Allow typing into this program'] } })
       this.d.trace?.({ type: 'shell_terminal_choice', scope: policy.scope, agentId: agentOf(policy.scope), approved: a.approved, typing: !!a.alwaysAllow || layers.trusted || layers.bypassAll })
-      if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+      if (!a.approved) return deny(buildDeniedToolMessage(a.userNote))
       const cols = typeof args.cols === 'number' ? Math.max(20, Math.min(500, Math.round(args.cols))) : 120
       const rows = typeof args.rows === 'number' ? Math.max(5, Math.min(200, Math.round(args.rows))) : 40
       const run = await this.d.shell.run(policy, command, { pty: { cols, rows }, description, askGate: this.gateAsker(scope) })
@@ -295,7 +296,7 @@ export class ShellTools {
         timeoutMs: this.commandTimeout(scope),
         args: { command, description, isolation, network: policy.network.mode, writeScope, decidedBy: decision.reason, pattern, ...(background ? { background: true } : {}) },
       })
-      if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+      if (!a.approved) return deny(buildDeniedToolMessage(a.userNote))
       if (a.alwaysAllow && pattern) this.chatAllow.set(scope.chatId, [...(this.chatAllow.get(scope.chatId) ?? []), pattern])
       note = a.userNote
     }
@@ -319,7 +320,7 @@ export class ShellTools {
   private async ptyTool(name: string, args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {
     const id = typeof args.pty_id === 'string' ? args.pty_id.trim() : ''
     if (!id) return { ok: false, text: `${name} needs a "pty_id".` }
-    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return deny(`${scope.role} is blocked for this run.`)
     const key = this.key(scope)
     if (name === 'pty_read') return this.d.shell.readPty(key, id, typeof args.cursor === 'number' ? args.cursor : undefined, typeof args.wait_ms === 'number' ? Math.max(0, Math.min(30_000, args.wait_ms)) : 0)
     if (name === 'pty_close') { this.terminals.delete(`${key}\0${id}`); return this.d.shell.closePty(key, id) }
@@ -330,7 +331,7 @@ export class ShellTools {
     const layers = this.d.layers(this.identity(scope).agent)
     if (!t.typing && !layers.trusted && !layers.bypassAll) {
       const a = await this.d.dialog({ kind: 'terminal_input', chatId: scope.chatId, ...this.identity(scope), timeoutMs: this.commandTimeout(scope), args: { pty_id: id, input, command: t.command } })
-      if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+      if (!a.approved) return deny(buildDeniedToolMessage(a.userNote))
     }
     return this.d.shell.writePty(key, id, input)
   }
@@ -339,7 +340,7 @@ export class ShellTools {
   private async jobTool(name: string, args: Record<string, unknown>, scope: ShellScope): Promise<ShellCallResult> {
     const id = typeof args.job_id === 'string' ? args.job_id.trim() : ''
     if (!id) return { ok: false, text: `${name} needs a "job_id".` }
-    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return deny(`${scope.role} is blocked for this run.`)
     const key = this.key(scope)
     return name === 'bash_kill'
       ? this.d.shell.killJob(key, id)
@@ -353,10 +354,10 @@ export class ShellTools {
     if (!this.d.settings().shellNetworkEscalation) return { ok: false, text: 'Network requests are off in Settings.' }
     const bad = hosts.find((h) => !isBareHostName(h))
     if (bad !== undefined) return { ok: false, text: `Refused without asking: ${bad} is not a public host name.` }
-    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return { ok: false, text: `${scope.role} is blocked for this run.` }
+    if (isAgent(scope) && this.d.layers(this.identity(scope).agent).blocked) return deny(`${scope.role} is blocked for this run.`)
     const a = await this.d.dialog({ kind: 'network', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { hosts, reason } })
     this.d.trace?.({ type: 'shell_escalation', scope: this.key(scope), agentId: isAgent(scope) ? scope.agentId : null, hosts, approved: a.approved })
-    if (!a.approved) return { ok: false, text: buildDeniedToolMessage(a.userNote) }
+    if (!a.approved) return deny(buildDeniedToolMessage(a.userNote))
     try {
       await this.d.shell.grantNetwork(this.key(scope), hosts)
     } catch (e) {

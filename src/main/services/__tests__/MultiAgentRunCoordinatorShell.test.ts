@@ -119,6 +119,16 @@ describe('routing and lifecycle', () => {
     expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: false, result: 'Denied by your rule "npm *". Do not retry this command.' })
   })
 
+  it('v3 Y4: a result with isError reaches the sidecar as a tool error (toolError), approved, with the banner text', async () => {
+    const t = setup()
+    const banner = '[1 change was NOT saved to your folder: /Users/you/p/.env (matches a blocked file name (.env)). Fix the cause or use fs_edit.]'
+    t.shell.call.mockResolvedValueOnce({ approved: true, isError: true, text: `${banner}\nexit 0 in /work/p\n` } as never)
+    await t.start()
+    t.push(pause('bash'))
+    await tick(5)
+    expect(t.sidecar.respondHitl).toHaveBeenCalledWith({ runId: 'run-1', agentId: '1.1', approved: true, toolError: true, result: `${banner}\nexit 0 in /work/p\n` })
+  })
+
   it('agent complete or failed ends that agent\'s shell; re-run and resume end the named steps; finish and abort end the run', async () => {
     const t = setup()
     await t.start()
@@ -148,6 +158,14 @@ describe('workerShellTools bridge', () => {
     expect(await ok.call('bash', { command: 'ls' }, ctx)).toEqual({ approved: true, text: 'ran' })
     expect(tools.call).toHaveBeenCalledWith('bash', { command: 'ls' }, { chatId: 'c', runId: 'r', agentId: 'a', role: 'Coder', model: 'm', writes: ['/w'], hitlTimeoutMs: 1000 }, {})
     expect(ok.schemas().map((s) => s.function.name)).toEqual(['builtin__bash'])
+  })
+
+  it('v3 Y4: not saved and other failures are tool errors (approved, isError); only a denial is not approved', async () => {
+    const ctx = { chatId: 'c', runId: 'r', agentId: 'a', role: 'Coder', model: 'm', requirePermissions: true, hitlTimeoutMs: 1000, writes: [] }
+    const with_ = (r: Record<string, unknown>) => createWorkerShellBridge({ tools: { schemas: () => [], call: vi.fn(async () => r) } as never, authorize: () => ({ trusted: false }) })
+    expect(await with_({ ok: true, isError: true, text: 'B' }).call('bash', {}, ctx)).toEqual({ approved: true, isError: true, text: 'B' })
+    expect(await with_({ ok: false, text: 'The shell is not available: x' }).call('bash', {}, ctx)).toEqual({ approved: true, isError: true, text: 'The shell is not available: x' })
+    expect(await with_({ ok: false, denied: true, text: 'Tool call denied by user.' }).call('bash', {}, ctx)).toEqual({ approved: false, text: 'Tool call denied by user.' })
     expect([isWorkerShellTool('builtin', 'bash'), isWorkerShellTool('bash', 'bash'), isWorkerShellTool('builtin', 'fs_read')]).toEqual([true, false, false])
   })
 })

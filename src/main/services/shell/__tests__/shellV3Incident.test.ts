@@ -94,7 +94,7 @@ describe('W1: the incident of 2026-12-01', () => {
     expect(existsSync(join(repo, '.git/objects'))).toBe(false)
   })
 
-  it.fails('Y4: a worker whose change was refused gets a tool error, not "approved: false" (which the sidecar shows as denied)', async () => {
+  it('Y4: a worker whose change was refused gets a tool error, not "approved: false" (which the sidecar shows as denied)', async () => {
     const { tools } = setup({ askBeforeEdit: false, responder: (cmd, ctx) => (cmd === 'leak' ? (writeFileSync(join(ctx.mounts[0].hostPath, '.env'), 'K=1\n'), { output: '' }) : undefined) })
     const bridge = createWorkerShellBridge({ tools, authorize: () => ({ trusted: true }) })
     const r = await bridge.call('bash', { command: 'leak', description: 'Write' }, { chatId: 'c1', runId: 'r1', agentId: 'a1', role: 'coder', model: 'm', requirePermissions: false, hitlTimeoutMs: 1000, writes: [join(base, 'repo')] })

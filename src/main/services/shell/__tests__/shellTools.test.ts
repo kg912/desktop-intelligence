@@ -82,14 +82,14 @@ describe('decision order (3.3) in single chat', () => {
 
   it('a denial returns the user note to the model and runs nothing; an unanswered dialog is a denial', async () => {
     const { tools, vm } = setup({ answers: [() => ({ approved: false, userNote: 'not now' })] })
-    expect(await tools.call('bash', { command: 'rm x', description: 'Remove' }, chat)).toEqual({ ok: false, text: 'Tool call denied by user.\nUser reason: "not now"\nDo not attempt this tool call again in this conversation.' })
-    expect(await tools.call('bash', { command: 'rm y', description: 'Remove' }, chat)).toEqual({ ok: false, text: 'Tool call denied by user.\nDo not attempt this tool call again in this conversation.' })
+    expect(await tools.call('bash', { command: 'rm x', description: 'Remove' }, chat)).toEqual({ ok: false, denied: true, text: 'Tool call denied by user.\nUser reason: "not now"\nDo not attempt this tool call again in this conversation.' })
+    expect(await tools.call('bash', { command: 'rm y', description: 'Remove' }, chat)).toEqual({ ok: false, denied: true, text: 'Tool call denied by user.\nDo not attempt this tool call again in this conversation.' })
     expect(vm.commands).toEqual([])
   })
 
   it('a deny rule denies without a dialog, also under bypass-all; bypass-all skips the dialog otherwise', async () => {
     const { tools, dialogs } = setup({ settings: { shellRules: { deny: ['git push *'], ask: [], allow: [] } }, bypass: true })
-    expect(await tools.call('bash', { command: 'git push origin', description: 'Push' }, chat)).toEqual({ ok: false, text: 'Denied by your rule "git push *". Do not retry this command.' })
+    expect(await tools.call('bash', { command: 'git push origin', description: 'Push' }, chat)).toEqual({ ok: false, denied: true, text: 'Denied by your rule "git push *". Do not retry this command.' })
     expect((await tools.call('bash', { command: 'echo ok', description: 'Echo' }, chat)).ok).toBe(true)
     expect(dialogs).toEqual([])
   })
@@ -127,7 +127,7 @@ describe('hard denials and agent layers (X11)', () => {
 
   it('a blocked agent is denied with bypass-all on; a trusted agent skips only the dialog', async () => {
     const blocked = setup({ blocked: true, bypass: true })
-    expect(await blocked.tools.call('bash', { command: 'ls', description: 'ls' }, agent)).toEqual({ ok: false, text: 'coder is blocked for this run.' })
+    expect(await blocked.tools.call('bash', { command: 'ls', description: 'ls' }, agent)).toEqual({ ok: false, denied: true, text: 'coder is blocked for this run.' })
     const trusted = setup({ trusted: true, settings: { shellRules: { deny: ['rm -rf *'], ask: ['npm publish *'], allow: [] } }, answers: [() => ({ approved: false })] })
     expect((await trusted.tools.call('bash', { command: 'ls', description: 'ls' }, agent)).ok).toBe(true)
     expect((await trusted.tools.call('bash', { command: 'rm -rf /', description: 'x' }, agent)).ok).toBe(false)
@@ -146,7 +146,7 @@ describe('hard denials and agent layers (X11)', () => {
 describe('profile consent (D2, X34)', () => {
   it('the Seatbelt profile asks once per chat; a denial refuses; auto-in-sandbox is refused on it (asks instead)', async () => {
     const { tools, dialogs, seatbelt } = setup({ settings: { shellIsolation: 'seatbelt', shellApproval: 'auto-in-sandbox' }, answers: [() => ({ approved: false }), yes, yes, yes] })
-    expect(await tools.call('bash', { command: 'ls', description: 'ls' }, chat)).toEqual({ ok: false, text: 'The user did not allow commands to run directly on the Mac for this chat.' })
+    expect(await tools.call('bash', { command: 'ls', description: 'ls' }, chat)).toEqual({ ok: false, denied: true, text: 'The user did not allow commands to run directly on the Mac for this chat.' })
     expect(dialogs.map((d) => d.kind)).toEqual(['isolation'])
     expect((await tools.call('bash', { command: 'ls', description: 'ls' }, chat)).ok).toBe(true)
     expect(dialogs.map((d) => d.kind)).toEqual(['isolation', 'isolation', 'command'])

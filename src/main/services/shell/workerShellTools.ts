@@ -23,7 +23,8 @@ export interface WorkerShellCallContext extends MultiAgentToolContext {
 export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 'schemas'>; authorize: (ctx: MultiAgentToolContext) => { trusted: boolean } }) {
   return {
     schemas: (): LMStudioTool[] => toWorkerShellSchemas(d.tools.schemas('worker')),
-    async call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string }> {
+    /** v3 V14: only a denial is "not approved"; a refusal, a failure or changes not saved go back as a tool error. */
+    async call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string; isError?: true }> {
       try {
         d.authorize(ctx)
       } catch (e) {
@@ -31,7 +32,8 @@ export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 's
         throw e
       }
       const r = await d.tools.call(toolName, args, { chatId: ctx.chatId, runId: ctx.runId, agentId: ctx.agentId, role: ctx.role, model: ctx.model, writes: ctx.writes, hitlTimeoutMs: ctx.hitlTimeoutMs }, ctx.callId ? { callId: ctx.callId } : {})
-      return { approved: r.ok, text: r.text }
+      if (r.denied) return { approved: false, text: r.text }
+      return !r.ok || r.isError ? { approved: true, text: r.text, isError: true } : { approved: true, text: r.text }
     },
   }
 }

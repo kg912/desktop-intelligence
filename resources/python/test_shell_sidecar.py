@@ -121,3 +121,52 @@ def test_public_network_is_accepted_and_stated():
     # D19 (g): not offered on 0.8.3, but the sidecar must accept it when the app's flag allows it.
     r, planner, workers = capture(PLAN, {**SHELL, "network": "public"})
     assert "The shell can reach the public internet (not the user's Mac or local network)." in workers["1.1"]["messages"][0]["content"]
+
+
+# ---- v3 Y4 (W4): a worker shell call whose changes were not saved is a tool error, never "Tool request denied" ----
+
+BANNER = "[1 change was NOT saved to your folder: /Users/you/projects/app/.env (matches a blocked file name (.env)). Fix the cause or use fs_edit.]"
+
+
+def _bash_run(answer):
+    """One worker step that calls builtin__bash once; `answer(r)` plays Electron's reply. Returns (run, tool message)."""
+    holder = {}
+
+    def worker(agent_id, body):
+        tool_msgs = [m for m in body["messages"] if m["role"] == "tool"]
+        if not tool_msgs:
+            return {"tool_calls": [{"id": "call_b", "type": "function", "function": {"name": "builtin__bash", "arguments": '{"command": "echo K=1 > .env", "description": "Write"}'}}]}
+        holder["msg"] = tool_msgs[0]["content"]
+        return {"content": h.answer("The env file could not be written into the project folder, as the result says.", [])}
+
+    fake = h.Fake({"planner": h.planner({"steps": [{"id": "1.1", "label": "Write env", "role": "Editor", "dependsOn": [], "writes": ["/Users/you/projects/app"]}], "checklist": []}),
+                   "worker": worker, "judge": h.passing_judge, "synthesis": lambda _a, _b: {"content": "Final."}})
+    s._stream_openrouter = fake
+    r = s.Run("run", request())
+
+    async def approve(agent_id, role, model, tool, server, args):
+        if agent_id == "orchestrator":
+            return True, ""
+        return answer(r, agent_id)
+
+    r.wait_for_approval = approve
+    asyncio.run(s.orchestrate(r))
+    return r, holder.get("msg")
+
+
+def test_y4_a_not_saved_shell_result_is_a_tool_error_with_the_banner_not_a_denial():
+    def answer(r, agent_id):
+        r.approval_meta[agent_id] = {"toolError": True}
+        return True, BANNER + "\nexit 0 in /work/app\n"
+
+    r, msg = _bash_run(answer)
+    assert msg.split("\n")[0] == BANNER
+    assert "Tool request denied" not in msg
+    done = [e for e in r.events if e["type"] == "tool_done"][0]
+    assert done["ok"] is False and done["resultPreview"].startswith(BANNER[:40])
+
+
+def test_y4_a_real_denial_still_says_so():
+    r, msg = _bash_run(lambda r, agent_id: (False, "denied by user"))
+    assert msg == "Tool request denied: denied by user"
+    assert [e for e in r.events if e["type"] == "tool_done"][0]["ok"] is False
