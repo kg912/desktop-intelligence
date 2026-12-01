@@ -12,7 +12,7 @@ Each Note must carry: for U4 onward, the red run (test name plus assertion messa
 | Unit | Status | Commit | Note |
 |---|---|---|---|
 | U1 | done | 3.4.121 | `src/main/services/__tests__/ChatService.samplingContract.test.ts`, 38 tests, green on unmodified src (characterization, no red run). Covers ChatService.ts 1749-1750 (per-request readSettings of sampling), 1763-1764 (thinkingBudget), 1767-1774 (commonFields), 1873-1887 (Ollama body), 1889-1908 (OpenRouter temp/cap/reasoning), 1924-1929 (MTPLX), 1932-1948 (LM Studio repeat_penalty, thinking). Golden fixture `src/tests/fixtures/providerSettings.golden.ts` (system prompt placeholder 1398 chars); `tsconfig.node.json` includes `src/tests/fixtures` so the main typecheck can see it. Every section 3 cell held; no table correction. Observation F4 logged. |
-| U2 | todo | | Save-path characterization (SETTINGS_RELOAD, SETTINGS_SAVE_BACKEND, reloadInFlight) |
+| U2 | done | 3.4.122 | `src/main/ipc/__tests__/settingsSavePaths.test.ts`, 21 tests, green on unmodified src (characterization). Registers the real `registerIpcHandlers` with `ipcMain.handle` captured, settings in memory with the real merge semantics, `child_process.spawn` faked for the lms binary only, fake timers for the 2.5 s / 1 s waits. Covers handlers.ts 213 (`skipsLmsCli`), 867-986 (`SETTINGS_RELOAD`: lock, non-LMS persist-only branch, unload/abort rule, `buildLmsLoadArgs` load, `lms ps`, persisted write), 1126-1148 (`SETTINGS_SAVE_BACKEND`: `providerToSave`, `definedOnly`, `normalizeMtplxBaseUrl`). Pins today's D1 behaviour (a sampling-only change reloads). Finding F5. |
 | U3 | todo | | UI characterization of current Model and Backend panels |
 | U4 | todo | | providerParams.ts: SAMPLING_SUPPORT, samplingPayload |
 | U5 | todo | | ChatService uses samplingPayload; U1 unedited; body diff empty; mutation check |
@@ -31,3 +31,4 @@ Each Note must carry: for U4 onward, the red run (test name plus assertion messa
 F1 to F3 are pre-registered in the spec section 9.
 
 - **F4** (U1) LM Studio `thinking.budget_tokens` is computed from the stored `maxOutputTokens` even when Unlimited is on (golden fixture: 70144 gives 52608 while `max_tokens` is omitted). Pinned as-is; not changed.
+- **F5** (U2) The non-LM-Studio branch of `SETTINGS_RELOAD` persists `contextLength` but not `gpuOffload` or `modelId`; the LM Studio branch persists the context `lms ps` confirms, falling back to the requested one. Both pinned.
