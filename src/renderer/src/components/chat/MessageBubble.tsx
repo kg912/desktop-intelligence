@@ -6,7 +6,8 @@
  */
 
 import { isRunAnswer } from '../../lib/claimsView'
-import { useState, useEffect, useRef, useMemo, memo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo } from 'react'
+import { prefersReducedMotion } from '../../hooks/useAccordion'
 import { Paperclip } from 'lucide-react'
 import { SkillPills } from './SkillPills'
 import { MarkdownRenderer } from './MarkdownRenderer'
@@ -116,120 +117,106 @@ export function WorkingIndicator() {
 }
 
 /**
- * ThinkingAccordion
+ * ThinkingAccordion (specs/chat-renderer-rebuild.md 5.5)
  *
- * isStreaming=true  → inline shimmer "Reasoning" header + scrolling thought content
- * isStreaming=false → collapses to "Thought process › Xs" pill, toggleable
+ * isStreaming=true  → inline shimmer "Reasoning" header + the thought in a 96 px viewport pinned to its bottom
+ * isStreaming=false → "Thought for Xs" (from the block's startedAt/endedAt; "Thought Process" without them), toggleable
+ *
+ * No ResizeObserver and no measurement state: collapsed content is not in the DOM, the open body is capped by CSS
+ * (max-height 330, scrolls inside), and the only layout reads are one per streaming update (pin, viewport height)
+ * and one when the body opens or closes (the 200 ms height animation and whether it scrolls).
  */
+const THINK_MAX = 330
 export function ThinkingAccordion({
   content,
   isStreaming,
   className,
   expanded,
   onToggle,
+  scrollable,
   onScrollableChange,
+  startedAt,
+  endedAt,
 }: {
   content: string
   isStreaming?: boolean
   className?: string
   expanded?: boolean
   onToggle?: () => void
+  /** Whether the open body scrolls (taller than its cap); controlled by the list's store so a remount keeps it. */
+  scrollable?: boolean
   onScrollableChange?: (scrollable: boolean) => void
-  /** When the block opened and closed (ms); with both, the label is their difference (survives remounts). */
+  /** When the block opened and closed (ms); the label is their difference. */
   startedAt?: number
   endedAt?: number
 }) {
   const [localOpen, setLocalOpen] = useState(false)
   const open = expanded !== undefined ? expanded : localOpen
-  const [duration, setDuration] = useState<number | null>(null)
-  const startedAtRef            = useRef<number>(Date.now())
-  const scrollRef               = useRef<HTMLDivElement>(null)
-  const contentRef              = useRef<HTMLDivElement>(null)
-  const [measuredHeight, setMeasuredHeight] = useState<number>(20)
-  const [showTopShadow, setShowTopShadow] = useState(false)
-  const [showBottomShadow, setShowBottomShadow] = useState(false)
-  const [isScrollable, setIsScrollable] = useState(false)
-  const hasThoughtDuration = duration !== null && duration > 0;
-  const label = hasThoughtDuration ? `Thought for ${duration}s` : 'Thought Process'
+  const [localScrollable, setLocalScrollable] = useState(false)
+  const isScrollable = scrollable ?? localScrollable
+  const seconds = startedAt !== undefined && endedAt !== undefined ? Math.round((endedAt - startedAt) / 1000) : 0
+  const hasThoughtDuration = seconds > 0
+  const label = hasThoughtDuration ? `Thought for ${seconds}s` : 'Thought Process'
+
+  const shown = !!isStreaming || open
+  // The body stays mounted through the close animation, then leaves the DOM.
+  const [mounted, setMounted] = useState(shown)
+  if (shown && !mounted) setMounted(true)
+  const bodyRef    = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const fadeRef    = useRef<HTMLDivElement>(null)
+  const [shadows, setShadows] = useState({ top: false, bottom: true })
 
   const handleToggle = () => {
-    if (onToggle) {
-      onToggle()
-    } else {
-      setLocalOpen(v => !v)
-    }
+    if (onToggle) onToggle()
+    else setLocalOpen(v => !v)
   }
 
-  // Record elapsed seconds when streaming ends
-  useEffect(() => {
-    if (!isStreaming && duration === null) {
-      setDuration(Math.round((Date.now() - startedAtRef.current) / 1000))
-    }
-  }, [isStreaming, duration])
-
-  // Propagate scrollability to parent
-  useEffect(() => {
-    onScrollableChange?.(isScrollable)
-  }, [isScrollable, onScrollableChange])
-
-  // Measure height dynamically using ResizeObserver
-  useEffect(() => {
-    if ((!isStreaming && !open) || !contentRef.current) return
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const rectHeight = Math.ceil(entry.target.getBoundingClientRect().height)
-        if (isStreaming) {
-          setMeasuredHeight(Math.max(20, Math.min(96, rectHeight)))
-          setIsScrollable(false)
-        } else {
-          const naturalHeight = isScrollable ? (rectHeight - 12) : rectHeight
-          const scrollable = naturalHeight > 318
-          setIsScrollable(scrollable)
-          if (scrollable) {
-            setMeasuredHeight(330)
-          } else {
-            setMeasuredHeight(Math.max(20, naturalHeight))
-          }
-        }
-      }
-    })
-    observer.observe(contentRef.current)
-    return () => observer.disconnect()
-  }, [isStreaming, open, isScrollable])
-
-  // Auto-scroll to bottom while streaming
-  useEffect(() => {
-    if (isStreaming && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
+  // Streaming: the viewport follows the content (20–96 px, its height transitions as before) and pins to the bottom.
+  useLayoutEffect(() => {
+    const el = bodyRef.current, inner = contentRef.current
+    if (!isStreaming || !el || !inner) return
+    const natural = Math.ceil(inner.getBoundingClientRect().height)
+    el.style.height = `${Math.max(20, Math.min(96, natural))}px`
+    el.scrollTop = el.scrollHeight
+    if (fadeRef.current) fadeRef.current.style.display = natural >= 96 ? '' : 'none'
   }, [content, isStreaming])
 
-  const updateScrollShadows = (target: HTMLDivElement) => {
-    const { scrollTop, scrollHeight, clientHeight } = target
-    const hasMore = scrollHeight > clientHeight
-    if (!hasMore) {
-      setShowTopShadow(false)
-      setShowBottomShadow(false)
-    } else {
-      setShowTopShadow(scrollTop > 2)
-      setShowBottomShadow(scrollTop + clientHeight < scrollHeight - 2)
+  // Open and close: one measurement, a 200 ms height (and 150 ms opacity) animation, then the height is CSS's again.
+  const wasShown = useRef(shown)
+  const wasStreaming = useRef(!!isStreaming)
+  useLayoutEffect(() => {
+    const el = bodyRef.current, inner = contentRef.current
+    const prevShown = wasShown.current, prevStreaming = wasStreaming.current
+    wasShown.current = shown
+    wasStreaming.current = !!isStreaming
+    if (!el || !inner) return
+    if (!isStreaming && open && (!prevShown || prevStreaming)) {
+      const natural = Math.ceil(inner.getBoundingClientRect().height) - (isScrollable ? 12 : 0)
+      const scrolls = natural > THINK_MAX - 12
+      if (scrolls !== isScrollable) { setLocalScrollable(scrolls); onScrollableChange?.(scrolls) }
+      setShadows({ top: false, bottom: true })
+      const to = scrolls ? THINK_MAX : Math.max(20, natural)
+      const from = prevStreaming ? el.getBoundingClientRect().height : 0
+      el.style.height = ''
+      if (!prefersReducedMotion() && typeof el.animate === 'function') {
+        el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 200, easing: 'ease-out' })
+        if (!prevStreaming) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' })
+      }
+    } else if (prevShown && !shown) {
+      const from = el.getBoundingClientRect().height
+      if (prefersReducedMotion() || typeof el.animate !== 'function') { setMounted(false); return }
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' })
+      const anim = el.animate([{ height: `${from}px` }, { height: '0px' }], { duration: 200, easing: 'ease-out', fill: 'forwards' })
+      anim.onfinish = () => setMounted(false)
     }
-  }
-
-  // Update scroll shadows when state or size changes
-  // Collapsed and finished: shadows aren't rendered, so skip the geometry read (it forces layout on every
-  // virtualized row mount — round 5 §6).
-  useEffect(() => {
-    if ((!open && !isStreaming) || !scrollRef.current) return
-    updateScrollShadows(scrollRef.current)
-  }, [open, isStreaming, measuredHeight])
+  }, [shown, open, isStreaming]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    updateScrollShadows(e.currentTarget)
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
+    const top = scrollTop > 2, bottom = scrollTop + clientHeight < scrollHeight - 2
+    if (top !== shadows.top || bottom !== shadows.bottom) setShadows({ top, bottom })
   }
-
-  const containerHeight = isStreaming ? `${measuredHeight}px` : (open ? `${measuredHeight}px` : '0px')
-  const containerOpacity = (isStreaming || open) ? 1 : 0
 
   return (
     <div className={cn('mb-2', className)}>
@@ -261,55 +248,47 @@ export function ThinkingAccordion({
       </button>
 
       <div className="relative mt-1">
-        {isStreaming && measuredHeight >= 96 && (
+        {mounted && isStreaming && (
           <div
+            ref={fadeRef}
             className="pointer-events-none absolute top-0 left-0 right-0 h-6 z-10"
-            style={{ background: 'linear-gradient(to bottom, #0f0f0f, transparent)' }}
+            style={{ display: 'none', background: 'linear-gradient(to bottom, #0f0f0f, transparent)' }}
           />
         )}
-        {!isStreaming && open && isScrollable && (
+        {mounted && !isStreaming && open && isScrollable && (
           <>
             {/* Top scroll shadow */}
             <div
               className="pointer-events-none absolute top-0 left-0 right-0 h-12 z-10 transition-opacity duration-150"
-              style={{
-                background: 'linear-gradient(to bottom, #0f0f0f, transparent)',
-                opacity: showTopShadow ? 1 : 0
-              }}
+              style={{ background: 'linear-gradient(to bottom, #0f0f0f, transparent)', opacity: shadows.top ? 1 : 0 }}
             />
             {/* Bottom scroll shadow */}
             <div
               className="pointer-events-none absolute left-0 right-0 h-8 z-10 transition-opacity duration-150"
-              style={{
-                bottom: -2,
-                background: 'linear-gradient(to top, #0f0f0f, transparent)',
-                opacity: showBottomShadow ? 1 : 0
-              }}
+              style={{ bottom: -2, background: 'linear-gradient(to top, #0f0f0f, transparent)', opacity: shadows.bottom ? 1 : 0 }}
             />
           </>
         )}
-        <div
-          ref={scrollRef}
-          onScroll={handleScroll}
-          className="font-mono text-[11px] text-white/30 leading-relaxed scrollbar-none"
-          style={{
-            height: containerHeight,
-            opacity: containerOpacity,
-            overflowY: isStreaming ? 'hidden' : (open ? 'auto' : 'hidden'),
-            overflowX: 'hidden',
-            transition: 'height 200ms ease-out, opacity 150ms ease-out'
-          }}
-        >
+        {mounted && (
           <div
-            ref={contentRef}
-            className={cn(
-              "whitespace-pre-wrap pt-[6px] selectable",
-              (isStreaming || !isScrollable) ? "pb-0" : "pb-3"
-            )}
+            ref={bodyRef}
+            onScroll={isStreaming ? undefined : handleScroll}
+            className="font-mono text-[11px] text-white/30 leading-relaxed scrollbar-none"
+            style={isStreaming
+              ? { maxHeight: 96, minHeight: 20, overflow: 'hidden', transition: 'height 200ms ease-out' }
+              : { maxHeight: THINK_MAX, minHeight: shown ? 20 : 0, overflowY: shown ? 'auto' : 'hidden', overflowX: 'hidden' }}
           >
-            {content}
+            <div
+              ref={contentRef}
+              className={cn(
+                "whitespace-pre-wrap pt-[6px] selectable",
+                (isStreaming || !isScrollable) ? "pb-0" : "pb-3"
+              )}
+            >
+              {content}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

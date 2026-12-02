@@ -9,7 +9,7 @@ import { createContext, memo, useContext, useState, useSyncExternalStore, type R
 import { Plug, FileText, BookOpen, AlertCircle } from 'lucide-react'
 import type { Row } from '../../lib/chatRows'
 import { buildRows, shellMs, isWebSearchBlock, type SearchBlock } from '../../lib/chatRows'
-import { createUiState, type UiState } from '../../lib/uiState'
+import { createUiState, UiStateCtx, type UiState } from '../../lib/uiState'
 import { useSkillVersions } from '../../lib/skillHistory'
 import { isFsTool } from '../../lib/fsToolLabel'
 import { isShellTool } from '../../lib/shellResult'
@@ -23,7 +23,7 @@ import { CopyMessageButton } from './CopyMessageButton'
 import { MessageBubble, ThinkingAccordion, WorkingIndicator, StockChartBlock, MergedSearchGroup, type Message } from './MessageBubble'
 
 // ── Stores the rows read ──────────────────────────────────────────────────────────────────────────────────────────────
-export const UiStateCtx = createContext<UiState | null>(null)
+export { UiStateCtx }
 /** Row measurement (ChatArea's shared ResizeObserver); absent outside the virtual list. */
 export const RowMeasureCtx = createContext<((el: HTMLElement | null, key: string) => void) | null>(null)
 
@@ -116,6 +116,7 @@ function RailGroupRow({ row }: { row: Extract<Row, { kind: 'rail-group' }> }) {
             className="mb-0"
             expanded={isExpanded}
             onToggle={handleToggle}
+            scrollable={isScrollable}
             onScrollableChange={(scrollable) => ui.set(`${stateKey}:scrollable`, scrollable)}
             startedAt={group.block.startedAt}
             endedAt={group.block.endedAt}
@@ -124,7 +125,7 @@ function RailGroupRow({ row }: { row: Extract<Row, { kind: 'rail-group' }> }) {
         {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} expanded={isExpanded} onToggle={handleToggle} />}
         {group.kind === 'merged-skill' && <MergedSkillGroup blocks={group.blocks} expanded={isExpanded} onToggle={handleToggle} />}
         {group.kind === 'merged-shell' && (
-          <ShellGroup count={group.blocks.length} totalMs={group.blocks.reduce((n, b) => n + shellMs(b), 0)}>
+          <ShellGroup count={group.blocks.length} totalMs={group.blocks.reduce((n, b) => n + shellMs(b), 0)} persistKey={`group:${group.blocks[0].id}`}>
             {group.blocks.map((b) => <ChatShellBlock key={b.id} block={b} />)}
           </ShellGroup>
         )}

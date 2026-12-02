@@ -3,7 +3,7 @@
 // isolation, status chip, chevron); expanding animates height and opacity together (useAccordion) into separate
 // Command and Output sections, each capped and scrolling inside itself; the not-saved banner sits under the output;
 // "Open in pane" opens the full view (ShellPane). Consecutive successful commands fold into "Ran N commands".
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Terminal, Undo2 } from 'lucide-react'
 import type { MessageBlock } from '../../../../shared/types'
 import { capLines, COMMAND_LINES, groupLabel, OUTPUT_LINES, shellBlockModel, type ShellBlockModel } from '../../lib/shellResult'
@@ -44,8 +44,8 @@ function useFollowBottom(dep: string, on: boolean) {
   return { ref, onScroll }
 }
 
-export function ShellBlock({ model: m, footer, initialOpen = false }: { model: ShellBlockModel; footer?: ReactNode; initialOpen?: boolean }) {
-  const acc = useAccordion(initialOpen)
+export function ShellBlock({ model: m, footer, initialOpen = false, persistKey }: { model: ShellBlockModel; footer?: ReactNode; initialOpen?: boolean; persistKey?: string }) {
+  const acc = useAccordion(initialOpen, persistKey)
   const pane = useContext(ShellPaneCtx)
   const headerRef = useRef<HTMLButtonElement>(null)
   const cmd = capLines(m.command, COMMAND_LINES)
@@ -101,8 +101,8 @@ export function ShellBlock({ model: m, footer, initialOpen = false }: { model: S
 }
 
 /** "Ran N commands · T s total · show" (Y23): expanding animates like a block. */
-export function ShellGroup({ count, totalMs, children }: { count: number; totalMs: number; children: ReactNode }) {
-  const acc = useAccordion()
+export function ShellGroup({ count, totalMs, children, persistKey }: { count: number; totalMs: number; children: ReactNode; persistKey?: string }) {
+  const acc = useAccordion(false, persistKey)
   return (
     <div data-testid="shell-group">
       <button type="button" data-testid="shell-group-toggle" aria-expanded={acc.open} onClick={acc.toggle} className="flex items-center gap-1.5 py-0 select-none group/sg">
@@ -118,11 +118,12 @@ export function ShellGroup({ count, totalMs, children }: { count: number; totalM
 
 /** Single chat: the model from the block, plus "Undo this command" for a command that changed files (as before). */
 export function ChatShellBlock({ block }: { block: SearchBlock }) {
-  const model = shellBlockModel({
+  // Memoised per block (it recomputed on every render; specs/chat-renderer-rebuild.md 5.6).
+  const model = useMemo(() => shellBlockModel({
     toolName: block.toolName, args: block.toolArgs, phase: block.phase === 'searching' ? 'running' : block.phase === 'error' ? 'error' : 'done',
     text: block.formattedContent ?? '', error: block.error, isError: block.shellError, liveOutput: block.liveOutput, isolation: block.shellIsolation,
     startedAt: block.startedAt, endedAt: block.endedAt, reachedDisk: block.shellReachedDisk,
-  })
+  }), [block])
   const chatId = useContext(ChatIdCtx)
   const [undo, setUndo] = useState<{ busy: boolean; text: string | null }>({ busy: false, text: null })
   const changed = model.bracket.applied.some((l) => !/: 0 created, 0 modified, 0 deleted$/.test(l))
@@ -142,5 +143,5 @@ export function ChatShellBlock({ block }: { block: SearchBlock }) {
         <Undo2 className="w-3 h-3" />Undo this command
       </button>
     ) : null
-  return <ShellBlock model={model} footer={footer} />
+  return <ShellBlock model={model} footer={footer} persistKey={block.id} />
 }

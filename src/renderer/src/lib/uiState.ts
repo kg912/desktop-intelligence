@@ -1,3 +1,5 @@
+import { createContext } from 'react'
+
 /**
  * Expanded state and similar per-block UI state, in a store keyed by block id instead of component state, so it
  * survives a row unmounting (specs/chat-renderer-rebuild.md 5.4). Cleared on chat switch.
@@ -38,3 +40,6 @@ export function createUiState(): UiState {
     clear() { values.clear(); for (const fn of listeners) fn() },
   }
 }
+
+/** The chat list's store; null outside the list (components then keep their own state). */
+export const UiStateCtx = createContext<UiState | null>(null)

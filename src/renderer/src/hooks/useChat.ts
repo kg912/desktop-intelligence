@@ -50,6 +50,7 @@ import type {
 import {
   processBuffer as processBufferPure,
   closeAnswerBlock as closeAnswerBlockPure,
+  closeThinkingBlock,
   type BlockState,
   type BufferContext,
 } from "../lib/chunkBuffer";
@@ -263,6 +264,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
           inThinkBlock:  prevInThink,
         } satisfies BufferContext,
         () => uuid(),
+        Date.now,
       );
 
       currentBlocksRef.current = result.ctx.blocks as MessageBlock[];
@@ -281,6 +283,13 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       if (result.mutated) {
         scheduleStateFlush();
       }
+    }
+
+    /** A tool call, a skill row or the end of the stream interrupts an open thinking block: stamp its endedAt. */
+    function closeOpenThinking(): void {
+      let blocks = currentBlocksRef.current as BlockState[];
+      for (const b of blocks) if (b.type === "thinking" && b.endedAt === undefined) blocks = closeThinkingBlock(blocks, b.id, Date.now());
+      currentBlocksRef.current = blocks as MessageBlock[];
     }
 
     /**
@@ -359,6 +368,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         const { query, toolName } = event;
         // Flush any buffered text before the search begins
         processBuffer();
+        closeOpenThinking();
 
         // Close and deactivate the currently active block (pure — updates ref)
         if (activeBlockIdRef.current) {
@@ -446,6 +456,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         return;
       }
       processBuffer();
+      closeOpenThinking();
       if (activeBlockIdRef.current) {
         currentBlocksRef.current = closeAnswerBlockPure(currentBlocksRef.current as BlockState[], activeBlockIdRef.current) as MessageBlock[];
       }
@@ -483,6 +494,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       if (DEBUG) console.log(`[Debug][useChat][StreamEnd] contentLen=${assistantContent.length} blocks=${currentBlocksRef.current.length} stats=${JSON.stringify(stats)}`);
       // Flush any remaining buffered content before finalising
       processBuffer();
+      closeOpenThinking();
 
       // Clear in-flight refs before any async work
       assistantIdRef.current        = null;
@@ -608,6 +620,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
     const unsubErr = window.api.onChatError((msg: string) => {
       if (DEBUG) console.log(`[Debug][useChat][ChatError] msg="${msg}"`);
       processBuffer();
+      closeOpenThinking();
       const assistantMsgId = assistantIdRef.current;
       const partialContent = streamingContentRef.current;
       const errorBlocks = [
