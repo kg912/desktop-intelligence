@@ -182,6 +182,9 @@ export type MessageBlock =
       id:      string
       type:    'thinking'
       content: string
+      /** When the block opened and closed (ms). Optional: older chats have neither and show "Thought Process". */
+      startedAt?: number
+      endedAt?:   number
     }
   | {
       id:          string

@@ -15,6 +15,9 @@ export interface BlockState {
   type:        'thinking' | 'answer'
   content:     string
   isStreaming?: boolean
+  /** Thinking blocks: when the block opened and closed (ms), from the injected clock (spec D4). */
+  startedAt?:  number
+  endedAt?:    number
 }
 
 export interface BufferContext {
@@ -119,6 +122,24 @@ export function closeAnswerBlock(
 }
 
 /**
+ * Stamps endedAt on an open thinking block (its close tag, a tool call or the stream end interrupting it).
+ * Returns the input array unchanged for an unknown id, a non-thinking block or one already closed.
+ */
+export function closeThinkingBlock(
+  blocks:  BlockState[],
+  blockId: string,
+  now:     number,
+): BlockState[] {
+  const idx = blocks.findIndex((b) => b.id === blockId);
+  if (idx === -1) return blocks;
+  const b = blocks[idx];
+  if (b.type !== 'thinking' || b.endedAt !== undefined) return blocks;
+  const next = [...blocks];
+  next[idx] = { ...b, endedAt: now };
+  return next;
+}
+
+/**
  * Main entry point: processes `buf` against the current context.
  *
  * Scans for `<think>` / `</think>` boundaries and routes tokens to the correct
@@ -134,6 +155,8 @@ export function processBuffer(
   buf:   string,
   ctx:   BufferContext,
   genId: () => string,
+  /** Stamps thinking blocks' startedAt / endedAt when given (absent: no timestamps, as before). */
+  clock?: () => number,
 ): { ctx: BufferContext; remaining: string; mutated: boolean } {
   let cur     = ctx;
   let mutated = false;
@@ -161,6 +184,7 @@ export function processBuffer(
           cur = { ...cur, blocks: appendToBlock(cur.blocks, cur.activeBlockId, before) };
           mutated = true;
         }
+        if (clock && cur.activeBlockId) cur = { ...cur, blocks: closeThinkingBlock(cur.blocks, cur.activeBlockId, clock()) };
         cur = { ...cur, inThinkBlock: false, activeBlockId: null };
         buf = buf.slice(closeIdx + CLOSE.length);
         mutated = true;
@@ -199,7 +223,7 @@ export function processBuffer(
         const newThinkId = genId();
         cur = {
           ...cur,
-          blocks:       [...cur.blocks, { id: newThinkId, type: 'thinking', content: '' }],
+          blocks:       [...cur.blocks, { id: newThinkId, type: 'thinking', content: '', ...(clock ? { startedAt: clock() } : {}) }],
           inThinkBlock: true,
           activeBlockId: newThinkId,
         };

@@ -20,8 +20,8 @@ import { CopyMessageButton } from './CopyMessageButton'
 import { messageCopyText } from '../../lib/markdownUtils'
 import { ToolCallNotification, ResultRows, ProviderChip, SearchingIndicator, SearchSynthesis, SearchDetailToggle, CHIP_IN_HEADER } from './ToolCallNotification'
 import { ChatShellBlock, ShellGroup } from './ShellBlock'
-import { isShellTool, shellBlockModel } from '../../lib/shellResult'
-import { isWebSearchToolName } from '../../../../shared/webSearch'
+import { isShellTool } from '../../lib/shellResult'
+import { groupBlocks, segmentBlocks, isWebSearchBlock, shellMs } from '../../lib/chatRows'
 import { ChevronIcon } from './ChevronIcon'
 import { cn } from '../../lib/utils'
 import type { GenerationStats, MessageBlock } from '../../../../shared/types'
@@ -390,76 +390,8 @@ function StockChartBlock({
   )
 }
 
-// ── Block grouping ────────────────────────────────────────────────
-// Groups consecutive done web-search blocks into merged runs.
-// All other blocks pass through as single-item groups.
+// ── Block grouping: lib/chatRows.ts (groupBlocks, segmentBlocks, isBreakBlock, searchKey, shellDone) ──
 type SearchBlock = Extract<MessageBlock, { type: 'search' }>
-
-type BlockGroup =
-  | { kind: 'merged-search'; blocks: SearchBlock[] }
-  | { kind: 'merged-skill'; blocks: SkillBlock[] }
-  | { kind: 'merged-shell'; blocks: SearchBlock[] }
-  | { kind: 'single'; block: MessageBlock; index: number }
-
-function isWebSearchBlock(b: SearchBlock): boolean {
-  if (b.toolName !== undefined) return isWebSearchToolName(b.toolName)
-  return !b.query.includes('__')
-}
-
-/** Searches merge only with the same provider and Exa type: a change starts a new block. Old blocks (no provider) were Brave. */
-const searchKey = (b: SearchBlock): string => (b.provider === 'exa' ? `exa:${b.mode ?? ''}` : 'brave')
-
-const shellDone = (b: MessageBlock): boolean =>
-  b.type === 'search' && isShellTool(b.toolName) && b.phase === 'done' &&
-  shellBlockModel({ toolName: b.toolName, args: b.toolArgs, phase: 'done', text: b.formattedContent ?? '', isError: b.shellError }).state === 'done'
-const shellMs = (b: SearchBlock): number => (b.startedAt && b.endedAt ? b.endedAt - b.startedAt : 0)
-
-function groupBlocks(blocks: MessageBlock[], skillVersions: Record<string, string> = {}): BlockGroup[] {
-  const groups: BlockGroup[] = []
-  let i = 0
-  while (i < blocks.length) {
-    const b = blocks[i]
-    // Skills: two or more consecutive loaded skills merge (a failure never merges into a success group).
-    // Rows whose version is earlier or removed stay separate so history says so (mockup tab 5).
-    const mergeable = (x: MessageBlock): boolean => x.type === 'skill' && x.phase === 'done' && (skillVersions[x.id] ?? 'current') === 'current'
-    if (mergeable(b)) {
-      const run: SkillBlock[] = []
-      while (i < blocks.length && mergeable(blocks[i])) run.push(blocks[i++] as SkillBlock)
-      groups.push(run.length === 1 ? { kind: 'single', block: run[0], index: i - 1 } : { kind: 'merged-skill', blocks: run })
-      continue
-    }
-    // v3 Y23: two or more consecutive successful, finished shell commands fold into "Ran N commands".
-    if (shellDone(b)) {
-      const run: SearchBlock[] = []
-      while (i < blocks.length && shellDone(blocks[i])) run.push(blocks[i++] as SearchBlock)
-      groups.push(run.length === 1 ? { kind: 'single', block: run[0], index: i - 1 } : { kind: 'merged-shell', blocks: run })
-      continue
-    }
-    // Only merge done web-search blocks
-    if (b.type === 'search' && b.phase === 'done' && isWebSearchBlock(b)) {
-      const run: SearchBlock[] = []
-      while (
-        i < blocks.length &&
-        blocks[i].type === 'search' &&
-        (blocks[i] as SearchBlock).phase === 'done' &&
-        isWebSearchBlock(blocks[i] as SearchBlock) &&
-        searchKey(blocks[i] as SearchBlock) === searchKey(b)
-      ) {
-        run.push(blocks[i] as SearchBlock)
-        i++
-      }
-      if (run.length === 1) {
-        groups.push({ kind: 'single', block: run[0], index: i - 1 })
-      } else {
-        groups.push({ kind: 'merged-search', blocks: run })
-      }
-    } else {
-      groups.push({ kind: 'single', block: b, index: i })
-      i++
-    }
-  }
-  return groups
-}
 
 // ── MergedSearchGroup ─────────────────────────────────────────────
 // Renders 2+ consecutive done web-search blocks as a single collapsed unit.
@@ -589,38 +521,6 @@ function MergedSearchGroup({
       </div>
     </div>
   )
-}
-
-// ── Rail layout helpers ───────────────────────────────────────────
-function isBreakBlock(block: MessageBlock): boolean {
-  return block.type === 'stock_chart' || block.type === 'answer' || block.type === 'notice'
-}
-
-type Segment =
-  | { kind: 'rail'; blocks: MessageBlock[] }
-  | { kind: 'pane'; block: MessageBlock }
-
-function segmentBlocks(blocks: MessageBlock[]): Segment[] {
-  const segments: Segment[] = []
-  let railBuffer: MessageBlock[] = []
-
-  function flushRail() {
-    if (railBuffer.length > 0) {
-      segments.push({ kind: 'rail', blocks: [...railBuffer] })
-      railBuffer = []
-    }
-  }
-
-  for (const block of blocks) {
-    if (isBreakBlock(block)) {
-      flushRail()
-      segments.push({ kind: 'pane', block })
-    } else {
-      railBuffer.push(block)
-    }
-  }
-  flushRail()
-  return segments
 }
 
 function RailSegment({
