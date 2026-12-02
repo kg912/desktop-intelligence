@@ -1,257 +1,181 @@
-# Chat Message Renderer Rebuild — Spec
+# Chat Renderer Rebuild (v2)
 
-## Status: Phase 0 — NOT STARTED
+Status: not started.
 
-This document tracks the complete rebuild of the chat message renderer for Desktop Intelligence, following strict TDD methodology. Each phase is a separate commit; this file is updated upon completion of each phase.
-
----
-
-## 1. Problem Statement
-
-**Symptoms:**
-- **Flicker during streaming**: Content above the viewport shifts/jumps as new tokens arrive.
-- **Scroll stutter on M1 Pro**: Scrolling through long conversations (200+ messages) causes visible frame drops.
-- **Unbounded memory growth**: Long sessions accumulate cached content with no eviction, including base64 PNGs.
-- **Renderer process explosion**: Each stock chart spawns a new Electron `<webview>` renderer process; no reuse on scroll.
-
-**Root Causes (from code audit):**
-
-| # | File | Issue | Impact |
-|---|------|-------|--------|
-| P1 | `ChatArea.tsx` — `useSignalEffect` + `handleScroll` | `el.scrollTop = el.scrollHeight` runs inside a rAF on every `streamingBlocks` tick. Writing scrollTop forces synchronous layout; next handleScroll read of scrollHeight/scrollTop/clientHeight forces another. Classic read/write thrash. | Flicker + jank during streaming |
-| P2 | `ChatArea.tsx` — measure effect | `virtualizer.measureElement(el)` called on every block/content change. Effect dep is `messages[messages.length-1]?.blocks` — new array identity per rAF tick. Full re-measure of growing row every frame. | Scroll position drift → "flicker loop" patched by 500ms `lastWheelTs` guard |
-| P3 | `MarkdownRenderer.tsx` | `splitMarkdownIntoBlocks(answer)` + `escapeCurrencyDollars` + `parseThinkBlocks` re-run over entire answer on every token. O(n²) in response length. | Long answers degrade progressively |
-| P4 | `MarkdownRenderer.tsx` | `buildComponents()` called twice per instance (`userComponents` + `components`). `MarkdownBlock.components` prop in memo comparison — new Components object defeats memoisation. | Every message re-parses on parent render |
-| P5 | `MessageBubble.tsx` — `StockChartBlock` | Electron `<webview>` with `partition="persist:charts"`. Virtualisation unmounts/remounts on scroll. Each mount spawns new renderer process. | M1 Pro stutter — process-level cost, not React cost |
-| P6 | `ThinkingAccordion` | One ResizeObserver per thinking block, plus setState from inside observer callback → layout → observer → layout feedback loop. | Worst during streaming |
-| P7 | `MarkdownRenderer.tsx` — module-level Maps | 5 module-level Map instances with no eviction. Every distinct code string ever rendered retained, including base64 PNGs in `MATPLOTLIB_CACHE`. | Unbounded memory growth |
-| P8 | `ChatArea.tsx` — AnimatePresence | `<AnimatePresence>` wraps CompactToast; key remounts whole list container on chat switch. | Flicker on chat switch |
+This replaces the earlier draft of this file. That draft's causes P4 (components object recreated), P5 (stock chart as a `<webview>`) and P7 (unbounded caches) no longer match the code, and it missed the causes found in the 2026-12-02 screen recording (section 2). The goal, constraints and TDD discipline carry over.
 
 ---
 
-## 2. Architecture: Rebuild Goals
+## 1. Goal and the one rule
 
-### 2.1 Core Principles
+Make the chat view significantly lighter and flicker free **without changing how it looks or behaves**. The experience invariants in section 7 are the contract: if a change would alter one of them, the change is wrong.
 
-1. **One Scroll Writer** — All auto-scroll through `scrollController`; scroll/wheel handlers only read into refs. No scrollTop writes inside scroll event handlers.
-2. **CSS Overflow Anchor** — Let browser handle "content grew above viewport" in compositor, not JS.
-3. **Append-Only Block Store** — Stable IDs, structural sharing, immutable appends.
-4. **Incremental Markdown Parsing** — Closed fences never re-parsed; only active tail re-tokenized.
-5. **Poster-First Charts** — Static PNG poster; webview mounts only on explicit user interaction ("Open interactive chart").
-6. **Bounded LRU Cache** — Byte-budget accounting replaces unbounded Maps.
+There is exactly one intentional visual change: the message column gets half the side gutters (section 5.8).
 
-### 2.2 New Units (each independently testable)
-
-| Unit | File | Responsibility |
-|------|------|----------------|
-| `scrollController` | `src/renderer/src/logic/scrollController.ts` | Pure logic: given scroll state + gesture timing → {shouldAutoScroll, action}. No DOM. |
-| `blockStore` | `src/renderer/src/logic/blockStore.ts` | Append-only block list with stable IDs and structural sharing. |
-| `incrementalMarkdown` | `src/renderer/src/logic/incrementalMarkdown.ts` | Split into stable closed blocks + active tail. Cache by content hash. |
-| `lruCache` | `src/renderer/src/logic/lruCache.ts` | Bounded cache with byte-budget accounting. |
-| `estimateSize` | `src/renderer/src/logic/estimateSize.ts` | Per-block-type measurement estimates for virtualizer. |
-| `useVirtualRows` | `src/renderer/src/hooks/useVirtualRows.ts` | Measurement strategy: estimateSize from table, measureElement only visible, scrollMargin anchoring. |
-| `ScrollBehaviour` (component) | `src/renderer/src/components/chat/ChatArea.tsx` | Rebuilt component using scrollController + overflow-anchor. |
-| `MessageRow` (memo) | `src/renderer/src/components/chat/MessageBubble.tsx` | Rebuilt with stable Components, memoisation. |
-| `MarkdownBlock` (memo) | `src/renderer/src/components/chat/MarkdownRenderer.tsx` | Incremental parsing, stable Components object. |
-| `StockChart` (poster) | `src/renderer/src/components/chat/MarkdownRenderer.tsx` | Poster `<img>` + opt-in webview mount. |
-| `ThinkingAccordion` (fixed) | `src/renderer/src/components/chat/MarkdownRenderer.tsx` | Single shared observer, no setState loop. |
+Performance is protected by architecture (small windowed rows, no layout work during animation, no remount cost), not by device-specific gates. Every check in this spec runs on the dev machine.
 
 ---
 
-## 3. Test Plan — TDD Order (RED → GREEN)
+## 2. Evidence
 
-### Phase 0: Test Infrastructure + Baseline Capture
-**Goal:** Set up test environment so new tests can run; capture current (buggy) behaviour as assertions.
+A 16 s screen recording of scrolling one long agentic turn (thinking rows, a tool rail with nested shell groups, two charts, long markdown), captured at 120 Hz. Content updates at 60 Hz. Findings:
 
-**Tasks:**
-1. Add `src/renderer/src/**/__tests__/**/*.test.tsx` to vitest jsdom project includes.
-2. Create `src/tests/setup/jsdom-setup.ts` with polyfills:
-   - `ResizeObserver` (observe/unobserve/spy)
-   - `IntersectionObserver` (rootMargin/intersecting)
-   - `requestIdleCallback`, `cancelIdleCallback`
-   - `Element.prototype.scrollTo` (spy, no-op)
-3. Add `@testing-library/jest-dom` for assertion matchers.
-4. Create shared mock for `@preact/signals-react`:
-   - `useSignal`, `useComputed` — reuse pattern from existing `InputBar.test.tsx`.
-5. Create **baseline capture test** — documents current buggy behaviour:
-   - `src/renderer/src/__tests__/renderer-perf.baseline.test.ts`
-   - Assert: scrollTop written ≥ N times per M streaming ticks (existing bug).
-   - This test is rewritten in Phase 4 to assert fixed behaviour.
-
-**Pass Criteria:**
-- `npm run test` passes with existing tests unchanged.
-- Baseline test documents current (bad) behaviour — green.
-
-**Date Started:** ___ | **Date Completed:** ___
-**Commit Hash:** ___
+- Between 6.8 s and 13.3 s there are 21 one-frame glitches of the form A, B, A: the whole list is displaced by about 200 px for a single screen update and then snaps back to where it was. It repeats roughly every 230 ms while scrolling. This is a scroll-offset fight, not a paint problem.
+- 58 gaps of 33 ms or more between screen updates (two or more missed 60 Hz frames).
+- In the same message the thinking rows read "Thought for 2s", "Thought Process", "Thought for 5s", "Thought for 7s": a label that depends on remount history (D4).
+- Expanding a shell group that contains several blocks drops frames; a group with a single block does not.
 
 ---
 
-### Phase 1: Pure-Logic Tests (Node Env, No React)
-**Goal:** Implement and test pure logic units in isolation before touching components.
+## 3. Diagnosis (verified by reading the code)
 
-| Unit | Test File | Cases |
-|------|-----------|-------|
-| `scrollController` | `scrollController.test.ts` | • Auto-scroll pauses on upward wheel<br>• Resumes only within threshold window<br>• Never resumes within gesture window<br>• No write when already at bottom<br>• Handles scrollHeight growth between frames<br>• Idempotent writes<br>• Handles zero-height container<br>• Programmatic-scroll flag consumption |
-| `blockStore` | `blockStore.test.ts` | • Append reuses prior block identities (structural sharing)<br>• IDs stable across appends<br>• Content-hash dedup<br>• Out-of-order/duplicate block IDs rejected<br>• Empty→non-empty transition<br>• blocks array never mutates in place |
-| `incrementalMarkdown` | `incrementalMarkdown.test.ts` | • Closed fences never re-parsed<br>• Tail re-parses on change<br>• Fence opened mid-stream not committed until closed<br>• splitMarkdownIntoBlocks output prefix-stable<br>• Blank-line handling<br>• Tilde fences (~~~)<br>• Nested backticks inside fences (CommonMark run-length rule) |
-| `lruCache` | `lruCache.test.ts` | • Eviction at capacity<br>• Byte budget enforcement<br>• get() promotes recency<br>• has() does NOT promote<br>• clear()<br>• Oversized single entry rejected (1.5× budget)<br>• Stats tracking |
-| `estimateSize` | `estimateSize.test.ts` | • Per-block-type estimates<br>• Monotonic with content length<br>• Clamped to min/max |
+| # | Where | Problem |
+|---|-------|---------|
+| D1 | `ChatArea.tsx` | The virtualizer's row is a whole message (`estimateSize` 200, `overscan` 3, absolutely positioned, `measureElement`). One agentic turn is a single row thousands of pixels tall, so virtualization removes nothing inside it, its real height is unknown until measured, and a remount of any neighbour shifts everything below. |
+| D2 | `ChatArea.tsx` | Several parties write the scroll position: the virtualizer's own adjustment when a row above the viewport changes size; `el.scrollTop = el.scrollHeight` on every rAF tick while streaming; `measureElement` on every tick (the effect depends on the blocks array identity, which changes every tick); `handleScroll` reads layout. The `lastWheelTs` 500 ms guard exists only to hide the resulting oscillation. |
+| D3 | `MessageBubble.tsx` `RailSegment` | `expandedStates` and `scrollableStates` are `useState`, lost when a row unmounts. `defaultExpanded` is derived from live `hasNonSearch`, which flips as blocks arrive. Rows change height on remount and during streaming. `groupBlocks`, `allBlocks.indexOf` and `shellBlockModel` are recomputed every render. |
+| D4 | `ThinkingAccordion` | The duration is measured from mount time, so a remounted finished block says "Thought Process". Collapsed content stays in the DOM. Each instance runs its own ResizeObserver whose effect depends on state it sets, and calls a parent `setState` (`onScrollableChange`). |
+| D5 | `MarkdownRenderer.tsx` | Chart boxes change height when they finish loading (matplotlib spinner min 300 px against an image at 16:9 of the column width; Mermaid spinner min 280 px against the SVG's own ratio). Every remount re-decodes a base64 PNG, re-initialises ECharts (synchronous, hundreds of ms by the file's own comment) and re-injects Mermaid SVG. Caches are count-capped (200 to 500 entries) but not byte-capped and hold full base64 strings. |
+| D6 | `MarkdownRenderer.tsx` | Every streaming tick runs `parseThinkBlocks`, `escapeCurrencyDollars` and `splitMarkdownIntoBlocks` over the whole answer: O(n) per tick, O(n squared) per response. (Closed blocks do not re-render thanks to `MarkdownBlock` memo; keep that.) |
+| D7 | `globals.css`, `useAccordion.ts` | `.shell-accordion` and `.accordion-body` animate `grid-template-rows`. Every frame re-lays out the whole subtree and fires the row's ResizeObserver, which makes the virtualizer re-measure and `ChatArea` re-render. Cost scales with the subtree, which is why a group of several blocks stutters and one block does not. `.accordion-body` content (search and tool rows) stays mounted while collapsed. |
+| D8 | `ChatArea.tsx` | `key={activeChatId}` plus a 0.5 s `chat-fade-in` opacity animation on the whole list container. |
+| D9 | `globals.css` | No `contain` or `content-visibility` anywhere. |
 
-**Pass Criteria:**
-- All pure-logic tests green.
-- `npm run typecheck` passes for all new files.
-
-**Date Started:** ___ | **Date Completed:** ___
-**Commit Hash:** ___
+Phase 0 must confirm D2 empirically (section 6).
 
 ---
 
-### Phase 2: Existing-Suite Regression Lock
-**Goal:** Run and freeze the current behaviour of all existing tests. Nothing breaks during rebuild.
+## 4. Confirmed decisions
 
-**Existing Tests to Preserve (must pass unchanged):**
-- `markdownUtils.test.ts` — parseThinkBlocks, classifyCodeBlock, isValidMermaidSyntax, escapeCurrencyDollars, prepareUserContent, splitMarkdownIntoBlocks
-- `chunkBuffer.test.ts`
-- `InputBar.test.tsx`, `ModelStore.test.tsx`, `ConnectionStatus.test.tsx`
-- `InputTextArea.test.tsx`, `ModelSettingsPanel.test.tsx`
-- `InferenceProviderSettingsPanel.test.tsx`, `AppMtplxModelRestore.test.tsx`
-- Main-process: `ChatService`, `RAGService`, `FileProcessorService`, `SystemPromptService`, `WebSearchService`
-
-**Tasks:**
-1. Run full test suite, record pass count and duration.
-2. Fix any pre-existing failures (not introduced by this rebuild).
-3. Document pass count as regression baseline.
-
-**Pass Criteria:**
-- All existing tests green, same pass count before and after Phase 2.
-
-**Date Started:** ___ | **Date Completed:** ___
-**Commit Hash:** ___
+1. Rows are small and flat: one row per rail group, per closed markdown block, per chart, notice, user turn and stats bar, not per message.
+2. ECharts renders as a static SVG poster; the live chart mounts on first pointer interaction or after the row has been in view for one second, whichever comes first. Matplotlib PNGs are held as blobs in a byte-budgeted cache.
+3. The accordion keeps its height slide, animated in pixels on a contained wrapper with measurement paused.
+4. Thinking blocks gain optional `startedAt` and `endedAt` so the duration survives remounts and reloads. Old chats keep showing "Thought Process".
+5. This file replaces the earlier draft.
 
 ---
 
-### Phase 3: Component Tests (JS DOM, New)
-**Goal:** Test new component behaviour in isolation before integration.
+## 5. Architecture
 
-| Component | Test File | Cases |
-|-----------|-----------|-------|
-| `MessageRow` | `MessageRow.test.tsx` | • Renders user/assistant/divider<br>• Memo does not re-render on unrelated parent update<br>• Re-renders on own message identity change<br>• Streaming row re-renders, completed rows do not |
-| `MarkdownBlock` | `MarkdownBlock.test.tsx` | • Stable Components object → no re-parse when only isStreaming flips<br>• Closed block content identical → identical DOM<br>• StreamingCtx propagation |
-| `VirtualList` | `VirtualList.test.tsx` | • Renders only visible+overscan rows<br>• Row count matches getVirtualItems()<br>• Measurement not called for offscreen rows<br>• Scroll position preserved when row above grows |
-| `ScrollBehaviour` | `ScrollBehaviour.test.tsx` | • **Regression test for reported bug**: simulate 60 streaming ticks while user scrolled up → assert scrollTop written **zero** times<br>• Simulate scroll-to-bottom → assert exactly one write per frame max |
-| `BlockRenderer` | `BlockRenderer.test.tsx` | • Each block type routes correctly<br>• Unknown type renders nothing without throwing<br>• Error boundary catches throwing block, renders fallback |
-| `ThinkingAccordion` | `ThinkingAccordion.test.tsx` | • Single shared observer<br>• No setState loop (assert render count bounded)<br>• Expand/collapse<br>• Scroll shadows |
-| `StockChart` | `StockChart.test.tsx` | • Poster `<img>` renders without `<webview>`<br>• Webview mounts only after interaction<br>• Unmount tears down |
-
-**Pass Criteria:**
-- All component tests green.
-- `npm run typecheck` passes for all new files.
-
-**Date Started:** ___ | **Date Completed:** ___
-**Commit Hash:** ___
-
----
-
-### Phase 4: Integration + Perf Assertion Tests
-**Goal:** Prove the rebuild actually fixes the reported issues with quantitative assertions.
-
-| Test File | Assertions |
-|-----------|------------|
-| `perf.streaming.test.ts` | • 500-token stream into 200-message chat<br>• Total parse calls bounded by frame count, NOT token count<br>• scrollTop writes ≤ 1 per frame max when at bottom |
-| `perf.memory.test.ts` | • Render 300 distinct code blocks<br>• Cache size stays ≤ budget (not unbounded)<br>• Old entries evicted |
-| `perf.remount.test.ts` | • Scroll 200-row list top→bottom→top<br>• Each row mounts exactly once (no remount churn)<br>• No webview process creation on scroll |
-| `perf.baseline-updated.test.ts` | • Rewritten baseline test: scrollTop writes = 0 when scrolled up during streaming<br>• Parse calls per tick ≤ constant |
-
-**Pass Criteria:**
-- All perf tests green.
-- Baseline test now asserts fixed behaviour (was documenting buggy behaviour in Phase 0).
-
-**Date Started:** ___ | **Date Completed:** ___
-**Commit Hash:** ___
-
----
-
-### Phase 5: Manual Verification + Documentation
-**Goal:** Capture real-world performance metrics and document the rebuild.
-
-**DevTools Performance Recording Protocol:**
-- Open 200-message chat with mixed content (text, code blocks, charts).
-- Rapid scroll up/down 5x.
-- Concurrent streaming simulation.
-
-**Metrics to Capture:**
-
-| Metric | Current (Baseline) | Target |
-|--------|-------------------|--------|
-| Scripting time / 5s scroll | baseline (capture) | ≤ 40% reduction |
-| Long tasks (>50ms) | baseline (capture) | 0 long tasks |
-| scrollTop writes / s | ~60 (documented in baseline) | ≤ 1 per frame, 0 when scrolled up |
-| Renderer processes after 20 charts | 20+ (one per webview) | 1 (poster image, no webviews until interaction) |
-| Heap after 300 code blocks | unbounded growth | Flat (LRU eviction) |
-| Parse calls per streaming tick | O(n²) response length | Constant (incremental only) |
-
-**Documentation:**
-- Update `progress.md` with rebuild summary.
-- Version bump changelog entry.
-- Add inline comments in scrollController.ts explaining the flicker fix (future-proofing).
-
-**Date Started:** ___ | **Date Completed:** ___
-**Commit Hash:** ___
-
----
-
-## 4. Risk Register & Mitigations
-
-| Risk | Likelihood | Impact | Mitigation |
-|------|-----------|--------|------------|
-| `<webview>` → `<img>` changes chart UX | High | Medium | Poster + explicit "Open interactive" button. Behaviour locked by StockChart.test.tsx assertions. |
-| Virtualizer measurement changes shift scroll position | Medium | High | `scrollMargin` + CSS `overflow-anchor`. ScrollBehaviour.test.tsx asserts position preservation. |
-| `@preact/signals-react` + jsdom flaky (existing pattern) | High | Low | Reuse exact mock pattern from InputBar.test.tsx. Add shared signals.mock.ts for consistency. |
-| jsdom lacks ResizeObserver/IntersectionObserver | Certain | Low | Polyfills in setup file. Tests assert call counts, not actual observer behaviour. |
-| Mermaid/ECharts heavy in jsdom (memory/time) | Medium | Low | `vi.mock` at module boundary. Test routing logic, not library rendering. |
-| Breaking existing signal-based subscriptions | Medium | High | Preserved in Phase 2 regression lock. All signal consumers tested unchanged. |
-| Main-process service contracts change | Low | Critical | No main-process changes in scope. Renderers only touch renderer-side logic. |
-
----
-
-## 5. Non-Negotiable Constraints (from project rules)
-
-1. **TDD Strictly Enforced** — Every unit of functionality must have failing tests before implementation. No exceptions.
-2. **No changes to main-process code** — Only renderer-side modifications.
-3. **Preserve signal-based architecture** — `@preact/signals-react` is the state management layer. New code uses signals, existing consumers unchanged.
-4. **No new external dependencies** — Only use what's already in package.json or testing infrastructure (vitest, jsdom-polyfills are dev-only).
-5. **TypeScript strict mode** — All new code must pass `npm run typecheck`.
-6. **ESLint rules preserved** — No lint changes, only code that passes existing rules.
-7. **One commit per phase** — Each phase is a separate, bisectable commit.
-8. **No ASCII trees in output** — Use mermaid for architecture diagrams only (this doc is markdown spec, not UI output).
-
----
-
-## 6. Decisions Confirmed by Stakeholder (the user)
-
-1. **`<webview>` → `<img>` poster with opt-in interactive mount** — AGREED. This is the largest single M1 Pro performance win and acceptable UX trade-off.
-2. **Scope of regression lock** — AGREED to include main-process services that the renderer depends on (`ChatService`, `chunkBuffer`) in Phase 2 lock.
-
----
-
-## 7. Execution Order Summary
-
-```
-Phase 0: Test infra + baseline capture → commit
-         ↓
-Phase 1: Pure-logic tests (red→green) + implement 5 units → commit
-         ↓
-Phase 2: Existing-suite regression lock → record pass count → commit
-         ↓
-Phase 3: Component tests (red→green) + rebuild ChatArea/MessageBubble/MarkdownRenderer → commit
-         ↓
-Phase 4: Perf tests (red→green) + tune → commit
-         ↓
-Phase 5: Manual verification + progress.md update + version bump
+```mermaid
+flowchart LR
+  S[completedMessages and streamingMessage signals] --> B[buildRows]
+  B --> R[rows with stable keys]
+  H[(rowHeightCache)] --> W[window: range and spacers]
+  R --> W
+  W --> V[RowView by kind]
+  U[(uiState store)] --> V
+  V -->|ResizeObserver, one batch per frame| H
+  SC[scrollController] -->|only scroll writer| E[scroll element]
+  W --> SC
 ```
 
+### 5.1 Row model: `src/renderer/src/lib/chatRows.ts` (pure)
+
+- `buildRows(messages, skillVersions)` returns `Row[]`. Kinds: `user`, `divider`, `rail-group` (thinking, web search, merged search, skill, merged skill, single tool or shell, merged shell), `answer-block` (one closed markdown block), `answer-tail` (the streaming block), `stock-chart`, `notice`, `stats`.
+- Keys are stable: `messageId:blockId` plus a group or block index where one block yields several rows. A completed message's rows are cached by its `blocks` array identity (a `WeakMap`), so they are built once. During streaming only the streaming message's tail rows are rebuilt; every other row object keeps its identity.
+- Move `groupBlocks`, `segmentBlocks`, `isBreakBlock`, `searchKey`, `shellDone` out of `MessageBubble.tsx` into this module unchanged in behaviour. Skill version lookup stays a hook at the list level and is passed in as data.
+- The rail gutter (node icon, connecting line, end dot) is drawn per row so adjacent rows join seamlessly; the result must be geometrically identical to today (section 7).
+- Expose a `messageId` to first row index map (Cmd+F jump-to-message will need it; do not implement Cmd+F here).
+
+### 5.2 Windowing
+
+- Rows render **in normal document flow** between a top spacer and a bottom spacer sized from the height cache, not absolutely positioned with transforms. `@tanstack/react-virtual` is kept only for range maths (no new dependency).
+- `rowHeightCache` (`lib/rowHeightCache.ts`, pure): row key to last measured height, owned outside React, cleared on chat switch. `estimateSize` reads it; the fallback estimate per kind lives in `lib/estimateRowSize.ts`. A remounted row therefore starts at its true height.
+- Each mounted row is observed by one shared ResizeObserver; changes are written to the cache and applied once per animation frame. Measurement is paused for a row while it animates (5.6) and flushed once when it ends.
+- Overscan is at least 1.5 viewport heights above and below.
+- Mounted rows stay bounded regardless of conversation length.
+
+### 5.3 Scroll: `lib/scrollController.ts` (pure) and one thin hook
+
+- One scroll writer, at most one write per frame, and zero writes while the user has scrolled up.
+- User intent is detected from wheel, touch and keyboard events, not from timing windows. `lastWheelTs` and `isProgrammaticScroll` are deleted.
+- Handlers never read layout: scroll and content metrics come from a ResizeObserver on the scroller and the list, cached in refs.
+- Follow-bottom while streaming pins to the bottom once per frame only if the content height changed.
+- `ChatAreaHandle.scrollToBottom` and the "snap to bottom on send" behaviour are preserved.
+- Delete the per-tick `measureElement` effect.
+
+### 5.4 UI state store: `lib/uiState.ts`
+
+- Expanded state, scrollable state and the like live in a store keyed by block id (not component state), so they survive row unmounts. Cleared on chat switch.
+- A block's default expansion is decided once, when the block first appears or finishes, then frozen. It must produce exactly today's defaults (web search open until a later non-search block arrives; skill open only on failure; thinking open only while streaming; shell collapsed).
+
+### 5.5 Markdown, thinking and caches
+
+- Closed answer blocks are parsed once and cached by content in a byte-budgeted LRU (`lib/byteLru.ts`). Only the streaming tail is re-tokenised per tick. `splitMarkdownIntoBlocks` output must be prefix-stable (a block that closed never changes).
+- `ThinkingAccordion`: no per-instance ResizeObserver, no state-driven measurement loop, no parent `setState`. Collapsed content is not in the DOM; the expanded body is capped by CSS (`max-height` 330 px, scrolls inside). The streaming variant keeps its 96 px viewport and bottom pin, updated once per frame. Duration comes from `startedAt` and `endedAt` on the block.
+- `chunkBuffer.ts` stays pure: thinking block creation and close take an injected clock so tests stay deterministic. The new fields are optional and additive in the stored blocks JSON.
+- The existing `LruMap` caches (highlight, Mermaid SVG, ECharts option, SVG, matplotlib) move to the byte-budgeted LRU. Matplotlib stores a Blob and hands out an object URL (revoked on eviction); the image uses `decoding="async"`.
+
+### 5.6 Charts and motion
+
+- Every chart type reserves its final box before content arrives, so loading and ready have the same height: matplotlib uses the final 16:9 box with the spinner centred in it; ECharts keeps its 260 px body; Mermaid reserves the cached SVG height for known code and its current minimum otherwise; the stock chart keeps its fixed 380 px box.
+- ECharts: the poster is the same SVG renderer, size and option as the live chart, so the swap is invisible. Generate it with the installed ECharts' server-side SVG rendering; if that is unavailable in the installed version, render once to a detached element and serialise. The live instance mounts on first pointer interaction or after one second in view, and unmounts when the row leaves the window. The poster and the option are cached.
+- Stock chart: the iframe mounts only within one viewport of view and unmounts beyond three; the box keeps its size either way.
+- `useAccordion` is rewritten for both `.shell-accordion` and `.accordion-body` users (shell blocks and groups, search, tool and skill rows): the body mounts on open (collapsed bodies are not in the DOM), height animates in pixels with the Web Animations API on a wrapper with `contain: layout paint style`, then settles to `auto`. Durations are unchanged (expand 280 ms, fade 220 ms, unmount 300 ms, chevron 150 ms; zero under reduced motion). Row measurement is paused during the animation. A child accordion does not animate while its parent is animating (it opens at final height). Keep the class name `.shell-accordion`, the existing test ids and the final computed height behaviour so `scripts/e2e/shell-motion.mjs` still passes unchanged.
+- `ChatShellBlock` and `ShellGroup` memoise `shellBlockModel` per block (it recomputes today on every render).
+- The chat-switch fade stays visually but no longer keys or animates the whole list container (opacity on the first rows only, or a short fade that does not remount the list).
+
+### 5.7 Streaming data flow
+
+Keep the existing signal pipeline (`useChat.ts`, `chatSignals.ts`) and its one-signal-write-per-frame flush. `buildRows` consumes the signals through a single `computed`; completed rows keep identity across ticks. No main-process change.
+
+### 5.8 Width (the intentional change)
+
+Define one shared class in `globals.css`:
+
+`.chat-column { width: 100%; max-width: calc((100% + 55rem) / 2); margin-inline: auto; }`
+
+Today the gutter on each side is half of (container width minus 55rem); this makes it half of that. Apply it to the message list, the `ShellChatPanel` wrapper and the footer wrapper in `ChatArea`. Inner padding (`px-6`, the assistant `pl-9`) is unchanged. At container widths of 55rem or less nothing changes. The composer and `PrintChatView` are untouched.
+
 ---
 
-*Document last updated: [TO BE FILLED AFTER PHASE 0]*
-*Next action: Await stakeholder go-ahead to begin Phase 0.*
+## 6. Test plan (TDD, red then green, one commit per phase)
+
+Pure logic goes in `src/renderer/src/lib/` with tests in `src/renderer/src/lib/__tests__/*.test.ts` (the node project). Component tests are `.tsx` in `src/tests/hitl/` (jsdom), following the existing pattern. Existing tests must stay green and unedited unless a test asserts removed internals (then update it and say why in the progress row).
+
+**Phase 0: baseline and harness (no behaviour change).**
+- Add `src/renderer/chatGallery.html` and `src/renderer/src/gallery/chatGallery.tsx`, mirroring `shellGallery`, served by `vite.preview.config.ts`: the real `ChatArea` fed by fixed fixtures. Fixtures are neutral (paths like `/work/project`, no personal data): 60+ messages including a very tall assistant turn with thinking rows, a tool rail, three nested shell groups of three blocks each with long output, two matplotlib PNGs (small generated PNG data), one ECharts option, one Mermaid diagram, long markdown with code, and a divider.
+- Add `scripts/e2e/chat-scroll.mjs` in the style of `shell-motion.mjs` (Electron over CDP, zero dependencies) and the npm script `smoke:chat-scroll`. Measurements, all on the dev machine:
+  1. Wheel sweep top to bottom to top in fixed steps. For every frame record `scrollTop` and the top of a reference row; fail on any frame where the content did not move by exactly the scroll delta (tolerance 1 px). This is the A, B, A signature.
+  2. Long frames during the sweep: count frames over 50 ms; target zero.
+  3. Expand a nested shell group then a child, and a single-block group: per-frame times; p95 at most 20 ms, none over 34 ms.
+  4. Remount: scroll away and back; every row's height and every thinking label are identical before and after.
+  5. Mounted row count stays under the bound defined in `estimateRowSize` tests.
+  6. `--parity`: a layout fingerprint (positions and sizes of rail nodes, labels, chips, markdown blocks and chart boxes) recorded from the current code at a gallery width of 860 px, asserted equal within 1 px after the rebuild.
+- Run it against the **current** code and commit the baseline JSON next to the script. The sweep check must fail on the old code (that reproduces the recording). If it does not, extend the fixtures until it does; if it cannot be reproduced, record it as unresolved in the progress row and continue.
+
+**Phase 1: pure logic (node).** `chatRows` (stable keys; completed-row identity across streaming ticks; grouping, icons and default-expansion parity with the old `RailSegment` over the fixture set), `rowHeightCache`, `estimateRowSize`, `scrollController` (zero writes while scrolled up across 60 ticks; at most one write per frame at bottom; no resume by timing; zero-height container; growth between frames), `uiState`, `byteLru` (eviction by bytes, promote on `get`, `has` does not promote, oversize entry rejected), incremental markdown (prefix stability, tilde fences, nested fences, tail-only re-parse, parse calls bounded by frames not tokens), `chunkBuffer` timestamps with an injected clock.
+
+**Phase 2: list, scroll and width (the flicker fix).** Rebuild `ChatArea` on 5.1 to 5.4 and 5.8; keep `ChatIdCtx`, `ChatAreaHandle`, props, `data-testid="chat-scroll"`. `PrintChatView` renders the same row components unvirtualized. After this phase the sweep check passes.
+
+**Phase 3: rail, thinking and state.** Row renderers for rail groups, `ThinkingAccordion` per 5.5, state from the store. Tests: remount keeps expansion and label; no setState loop (bounded render count); defaults match today.
+
+**Phase 4: markdown and charts.** Per 5.5 and 5.6. Tests: loading and ready have the same box; poster renders without a live instance; live mounts on interaction; evicted blobs are revoked.
+
+**Phase 5: motion.** Per 5.6. Tests: measurement paused during animation and flushed once; nested child does not animate under an animating parent; reduced motion is instant; collapsed bodies are not mounted; `npm run smoke:shell-motion` passes.
+
+**Phase 6: finish.** Full `npm test`, `npm run typecheck`, `npm run smoke:shell-motion`, `npm run smoke:chat-scroll` (including `--parity`). Update `CLAUDE.md` where it describes the chat renderer, and append the `progress.md` rows.
+
+---
+
+## 7. Experience invariants (must not change)
+
+- Every row type looks the same: user bubble, attachments and snippets, rail node icons and colours, connecting lines and end dot, labels and chips, shell block and group layout, stats bar, copy buttons, error and notice rows, `Working` and `Reasoning` indicators, cursor blink.
+- Default expansion rules (5.4) and all animation durations and easings.
+- Text selection, link handling, skill pills, claim chips.
+- Streaming behaviour: auto-follow while at the bottom, pause when the user scrolls up, resume near the bottom, snap to bottom on send.
+- Existing test ids and the public surface of `ChatArea`, `MessageBubble` (`Message`, `ThinkingAccordion` exports), `ShellBlock`, `ShellPane`.
+- Chat switch still fades in.
+
+## 8. Out of scope
+
+Main process; multi-agent views other than where they share `ShellBlock` or `ShellPane` (their props stay as they are); markdown semantics; new dependencies; Cmd+F implementation; any visual change other than 5.8.
+
+## 9. Constraints
+
+TDD with failing tests first; TypeScript strict; renderer and shared types only; keep `@preact/signals-react`; no new dependencies; commit locally one commit per phase with the `package.json` patch bump and one appended `progress.md` row each; never push; no git worktrees; no session links in commit messages; no machine-specific paths in code, tests, fixtures or docs.
+
+## 10. Definition of done
+
+All Phase 6 commands pass; the sweep check reports zero jump frames and zero frames over 50 ms; the parity fingerprint matches within 1 px; no invariant in section 7 changed; the earlier draft's causes are gone from this file.

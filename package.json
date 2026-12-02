@@ -1,6 +1,6 @@
 {
   "name": "desktop-intelligence",
-  "version": "3.4.137",
+  "version": "3.4.138",
   "description": "Electron orchestration layer for local and cloud LLMs via LM Studio, Ollama, MTPLX and OpenRouter",
   "main": "out/main/index.js",
   "author": "Karan Grover",
@@ -27,7 +27,8 @@
     "baseline": "tsx scripts/run-baseline.ts",
     "replay": "node_modules/.cache/di-sidecar-venv/bin/python -W ignore resources/python/replay.py",
     "smoke:packaged-vm": "node scripts/smoke-packaged-vm.mjs",
-    "smoke:shell-motion": "node scripts/e2e/shell-motion.mjs"
+    "smoke:shell-motion": "node scripts/e2e/shell-motion.mjs",
+    "smoke:chat-scroll": "node scripts/e2e/chat-scroll.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.65",
