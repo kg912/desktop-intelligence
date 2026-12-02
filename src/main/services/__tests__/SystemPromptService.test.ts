@@ -24,7 +24,8 @@ import { BASE_SYSTEM_PROMPT, currentDateTimeLine } from '../SystemPromptService'
 /** Soft character-count ceiling for the base system prompt.
  *  Update this constant (and the comment below) whenever the limit is
  *  intentionally raised — keeps the test name and assertion in sync. */
-const MAX_PROMPT_CHARS = 11_000
+// Raised 11_000 -> 13_000 when the bc chart-styling block was merged into charts-matplotlib (BASE = 12_538).
+const MAX_PROMPT_CHARS = 13_000
 
 describe('BASE_SYSTEM_PROMPT', () => {
   it('is a non-empty string', () => {

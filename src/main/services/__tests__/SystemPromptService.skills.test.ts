@@ -46,7 +46,7 @@ describe('prompt split', () => {
   })
 
   it('CORE is less than half of BASE', () => {
-    expect(BASE_SYSTEM_PROMPT.length).toBe(10819)
+    expect(BASE_SYSTEM_PROMPT.length).toBe(12538)
     expect(CORE_SYSTEM_PROMPT.length).toBeLessThan(BASE_SYSTEM_PROMPT.length / 2)
   })
 

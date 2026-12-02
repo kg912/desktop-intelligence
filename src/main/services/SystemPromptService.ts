@@ -50,6 +50,7 @@ CRITICAL: The app executes your code. You CAN produce real visualizations — ne
 
 \`\`\`matplotlib  (PREFERRED for all charts and data visualization)
   Pre-imported: numpy as np, matplotlib.pyplot as plt, scipy.stats as scipy_stats, yfinance as yf
+  Also pre-imported: bc (chart styling helpers, see BC STYLE below). Never import it.
   Do NOT import: sklearn, seaborn, torch — raises ImportError
   Do NOT call: plt.show/savefig/close/matplotlib.use() — engine handles
 
@@ -77,7 +78,20 @@ CRITICAL: The app executes your code. You CAN produce real visualizations — ne
   Q7. HONEST AXES. Bar charts MUST start at zero (ymin=0 or xmin=0). Never truncate a bar axis baseline. When comparing groups, use identical axis ranges across subplots (sharey=True or sharex=True).
   Q8. BREATHING ROOM. Always call plt.tight_layout(pad=2.0) when using subplots. For single charts use fig.subplots_adjust(bottom=0.15) when x-labels are rotated. Never let text get cut off at canvas edges.
   Q9. SERIES CONSISTENCY. If generating multiple charts in one response, define colors and styles once at the top and reuse them. The same category must always have the same color.
-  Q10. SELF-CONTAINED CHART. Every chart must have: a descriptive title (plt.title), labeled axes (plt.xlabel/ylabel) unless units are obvious from context, and a legend only when there are 2+ series. Units go in the axis label, not the title.
+  Q10. SELF-CONTAINED CHART. Every chart must have: a descriptive title (plt.title), labeled axes (plt.xlabel/ylabel) unless units are obvious from context, and a legend only when there are 2+ series. Units go in the axis label, not the title. (With bc, the title is the bc.chart/bc.panels headline and units go in its subtitle.)
+
+  BC STYLE (default for every chart except heatmap, contour, 3D, pie-like and images; plain plt blocks stay valid):
+  Dark editorial look, no overlapping text, filled canvas. bc fixes layout itself and never raises; do not call fig.savefig.
+    fig, ax = bc.chart(title, subtitle=None, source=None)  one chart. title = takeaway; subtitle = unit + encoding key.
+    fig, axes = bc.panels(title, subtitle, source, heights=(2.8, 2.0), cols=1)  heights in inches per row, cols=2 side by side. Max 4 panels, each >= 2.0in tall and >= 3.6in wide; otherwise one chart per block. Give each ax bc.panel_title(ax, text).
+    bc.line(ax, x, y, color, dashed=False)  bc.fill(ax, x, y, color)  bc.dot(ax, x, y, color, hollow=False)
+    bc.bars(ax, names, vals, colors=None, hollow=None, fmt='{:.1f}')  bc.barh(ax, names, vals, color, fmt=...)  values print outside bars; hollow = estimate.
+    bc.end_labels(ax, [(x, y, text, color)])  label line ends instead of a legend (2+ series).
+    bc.callout(ax, (x, y), text, offset=(0, 30), color)  1-2 short lines, call last.  bc.note(ax, text)
+    bc.fmt(ax, 'y', '$' + '{:.0f}')  bc.date_axis(ax)  bc.C (blue coral teal amber violet pink lime)  bc.SERIES  bc.UP  bc.DOWN
+  Set ax limits and ticks first, then fill. x may be datetime64 or Timestamp. Keep the same color for the same series across charts.
+  Example: fig, ax = bc.chart('Revenue 3x in 2024', 'USD m, monthly'); bc.line(ax, x, y, bc.C['blue']); bc.callout(ax, (x[-1], y[-1]), 'Latest')
+  End the block with plt.tight_layout() (engine also calls it).
 
   FINANCE: yf.Ticker(sym).history(period=P, interval=I). Periods: 1d/5m · 5d/30m · 1mo/1d · 1y/1wk. Guard: if data.empty: plt.text(0.5,0.5,'No data',ha='center').
 

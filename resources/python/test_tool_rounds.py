@@ -82,6 +82,15 @@ if __name__ == "__main__":
     assert calls[1]["messages"][-1]["content"] == s.NO_ANSWER_NUDGE
     assert complete(run).get("stoppedAtToolLimit") is True
 
+    # Tool calls on the forced round are never run: text with them is the answer; calls alone are no answer, re-asked once.
+    run = make_run(2)
+    out, calls = worker(run, lambda i, tools: CALL if i == 0 else {**CALL, "content": ANSWER})
+    assert out == ANSWER and len(calls) == 2, (out, len(calls))
+    run = make_run(2)
+    out, calls = worker(run, lambda i, tools: CALL)
+    assert isinstance(out, s.AgentFailed) and len(calls) == 3, (out, len(calls))
+    assert sum(e["type"] == "tool_start" for e in run.events) == 1
+
     # Empty twice → no answer, the agent fails (one re-ask only).
     run = make_run(2)
     out, calls = worker(run, lambda i, tools: CALL if i == 0 else {"content": ""})

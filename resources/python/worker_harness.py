@@ -227,6 +227,16 @@ def _safe_plot(self, *args, **kwargs):
     return _orig_plot(self, *args, **kwargs)
 _mplaxes.Axes.plot = _safe_plot
 
+# Chart styling helpers (resources/python/bc.py), pre-imported as `bc` for matplotlib blocks.
+# A missing or broken helper module must never stop the worker: plain matplotlib blocks still render.
+# No .pyc: the sandbox denies writes next to bc.py, so caching it logged a write violation on every worker start.
+sys.dont_write_bytecode = True
+try:
+    import bc
+except Exception as _bc_err:
+    bc = None
+    sys.stderr.write(f"[worker] bc helpers unavailable: {_bc_err}\n")
+
 # Banned import guard
 import builtins as _builtins
 _orig_import = _builtins.__import__

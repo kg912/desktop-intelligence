@@ -2582,7 +2582,8 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                     # What it produced is already in the trace (streamed tokens); the attempt fails.
                     looped = True
                     break
-                calls = reply.get("tool_calls") or []
+                # The wrap-up round offers no tools: a model that calls one anyway is not run (else the round never ends).
+                calls = [] if last_round else (reply.get("tool_calls") or [])
                 text = str(reply.get("content") or "")
                 if not calls:
                     # DSML tool calls in content: run them like native ones; never keep raw DSML as text.

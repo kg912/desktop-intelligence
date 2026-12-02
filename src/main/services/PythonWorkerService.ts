@@ -371,6 +371,7 @@ export class PythonWorkerService {
   private async fallbackRender(userCode: string): Promise<{ success: boolean; imageBase64?: string; error?: string }> {
     const { writeFileSync, unlinkSync } = await import('fs')
 
+    const workerDir = this.getWorkerPath().replace(/[\\/][^\\/]*$/, '')
     const PREAMBLE = `import sys, io, base64, matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -380,6 +381,12 @@ try:
     from scipy import stats as scipy_stats
 except ImportError:
     pass
+sys.path.insert(0, ${JSON.stringify(workerDir)})
+sys.dont_write_bytecode = True
+try:
+    import bc
+except Exception:
+    bc = None
 plt.rcParams.update({'figure.facecolor':'#0f0f0f','axes.facecolor':'#141414',
     'text.color':'#f5f5f5','axes.labelcolor':'#a3a3a3',
     'axes.prop_cycle':plt.cycler(color=['#f87171','#60a5fa','#86efac','#fb923c']),
