@@ -310,6 +310,18 @@ export function StockChartBlock({
   bare?:   boolean
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+  // The iframe mounts within one viewport of view and unmounts beyond three; the 380 px box stays (5.6).
+  const [frameOn, setFrameOn] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const near = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setFrameOn(true) }, { rootMargin: '100% 0px' })
+    const far = new IntersectionObserver((e) => { if (e.every((x) => !x.isIntersecting)) setFrameOn(false) }, { rootMargin: '300% 0px' })
+    near.observe(el)
+    far.observe(el)
+    return () => { near.disconnect(); far.disconnect() }
+  }, [phase])
 
   // The chart page posts Cmd/Ctrl zoom keys and Ctrl+wheel here (see
   // chartProtocol.ts) so they zoom the app instead of the chart.
@@ -353,18 +365,19 @@ export function StockChartBlock({
   }
   return (
     <div
+      ref={boxRef}
       className={cn(!bare && 'mb-3', 'rounded-lg overflow-hidden border border-white/[0.07]')}
       style={{ height: 380 }}
       onMouseLeave={() => frameRef.current?.blur()}
     >
       {/* fileUri is the file:// path writeChartFile() saved; the page is served by name. */}
-      <iframe
+      {frameOn && <iframe
         ref={frameRef}
         src={`di-chart://charts/${encodeURIComponent(fileUri.split('/').pop() ?? '')}`}
         sandbox="allow-scripts allow-same-origin"
         title={`${symbol} chart`}
         style={{ width: '100%', height: '100%', border: 0 }}
-      />
+      />}
     </div>
   )
 }

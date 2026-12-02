@@ -121,7 +121,7 @@ const FINGERPRINT = `
     label: () => s.querySelectorAll('button span'),
     chip: () => s.querySelectorAll('[data-testid="shell-status"], [data-testid="merged-search-counts"]'),
     md: () => s.querySelectorAll('.prose-chat :is(h1, h2, h3, p, ul, ol, pre, table, blockquote)'),
-    chart: () => s.querySelectorAll('.diagram-block, img[alt="matplotlib chart"], .echarts-for-react'),
+    chart: () => s.querySelectorAll('.diagram-block, img[alt="matplotlib chart"], .echarts-for-react, [data-testid="echarts-poster"]'),
     shell: () => s.querySelectorAll('[data-testid="shell-block"], [data-testid="shell-group"]'),
     user: () => s.querySelectorAll('.prose-user'),
   }

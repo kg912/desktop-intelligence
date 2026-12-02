@@ -21,6 +21,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useMemo,
   createContext,
@@ -36,6 +37,9 @@ import remarkGfm from 'remark-gfm'
 import rehypeKatex from 'rehype-katex'
 import { Check, Copy, Terminal, ChevronRight, GitBranch, BarChart2, LineChart, Shapes } from 'lucide-react'
 import { LruMap } from '../../lib/lruMap'
+import { ByteLru, stringBytes } from '../../lib/byteLru'
+import { createBlobCache } from '../../lib/chartCache'
+import * as echarts from 'echarts'
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
 import css from 'highlight.js/lib/languages/css'
@@ -157,16 +161,22 @@ for (const [name, lang] of Object.entries({ bash, css, dockerfile, javascript, j
 
 // Cache Map for highlighted HTML to avoid hljs re-run on scroll remounts.
 // Capped: streaming adds an entry per revision of a growing code block.
-const HIGHLIGHT_CACHE = new LruMap<string, string>(500)
+const MB = 1024 * 1024
+const HIGHLIGHT_CACHE = new ByteLru<string, string>(8 * MB, stringBytes)
 
 // Module-level caches for chart blocks — prevent re-evaluation on virtualised remounts.
 // When a chart scrolls out of view and back in, the component remounts with empty state.
 // These caches let each block initialise synchronously from the cached result and skip
 // the expensive async work (mermaid.render, JSON parse + ECharts init, IPC to Python).
-const MERMAID_CACHE    = new LruMap<string, string>(200)                 // code → responsive SVG
-const ECHARTS_CACHE    = new LruMap<string, Record<string, unknown>>(200)   // code → processed option
-const MATPLOTLIB_CACHE = new LruMap<string, string>(200)                 // code → imageBase64 PNG
-const SVG_CACHE        = new LruMap<string, string>(200)                 // code → validated SVG markup
+// Byte-budgeted (specs/chat-renderer-rebuild.md 5.5).
+const MERMAID_CACHE    = new ByteLru<string, string>(8 * MB, stringBytes)  // code → responsive SVG
+const MERMAID_HEIGHT   = new LruMap<string, number>(500)                   // code → rendered body height (the loading box)
+const ECHARTS_CACHE    = new ByteLru<string, Record<string, unknown>>(4 * MB, (o) => stringBytes(JSON.stringify(o)))  // code → processed option
+const ECHARTS_POSTER   = new ByteLru<string, string>(8 * MB, stringBytes)  // `${code}@${width}` → SVG poster
+const MATPLOTLIB_CACHE = createBlobCache(48 * MB)                          // code → PNG Blob object URL
+const SVG_CACHE        = new ByteLru<string, string>(4 * MB, stringBytes)  // code → validated SVG markup
+/** Closed answer blocks, parsed once: content → the rendered element tree (5.5). */
+const PARSED_CACHE     = new ByteLru<string, { tree: React.ReactElement; bytes: number }>(16 * MB, (v) => v.bytes)
 
 
 // ----------------------------------------------------------------
@@ -465,6 +475,17 @@ function MermaidBlock({ code }: MermaidBlockProps) {
   }
 
   // ── Loading (valid syntax, awaiting async render) ──
+  // Known code (its SVG evicted) reserves the height it rendered at; otherwise the minimum as before (5.6).
+  const knownHeight = MERMAID_HEIGHT.get(code)
+  if (!svg && knownHeight !== undefined) {
+    return (
+      <DiagramCard code={code}>
+        <div className="p-4 flex items-center justify-center" style={{ height: knownHeight }}>
+          <div className="w-4 h-4 rounded-full border-2 border-surface-border border-t-accent-600 animate-spin" />
+        </div>
+      </DiagramCard>
+    )
+  }
   if (!svg) {
     return (
       <div
@@ -484,6 +505,7 @@ function MermaidBlock({ code }: MermaidBlockProps) {
           The system prompt's ≤10 node rule keeps diagrams from being huge. */}
       <div
         className="p-4 diagram-block"
+        ref={(el) => { if (el && !MERMAID_HEIGHT.has(code)) MERMAID_HEIGHT.set(code, el.getBoundingClientRect().height) }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
     </DiagramCard>
@@ -577,6 +599,25 @@ function deepMerge(
  * scheduleIdle — cross-browser requestIdleCallback wrapper.
  * Returns a cancel function.
  */
+/**
+ * The ECharts poster: the option rendered by ECharts' own server-side SVG renderer at the live chart's size, without
+ * its entry animation, so swapping in the live chart changes nothing on screen. Sanitised like any SVG block (the
+ * option came from the model). null when the renderer throws: the caller mounts the live chart instead.
+ */
+function renderEchartsPoster(option: Record<string, unknown>, width: number): string | null {
+  let chart: echarts.ECharts | null = null
+  try {
+    chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width, height: 260, locale: 'EN' })
+    chart.setOption({ ...option, animation: false })
+    return sanitizeSvg(chart.renderToSVGString())
+  } catch (err) {
+    console.warn('[ECharts] poster render failed:', err)
+    return null
+  } finally {
+    chart?.dispose()
+  }
+}
+
 function scheduleIdle(cb: () => void): () => void {
   if (typeof requestIdleCallback !== 'undefined') {
     const id = requestIdleCallback(cb, { timeout: 2000 })
@@ -754,8 +795,11 @@ function EchartsBlock({ code }: EchartsBlockProps) {
   // Both initialise synchronously from cache on remount — no spinner, no idle delay.
   const _ecCached = ECHARTS_CACHE.get(code) ?? null
   const [option,       setOption]       = useState<Record<string, unknown> | null>(_ecCached)
-  const [renderOption, setRenderOption] = useState<Record<string, unknown> | null>(_ecCached)
   const [error,        setError]        = useState<string | null>(null)
+  // The poster: the same option rendered to an SVG string (no live instance); live: the interactive chart.
+  const [poster,       setPoster]       = useState<string | null>(null)
+  const [live,         setLive]         = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
 
   const lastParsedCode = useRef<string | null>(_ecCached ? code : null)
 
@@ -811,26 +855,42 @@ function EchartsBlock({ code }: EchartsBlockProps) {
         lastParsedCode.current = code
         setError(err instanceof Error ? err.message : String(err))
         setOption(null)
-        setRenderOption(null)
       }
     }, delay)
 
     return () => { cancelled = true; clearTimeout(timer) }
   }, [code, isStreaming])
 
-  // ── Defer ReactECharts mount to idle time ──────────────────────
-  // echarts.init() + setOption() is synchronous CPU work (~200–500 ms).
-  // Running it in componentDidMount of ReactECharts blocks the main thread
-  // and causes streaming token renders to visually pause.
-  // scheduleIdle() pushes the mount until the browser has a free moment,
-  // so streaming text always stays responsive.
-  // Skip idle scheduling when renderOption is already populated from the cache.
+  // ── Poster: rendered at idle time (or from the cache at once), at the box's width ──
+  // echarts.init + setOption is synchronous CPU work; the SVG string is cached, so a remount shows it immediately.
+  useLayoutEffect(() => {
+    if (!option || live) return
+    const width = Math.round(boxRef.current?.clientWidth || 600)
+    const key = `${code}@${width}`
+    const hit = ECHARTS_POSTER.get(key)
+    if (hit) { setPoster(hit); return }
+    return scheduleIdle(() => {
+      const svg = renderEchartsPoster(option, width)
+      if (svg === null) { setLive(true); return }
+      ECHARTS_POSTER.set(key, svg)
+      setPoster(svg)
+    })
+  }, [option, code, live])
+
+  // ── Live: on the first pointer interaction, or after one second in view ──
   useEffect(() => {
-    if (!option) { setRenderOption(null); return }
-    if (renderOption !== null) return  // already set synchronously from cache
-    const cancel = scheduleIdle(() => setRenderOption(option))
-    return cancel
-  }, [option, renderOption])
+    const el = boxRef.current
+    if (!el || live || !option || typeof IntersectionObserver === 'undefined') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const io = new IntersectionObserver((entries) => {
+      const on = entries.some((x) => x.isIntersecting)
+      if (on && timer === undefined) timer = setTimeout(() => setLive(true), 1000)
+      if (!on && timer !== undefined) { clearTimeout(timer); timer = undefined }
+    })
+    io.observe(el)
+    return () => { io.disconnect(); if (timer !== undefined) clearTimeout(timer) }
+  }, [live, option])
+  const goLive = () => { if (option && !live) setLive(true) }
 
   const border = error ? 'border-accent-900/30' : 'border-surface-border/60'
 
@@ -860,19 +920,25 @@ function EchartsBlock({ code }: EchartsBlockProps) {
             {code}
           </pre>
         </div>
-      ) : !renderOption ? (
-        // Shown while: (a) still streaming/debouncing, (b) idle-scheduled, (c) error
-        <div className="flex items-center justify-center" style={{ height: '260px' }}>
-          <div className="w-4 h-4 rounded-full border-2 border-surface-border border-t-accent-600 animate-spin" />
-        </div>
       ) : (
+        // One 260 px box for loading, poster and live chart (5.6).
         <div className="p-2">
-          <ReactECharts
-            option={renderOption}
-            style={{ height: '260px', width: '100%' }}
-            opts={{ renderer: 'svg', locale: 'EN' }}
-            notMerge
-          />
+          <div ref={boxRef} data-chart-box style={{ height: 260, width: '100%' }} onPointerEnter={goLive} onPointerDown={goLive}>
+            {live && option ? (
+              <ReactECharts
+                option={{ ...option, animation: false }}
+                style={{ height: '260px', width: '100%' }}
+                opts={{ renderer: 'svg', locale: 'EN' }}
+                notMerge
+              />
+            ) : poster ? (
+              <div data-testid="echarts-poster" style={{ height: 260, width: '100%' }} dangerouslySetInnerHTML={{ __html: poster }} />
+            ) : (
+              <div className="flex items-center justify-center" style={{ height: '100%' }}>
+                <div className="w-4 h-4 rounded-full border-2 border-surface-border border-t-accent-600 animate-spin" />
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -1020,7 +1086,7 @@ function MatplotlibBlock({ code }: MatplotlibBlockProps) {
   const isStreaming = useContext(StreamingCtx)
   const chatId      = useContext(ChatIdCtx)
   // Initialise synchronously from cache — avoids the IPC round-trip on scroll remount.
-  const [imageBase64, setImageBase64] = useState<string | null>(() => MATPLOTLIB_CACHE.get(code) ?? null)
+  const [imageUrl,    setImageUrl]    = useState<string | null>(() => MATPLOTLIB_CACHE.get(code) ?? null)
   const [error,       setError]       = useState<string | null>(null)
   const [running,     setRunning]     = useState(false)
   const lastRenderedCode = useRef<string | null>(null)
@@ -1056,8 +1122,7 @@ function MatplotlibBlock({ code }: MatplotlibBlockProps) {
         const result = await window.api.renderMatplotlib(code)
         if (cancelled) return
         if (result.success && result.imageBase64) {
-          MATPLOTLIB_CACHE.set(code, result.imageBase64)
-          setImageBase64(result.imageBase64)
+          setImageUrl(MATPLOTLIB_CACHE.put(code, result.imageBase64) ?? `data:image/png;base64,${result.imageBase64}`)
           setError(null)
 
           // Image RAG: Fire and forget storage. Extract caption directly from code.
@@ -1088,7 +1153,7 @@ function MatplotlibBlock({ code }: MatplotlibBlockProps) {
             .catch(() => { /* non-fatal */ })
         } else {
           setError(result.error ?? 'matplotlib render failed')
-          setImageBase64(null)
+          setImageUrl(null)
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err))
@@ -1121,13 +1186,8 @@ function MatplotlibBlock({ code }: MatplotlibBlockProps) {
         <CopyButton text={code} />
       </div>
 
-      {/* Body */}
-      {(running || (!imageBase64 && !error && (isStreaming || Boolean(code)))) ? (
-        <div className="px-4 py-6 flex items-center justify-center gap-3" style={{ minHeight: '300px' }}>
-          <div className="w-4 h-4 rounded-full border-2 border-surface-border border-t-accent-600 animate-spin" />
-          <span className="text-xs text-content-muted">{running ? 'Running Python…' : 'Rendering…'}</span>
-        </div>
-      ) : error ? (
+      {/* Body: one 16:9 box for loading and the image (5.6) */}
+      {error ? (
         <div className="p-4 space-y-2">
           <p className="text-xs text-accent-500 font-mono whitespace-pre-wrap">
             {error.split('\n').slice(0, 3).join('\n')}
@@ -1141,16 +1201,20 @@ function MatplotlibBlock({ code }: MatplotlibBlockProps) {
             </pre>
           </details>
         </div>
-      ) : imageBase64 ? (
+      ) : (
         <div className="p-2">
-          <img
-            src={`data:image/png;base64,${imageBase64}`}
-            alt="matplotlib chart"
-            className="w-full rounded-lg"
-            style={{ background: '#0f0f0f', aspectRatio: '16/9', display: 'block' }}
-          />
+          <div data-chart-box className="w-full rounded-lg overflow-hidden flex items-center justify-center gap-3" style={{ aspectRatio: '16/9', background: imageUrl ? '#0f0f0f' : undefined }}>
+            {imageUrl && !running ? (
+              <img src={imageUrl} alt="matplotlib chart" decoding="async" className="w-full h-full rounded-lg" style={{ display: 'block' }} />
+            ) : (
+              <>
+                <div className="w-4 h-4 rounded-full border-2 border-surface-border border-t-accent-600 animate-spin" />
+                <span className="text-xs text-content-muted">{running ? 'Running Python…' : 'Rendering…'}</span>
+              </>
+            )}
+          </div>
         </div>
-      ) : null}
+      )}
     </div>
   )
 }
@@ -1574,9 +1638,21 @@ interface MarkdownRowProps {
   thought:   { text: string; isThinking: boolean } | null
 }
 
+let ROW_COMPONENTS: Components | null = null
+/** A closed block's element tree, parsed once per content (the components hold no per-instance state). */
+function parsedBlock(content: string): React.ReactElement {
+  const hit = PARSED_CACHE.get(content)
+  if (hit) return hit.tree
+  ROW_COMPONENTS ??= buildComponents()
+  const tree = ReactMarkdown({ remarkPlugins: [remarkGfm, remarkMath], rehypePlugins: [rehypeKatex], components: ROW_COMPONENTS, children: content })
+  // Estimated: the element tree costs a few times its source text.
+  PARSED_CACHE.set(content, { tree, bytes: stringBytes(content) * 4 })
+  return tree
+}
+
 export const MarkdownRow = memo(function MarkdownRow({ content, first, streaming, cursor, thought }: MarkdownRowProps) {
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const components = useMemo(() => buildComponents(), [])
+  ROW_COMPONENTS ??= buildComponents()
+  const components = ROW_COMPONENTS
   return (
     <div style={first ? { marginTop: '0.6rem' } : undefined}>
       <StreamingCtx.Provider value={streaming}>
@@ -1584,7 +1660,9 @@ export const MarkdownRow = memo(function MarkdownRow({ content, first, streaming
           {thought && <ThoughtDetails thought={thought.text} isThinking={thought.isThinking} />}
           {content && (
             <div className={cn('space-y-4', !first && 'md-cont', !cursor && 'md-trim')}>
-              <MarkdownBlock content={content} isLast isStreaming={streaming} components={components} />
+              {streaming
+                ? <MarkdownBlock content={content} isLast isStreaming components={components} />
+                : <StreamingCtx.Provider value={false}>{parsedBlock(content)}</StreamingCtx.Provider>}
             </div>
           )}
           {cursor && <span className="cursor-blink" aria-hidden />}
