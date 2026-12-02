@@ -1,16 +1,27 @@
-import { useRef, useEffect, forwardRef, useImperativeHandle, createContext } from 'react'
+import { flushSync } from 'react-dom'
+import { useRef, useEffect, useLayoutEffect, useMemo, useReducer, useImperativeHandle, forwardRef, createContext, useCallback } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import { useSignalEffect } from '@preact/signals-react/runtime'
-import { useVirtualizer } from '@tanstack/react-virtual'
-import { MessageBubble } from '../chat/MessageBubble'
 import { ShellChatPanel } from '../chat/ShellChatPanel'
 import { CompactToast } from '../chat/CompactToast'
+import { RowView, RowMeasureCtx, UiStateCtx } from '../chat/ChatRows'
 import { useModelRuntime } from '../../store/ModelStore'
-import { streamingBlocks, completedMessages, streamingMessage } from '../../signals/chatSignals'
+import { completedMessages, streamingMessage, chatRows, skillVersionsSignal } from '../../signals/chatSignals'
+import { useSkillVersions } from '../../lib/skillHistory'
+import { createUiState } from '../../lib/uiState'
+import { RowHeightCache, computeWindow, shiftAbove } from '../../lib/rowHeightCache'
+import { estimateRowSize, MAX_MOUNTED_ROWS } from '../../lib/estimateRowSize'
+import { createScrollController, type ScrollIntent } from '../../lib/scrollController'
+import type { SkillBlock } from '../../../../shared/skills'
+import type { Message } from '../chat/MessageBubble'
 import { EmptyState } from './EmptyState'
 
 // ----------------------------------------------------------------
-// ChatArea
+// ChatArea (specs/chat-renderer-rebuild.md 5.1–5.4, 5.8)
+//
+// The list is small flat rows (lib/chatRows.ts) windowed in normal document flow between two spacers sized from the
+// row height cache. One shared ResizeObserver measures the mounted rows; one scroll controller is the only scroll
+// writer (at most one write per frame, none while the reader has scrolled up). Handlers never read layout: the frame
+// reads scrollTop once, the observers supply the rest.
 // ----------------------------------------------------------------
 interface ChatAreaProps {
   activeChatId:             string | null
@@ -29,203 +40,210 @@ export interface ChatAreaHandle {
   scrollToBottom: () => void
 }
 
+/** Overscan above and below, in viewport heights. */
+const OVERSCAN = 1.5
+/** The list's padding (py-8), plus topInset above. */
+const PAD = 32
+
+const doneSkills = (msgs: readonly Message[]): SkillBlock[] =>
+  msgs.flatMap((m) => (m.blocks ?? []).filter((b): b is SkillBlock => b.type === 'skill' && b.phase === 'done'))
+
 export const ChatArea = forwardRef<ChatAreaHandle, ChatAreaProps>(
 function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, topInset = 0 }, ref) {
   const { compactToast } = useModelRuntime()
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
-  const completedMsgs = completedMessages.value
-  const streamingMsg  = streamingMessage.value
-  const messages      = streamingMsg ? [...completedMsgs, streamingMsg] : completedMsgs
-  const hasMessages   = messages.length > 0
+  const completed = completedMessages.value
+  const streaming = streamingMessage.value
+  const hasMessages = completed.length > 0 || streaming !== null
 
-  // ── Virtualizer ──────────────────────────────────────────────
-  // Replaces the flat messages.map() with a virtual list so only
-  // the visible (plus overscan) rows are in the DOM. This eliminates
-  // the scroll-freeze on M1 Pro caused by hundreds of MessageBubble
-  // DOM nodes.
-  const virtualizer = useVirtualizer({
-    count: messages.length,
-    getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => 200,
-    overscan: 3,
-    paddingStart: 32 + topInset, // replicates py-8 top (absolute children ignore CSS padding)
-    paddingEnd: 32,   // replicates py-8 bottom
+  // Skill versions are looked up once for the whole list and passed to the row builder as data.
+  const completedSkills = useMemo(() => doneSkills(completed), [completed])
+  const versions = useSkillVersions(streaming ? [...completedSkills, ...doneSkills([streaming])] : completedSkills)
+  useEffect(() => { skillVersionsSignal.value = versions }, [versions])
+  const rows = chatRows.value
+
+  // Per chat: the height cache and the UI state store (expansion and the like) start empty.
+  const heights = useMemo(() => new RowHeightCache(), [activeChatId])
+  const ui = useMemo(() => createUiState(), [activeChatId])
+  const heightsRef = useRef(heights)
+  heightsRef.current = heights
+
+  // ── Scroll metrics, written by the observers and the frame, read by render ──
+  const m = useRef({ scrollTop: 0, clientHeight: 0 })
+  const [, rerender] = useReducer((n: number) => n + 1, 0)
+  const rendered = useRef({ start: -1, end: -1 })
+  const rafRef = useRef(0)
+  const frameRef = useRef<() => void>(() => {})
+  const schedule = useCallback(() => { if (!rafRef.current) rafRef.current = requestAnimationFrame(() => { rafRef.current = 0; frameRef.current() }) }, [])
+
+  const ctl = useMemo(() => createScrollController((top) => {
+    const el = scrollerRef.current
+    if (el) { el.scrollTop = top; m.current.scrollTop = top }
+  }), [])
+
+  // ── The window: computed in render from the cached heights and the last frame's metrics ──
+  // shift: growth of rows above the viewport, taken out of the top spacer so it moves nothing on screen (no browser
+  // scroll anchoring, no scroll write while the reader scrolls). Settled once the first row is mounted, before paint.
+  const shift = useRef(0)
+  useMemo(() => { shift.current = 0 }, [activeChatId])
+  const sizes = rows.map((r) => heights.get(r.key) ?? estimateRowSize(r))
+  const keyIndex = useRef(new Map<string, number>())
+  keyIndex.current = new Map(rows.map((r, i) => [r.key, i]))
+  const listTop = PAD + topInset
+  const viewport = m.current.clientHeight || 900
+  const win = computeWindow(sizes, m.current.scrollTop - listTop - shift.current, viewport, viewport * OVERSCAN, MAX_MOUNTED_ROWS)
+  const settle = shift.current !== 0 && (win.start === 0 || win.padTop + shift.current < 0) ? shift.current : 0
+  rendered.current = { start: win.start, end: win.end }
+  const windowArgs = useRef({ sizes, listTop })
+  windowArgs.current = { sizes, listTop }
+  useLayoutEffect(() => {
+    if (!settle) return
+    shift.current -= settle
+    const el = scrollerRef.current
+    if (el) { const top = Math.max(0, m.current.scrollTop - settle); el.scrollTop = top; m.current.scrollTop = top; ctl.metrics({ scrollTop: top }) }
   })
 
-  // true  = user has scrolled up, auto-scroll is paused
-  // false = we are at (or near) the bottom, auto-scroll is active
-  // Stored in a ref so toggling it never causes a re-render.
-  const userScrolledUp = useRef(false)
+  frameRef.current = () => {
+    const el = scrollerRef.current
+    if (!el) return
+    const st = el.scrollTop // the one layout read per frame
+    m.current.scrollTop = st
+    ctl.metrics({ scrollTop: st })
+    ctl.frame() // may write (and update m.current.scrollTop)
+    const { sizes: s, listTop: lt } = windowArgs.current
+    const vp = m.current.clientHeight || 900
+    const next = computeWindow(s, m.current.scrollTop - lt - shift.current, vp, vp * OVERSCAN, MAX_MOUNTED_ROWS)
+    if (next.start !== rendered.current.start || next.end !== rendered.current.end) rerender()
+  }
 
-  // Guards against handleScroll falsely re-enabling auto-scroll when an
-  // onScroll event is fired by our own scrollIntoView call rather than by
-  // actual user interaction.  Set to true just before each programmatic
-  // scroll; cleared by the first onScroll handler invocation that follows.
-  const isProgrammaticScroll = useRef(false)
+  // ── One ResizeObserver for the mounted rows; heights go to the cache, applied once per frame ──
+  /** New heights by row key into the cache; growth above the viewport goes into the shift. true when any changed. */
+  const applyHeights = (measured: ReadonlyArray<readonly [string, number]>): boolean => {
+    const changes: Array<[number, number]> = []
+    for (const [key, h] of measured) {
+      const index = keyIndex.current.get(key)
+      if (index === undefined) continue
+      if (h !== windowArgs.current.sizes[index]) changes.push([index, h])
+      heightsRef.current.set(key, h)
+    }
+    if (!changes.length) return false
+    const { sizes: s, listTop: lt } = windowArgs.current
+    shift.current -= shiftAbove(s, changes, m.current.scrollTop - lt - shift.current)
+    return true
+  }
+  const applyRef = useRef(applyHeights)
+  applyRef.current = applyHeights
+  // A row mounted for the first time is measured in the commit, before paint and before any frame reads the layout:
+  // its height and the spacer's correction land together.
+  useLayoutEffect(() => {
+    const fresh: Array<[string, number]> = []
+    for (const [key, el] of measureRef.current) if (heights.get(key) === undefined) fresh.push([key, el.getBoundingClientRect().height])
+    if (fresh.length && applyHeights(fresh)) rerender()
+  })
+  // Later changes (an image decoded, a block expanded) arrive through one ResizeObserver, also before paint.
+  const rowObserver = useMemo(() => typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+    const measured: Array<[string, number]> = []
+    for (const e of entries) {
+      const key = (e.target as HTMLElement).dataset.rowKey
+      if (key !== undefined) measured.push([key, e.borderBoxSize?.[0]?.blockSize ?? (e.target as HTMLElement).getBoundingClientRect().height])
+    }
+    if (!applyRef.current(measured)) return
+    flushSync(rerender)
+    schedule()
+  }), [schedule])
+  useEffect(() => () => rowObserver?.disconnect(), [rowObserver])
+  const measureRef = useRef(new Map<string, HTMLElement>())
+  const measure = useCallback((el: HTMLElement | null, key: string) => {
+    const known = measureRef.current.get(key)
+    if (known && known !== el) { rowObserver?.unobserve(known); measureRef.current.delete(key) }
+    if (el && known !== el) { measureRef.current.set(key, el); rowObserver?.observe(el) }
+  }, [rowObserver])
 
-  // Timestamp of the most recent upward wheel gesture (ms, from Date.now()).
-  // Used in handleScroll to ignore scroll events that arrive within 500ms of
-  // a wheel event — these are virtualizer layout-shift scroll events caused
-  // by chart/diagram remounts, not genuine user scroll-to-bottom gestures.
-  // Without this guard, the virtualizer height change fires a scroll event
-  // that briefly makes distanceFromBottom look small, re-enabling auto-scroll
-  // while the user is still scrolling up — producing the visible flicker loop.
-  const lastWheelTs = useRef(0)
+  // ── Scroller and content sizes; user intent; scroll events (no layout reads in any handler) ──
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        const h = e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height
+        if (e.target === el) { m.current.clientHeight = h; ctl.metrics({ clientHeight: h }) } else ctl.metrics({ scrollHeight: h })
+      }
+      schedule()
+    })
+    ro.observe(el)
+    if (contentRef.current) ro.observe(contentRef.current)
+    const intent = (k: ScrollIntent) => { ctl.intent(k); schedule() }
+    const onWheel = (e: WheelEvent) => { if (e.deltaY < 0) intent('up'); else if (e.deltaY > 0) intent('down') }
+    let touchY = 0
+    const onTouchStart = (e: TouchEvent) => { touchY = e.touches[0]?.clientY ?? 0 }
+    const onTouchMove = (e: TouchEvent) => { const y = e.touches[0]?.clientY ?? touchY; if (y > touchY) intent('up'); else if (y < touchY) intent('down'); touchY = y }
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home' || (e.key === ' ' && e.shiftKey)) intent('up')
+      else if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'End' || e.key === ' ') intent('down')
+    }
+    // A press on the scroller itself (not on content) is the scrollbar: pause, and let the drag resume at the bottom.
+    const onPointerDown = (e: PointerEvent) => { if (e.target === el) intent('drag') }
+    el.addEventListener('wheel', onWheel, { passive: true })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: true })
+    document.addEventListener('keydown', onKey)
+    el.addEventListener('pointerdown', onPointerDown)
+    el.addEventListener('scroll', schedule, { passive: true })
+    return () => {
+      ro.disconnect()
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      document.removeEventListener('keydown', onKey)
+      el.removeEventListener('pointerdown', onPointerDown)
+      el.removeEventListener('scroll', schedule)
+    }
+  }, [ctl, schedule, hasMessages])
+  useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }, [])
 
-  // ── Imperative handle — lets Layout snap to bottom before async send ──
+  // Streaming growth reaches the controller through the content observer; a new frame is asked for on every update.
+  ctl.setStreaming(streaming !== null)
+  useEffect(() => { schedule() }, [rows, schedule])
+
+  // ── Imperative handle — lets Layout snap to bottom before async send and after a chat loads ──
   useImperativeHandle(ref, () => ({
     scrollToBottom() {
-      userScrolledUp.current       = false
-      isProgrammaticScroll.current = true
-      const el = scrollContainerRef.current
-      if (el) el.scrollTop = el.scrollHeight
+      const el = scrollerRef.current
+      ctl.snapToBottom()
+      if (el) { ctl.metrics({ scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }); m.current.clientHeight = el.clientHeight }
+      frameRef.current()
+      schedule()
     },
-  }))
+  }), [ctl, schedule])
 
-  // ── Re-enable scroll AND snap to bottom when the user sends a message ──
-  // sendMessage inserts both the user message AND the assistant placeholder
-  // in a single setMessages call, so after the state update the last message
-  // is the empty assistant placeholder (role 'assistant'), not the user message.
-  // Detecting the placeholder (empty content + isThinking=true) fires exactly
-  // once per send, immediately when it appears, before any streaming output.
+  // ── Snap to bottom on send: the user message plus the empty assistant placeholder appear together ──
+  const count = completed.length + (streaming ? 1 : 0)
   useEffect(() => {
-    const last       = messages[messages.length - 1]
-    const secondLast = messages[messages.length - 2]
-    if (
-      last?.role === 'assistant' &&
-      last?.content === '' &&
-      last?.isThinking === true &&
-      secondLast?.role === 'user'
-    ) {
-      userScrolledUp.current = false
-      // Scroll the container directly rather than using bottomRef.scrollIntoView.
-      // bottomRef lives inside the messages div, which AnimatePresence (mode="wait")
-      // does not mount until the empty-state exit animation finishes (~150ms).
-      // During that window bottomRef.current is null and scrollIntoView does nothing.
-      // scrollContainerRef is always mounted — it is the outermost div and never
-      // unmounts.  el.scrollHeight is used (not virtualizer.getTotalSize()) because
-      // the messages container has py-8 padding that getTotalSize() does not include.
-      // Double-rAF ensures execution after both the React commit phase AND the
-      // browser layout/paint, so scrollHeight reflects the fully laid-out content.
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const el = scrollContainerRef.current
-          if (el) {
-            isProgrammaticScroll.current = true
-            el.scrollTop = el.scrollHeight
-          }
-        })
-      })
+    const last = streaming ?? completed[completed.length - 1]
+    const secondLast = streaming ? completed[completed.length - 1] : completed[completed.length - 2]
+    if (last?.role === 'assistant' && last.content === '' && last.isThinking && secondLast?.role === 'user') {
+      ctl.snapToBottom()
+      schedule()
     }
-  }, [messages.length])
+  }, [count]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Auto-scroll on streaming block updates — unless paused ──────
-  // useSignalEffect subscribes to streamingBlocks so it fires on every rAF
-  // tick during token streaming without needing a React re-render. This
-  // replaces the old useEffect([messages[last].content, ...]) dep array,
-  // which required a full re-render before scroll could fire.
-  const scrollRafRef = useRef<number | null>(null)
-  const scrollEventRafRef = useRef<number | null>(null)
-
-  // Clean up scheduled animation frames on unmount
-  useEffect(() => {
-    return () => {
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current)
-      }
-      if (scrollEventRafRef.current !== null) {
-        cancelAnimationFrame(scrollEventRafRef.current)
-      }
-    }
-  }, [])
-  useSignalEffect(() => {
-    void streamingBlocks.value  // subscribe: fires on every block update
-    if (userScrolledUp.current) return
-    if (scrollRafRef.current !== null) return  // already scheduled this frame
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null
-      if (userScrolledUp.current) return
-      const el = scrollContainerRef.current
-      if (el) {
-        isProgrammaticScroll.current = true
-        el.scrollTop = el.scrollHeight
-      }
-    })
-  })
-
-  // ── Re-measure streaming message height on every block change ────
-  // During streaming the last message grows on every token.  The virtualizer
-  // caches the measured height; if we don't force a re-measure it uses the
-  // stale height from the first measurement and the scroll position drifts.
-  // This effect fires on every blocks-array change of the last message and
-  // calls virtualizer.measureElement to update the cached size immediately.
-  useEffect(() => {
-    const lastMsg = messages[messages.length - 1]
-    if (lastMsg?.isStreaming) {
-      const idx = messages.length - 1
-      const el = scrollContainerRef.current?.querySelector(`[data-index="${idx}"]`)
-      if (el) virtualizer.measureElement(el)
-    }
-  }, [messages[messages.length - 1]?.blocks, messages[messages.length - 1]?.content])
-
-  // ── Pause auto-scroll when user scrolls UP ───────────────────────
-  // onWheel fires for real trackpad / mouse-wheel gestures only; it does
-  // NOT fire for programmatic scrollIntoView calls, which is exactly what
-  // we want — this handler is the primary "pause" trigger.
-  function handleWheel(e: React.WheelEvent) {
-    if (e.deltaY < 0) {          // negative deltaY = scroll toward top
-      userScrolledUp.current = true
-      lastWheelTs.current = Date.now()
-    }
-  }
-
-  // ── Re-enable auto-scroll when user scrolls back to the bottom ──
-  // We skip any onScroll event that was caused by our own scrollIntoView
-  // so that programmatic scrolls never accidentally clear userScrolledUp.
-  // Only genuine user-driven scrolls are evaluated here. Throttled via rAF
-  // to avoid layout thrashing during scroll events.
-  function handleScroll() {
-    // Absorb the one onScroll that every scrollIntoView fires and return.
-    if (isProgrammaticScroll.current) {
-      isProgrammaticScroll.current = false
-      return
-    }
-    // Already at the bottom — nothing to re-enable, skip the layout read.
-    if (!userScrolledUp.current) return
-
-    // Ignore scroll events that arrive within 500ms of an upward wheel gesture.
-    // Virtualizer layout shifts (caused by chart/image remounts changing height)
-    // emit spurious scroll events that can make distanceFromBottom look small
-    // for one frame, falsely re-enabling auto-scroll mid-upward-scroll and
-    // creating the oscillating flicker loop. The 500ms window reliably covers
-    // the ResizeObserver → virtualizer remeasure → scroll-event cascade.
-    if (Date.now() - lastWheelTs.current < 500) return
-
-    if (scrollEventRafRef.current !== null) return // already scheduled
-    scrollEventRafRef.current = requestAnimationFrame(() => {
-      scrollEventRafRef.current = null
-      const el = scrollContainerRef.current
-      if (!el) return
-      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-      // Use 20% of the visible container height as the re-enable threshold.
-      // This is zoom-independent: scrolling to within the bottom 20% of the
-      // visible area re-enables auto-scroll regardless of OS/browser zoom level.
-      // Capped at 300px so very tall monitors don't create an oversized zone.
-      const threshold = Math.min(el.clientHeight * 0.20, 300)
-      if (distanceFromBottom <= threshold) {
-        userScrolledUp.current = false
-      }
-    })
-  }
+  // ── Chat switch: a short fade on the list, without remounting it ──
+  useLayoutEffect(() => {
+    if (!hasMessages) return
+    listRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' })
+  }, [activeChatId, hasMessages])
 
   return (
     <div
-      ref={scrollContainerRef}
+      ref={scrollerRef}
       data-testid="chat-scroll"
-      onWheel={handleWheel}
-      onScroll={handleScroll}
       className="flex-1 overflow-y-auto relative no-drag"
+      style={{ overflowAnchor: 'none' }}
     >
       <AnimatePresence>
         {compactToast && (
@@ -245,36 +263,22 @@ function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, top
           />
         </div>
       ) : (
-        <div
-          key={activeChatId ?? 'messages'}
-          className="max-w-[55rem] mx-auto py-8 chat-fade-in"
-          style={{ position: 'relative', height: virtualizer.getTotalSize() }}
-        >
+        <div ref={contentRef}>
+          <div ref={listRef} className="chat-column" style={{ paddingTop: listTop, paddingBottom: PAD }}>
             <ChatIdCtx.Provider value={activeChatId}>
-              {virtualizer.getVirtualItems().map((virtualItem) => (
-                <div
-                  key={virtualItem.key}
-                  data-index={virtualItem.index}
-                  ref={virtualizer.measureElement}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    transform: `translateY(${virtualItem.start}px)`,
-                    paddingLeft: '1.5rem',
-                    paddingRight: '1.5rem',
-                    paddingBottom: '24px',
-                  }}
-                >
-                  <MessageBubble message={messages[virtualItem.index]} />
-                </div>
-              ))}
+              <UiStateCtx.Provider value={ui}>
+                <RowMeasureCtx.Provider value={measure}>
+                  <div style={{ height: win.padTop + shift.current - settle }} />
+                  {rows.slice(win.start, win.end).map((r) => <RowView key={r.key} row={r} inset />)}
+                  <div style={{ height: win.padBottom }} />
+                </RowMeasureCtx.Provider>
+              </UiStateCtx.Provider>
             </ChatIdCtx.Provider>
           </div>
-        )}
-        {hasMessages && activeChatId && <div className="mx-auto max-w-[55rem] px-6"><ShellChatPanel chatId={activeChatId} /></div>}
-        {hasMessages && footer && <div className="mx-auto max-w-[55rem] px-6 pb-40">{footer}</div>}
+          {activeChatId && <div className="chat-column px-6"><ShellChatPanel chatId={activeChatId} /></div>}
+          {footer && <div className="chat-column px-6 pb-40">{footer}</div>}
+        </div>
+      )}
     </div>
   )
 })

@@ -6,6 +6,7 @@ function setup(m = { scrollTop: 0, scrollHeight: 1000, clientHeight: 500 }) {
   const write = vi.fn()
   const c = createScrollController(write)
   c.metrics(m)
+  c.setStreaming(true)
   return { c, write }
 }
 
@@ -69,5 +70,31 @@ describe('scrollController', () => {
     expect(write).not.toHaveBeenCalled()
     c.metrics({ clientHeight: 400, scrollHeight: 900 }); c.frame()
     expect(write).toHaveBeenLastCalledWith(500)
+  })
+  it('not streaming: growth never pins (a reader or another component may have scrolled)', () => {
+    const { c, write } = setup()
+    c.frame(); write.mockClear()
+    c.setStreaming(false)
+    c.metrics({ scrollTop: 100 })
+    for (let i = 0; i < 10; i++) { c.metrics({ scrollHeight: 1100 + i * 50 }); c.frame() }
+    expect(write).not.toHaveBeenCalled()
+  })
+  it('a snap keeps the bottom while rows settle, and stops at the first frame without a height change', () => {
+    const { c, write } = setup()
+    c.setStreaming(false)
+    c.snapToBottom(); c.frame()
+    c.metrics({ scrollHeight: 1300 }); c.frame()
+    c.metrics({ scrollHeight: 1450 }); c.frame()
+    expect(write.mock.calls).toEqual([[500], [800], [950]])
+    c.frame() // stable: settling ends
+    c.metrics({ scrollHeight: 1600 }); c.frame()
+    expect(write).toHaveBeenCalledTimes(3)
+  })
+  it('a user intent ends a snap that is still settling', () => {
+    const { c, write } = setup()
+    c.setStreaming(false)
+    c.snapToBottom(); c.frame(); write.mockClear()
+    c.intent('up'); c.metrics({ scrollHeight: 1300 }); c.frame()
+    expect(write).not.toHaveBeenCalled()
   })
 })

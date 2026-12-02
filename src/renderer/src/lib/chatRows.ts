@@ -122,7 +122,7 @@ interface RowBase { key: string; messageId: string; /** The previous sibling's b
 
 export type Row = RowBase & (
   | { kind: 'user'; message: Message }
-  | { kind: 'divider'; label: string }
+  | { kind: 'divider'; label: string; message: Message }
   /** An assistant message without blocks (old chats): rendered whole, as before. */
   | { kind: 'legacy'; message: Message }
   | {
@@ -261,7 +261,7 @@ function assistantRows(m: Message, versions: Record<string, VersionState>, final
 }
 
 function messageRows(m: Message, versions: Record<string, VersionState>, final: boolean): Row[] {
-  if (m.role === 'divider') return [{ kind: 'divider', key: `${m.id}:divider`, messageId: m.id, gap: 0, label: m.content }]
+  if (m.role === 'divider') return [{ kind: 'divider', key: `${m.id}:divider`, messageId: m.id, gap: 0, label: m.content, message: m }]
   if (m.role === 'user') return [{ kind: 'user', key: `${m.id}:user`, messageId: m.id, gap: 0, message: m }]
   if (!m.blocks || m.blocks.length === 0) return [{ kind: 'legacy', key: `${m.id}:legacy`, messageId: m.id, gap: 0, message: m }]
   return assistantRows(m, versions, final)

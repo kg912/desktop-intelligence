@@ -1427,6 +1427,47 @@ function buildComponents(): Components {
   }
 }
 
+
+/** The "Thought Process" accordion for <think> text inside an answer. */
+function ThoughtDetails({ thought, isThinking }: { thought: string; isThinking: boolean }) {
+  return (
+        <details
+          className="group/think mb-3 rounded-lg overflow-hidden
+                     border border-accent-900/30
+                     bg-[rgba(127,29,29,0.04)]"
+        >
+          <summary
+            className="flex items-center gap-2 px-3 py-2
+                       text-[11px] font-medium text-content-muted
+                       cursor-pointer select-none list-none
+                       [&::-webkit-details-marker]:hidden
+                       hover:text-content-secondary transition-colors duration-100"
+          >
+            <ChevronRight
+              className="w-3 h-3 flex-shrink-0 transition-transform duration-150
+                         group-open/think:rotate-90"
+            />
+            {isThinking ? 'Thinking…' : 'Thought Process'}
+            {isThinking && (
+              <span
+                className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-accent-600 animate-pulse"
+              />
+            )}
+          </summary>
+
+          {/* Thought body */}
+          <div
+            className="px-3 pb-3 pt-2 border-t border-accent-900/20
+                       max-h-52 overflow-y-auto
+                       text-[11px] text-content-muted/70 font-mono
+                       leading-relaxed whitespace-pre-wrap"
+          >
+            {thought || '…'}
+          </div>
+        </details>
+  )
+}
+
 // ----------------------------------------------------------------
 // MarkdownRenderer — public API
 // ----------------------------------------------------------------
@@ -1488,42 +1529,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isStre
     <div className="prose-chat selectable">
 
       {/* ── Thought Process accordion ─────────────────────────── */}
-      {hasThought && (
-        <details
-          className="group/think mb-3 rounded-lg overflow-hidden
-                     border border-accent-900/30
-                     bg-[rgba(127,29,29,0.04)]"
-        >
-          <summary
-            className="flex items-center gap-2 px-3 py-2
-                       text-[11px] font-medium text-content-muted
-                       cursor-pointer select-none list-none
-                       [&::-webkit-details-marker]:hidden
-                       hover:text-content-secondary transition-colors duration-100"
-          >
-            <ChevronRight
-              className="w-3 h-3 flex-shrink-0 transition-transform duration-150
-                         group-open/think:rotate-90"
-            />
-            {isThinking ? 'Thinking…' : 'Thought Process'}
-            {isThinking && (
-              <span
-                className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-accent-600 animate-pulse"
-              />
-            )}
-          </summary>
-
-          {/* Thought body */}
-          <div
-            className="px-3 pb-3 pt-2 border-t border-accent-900/20
-                       max-h-52 overflow-y-auto
-                       text-[11px] text-content-muted/70 font-mono
-                       leading-relaxed whitespace-pre-wrap"
-          >
-            {thought || '…'}
-          </div>
-        </details>
-      )}
+      {hasThought && <ThoughtDetails thought={thought} isThinking={isThinking} />}
 
       {/* ── Main answer ───────────────────────────────────────── */}
       {answerBlocks.length > 0 && (
@@ -1549,5 +1555,41 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isStre
       )}
     </div>
     </StreamingCtx.Provider>
+  )
+})
+
+// ----------------------------------------------------------------
+// MarkdownRow — one markdown block of an answer, as a chat row (ChatRows.tsx; specs/chat-renderer-rebuild.md 5.1).
+//
+// The same DOM as one block inside MarkdownRenderer: the answer's top margin on its first block, the think accordion
+// (if any) before it, the cursor after the streaming block. md-cont gives a later block the margins it had as a
+// space-y-4 sibling; md-trim drops the trailing margins that used to collapse into the next sibling (the next row
+// carries them, lib/chatRows.ts). Not trimmed while the cursor follows (the cursor's line kept them inside).
+// ----------------------------------------------------------------
+interface MarkdownRowProps {
+  content:   string
+  first:     boolean
+  streaming: boolean
+  cursor:    boolean
+  thought:   { text: string; isThinking: boolean } | null
+}
+
+export const MarkdownRow = memo(function MarkdownRow({ content, first, streaming, cursor, thought }: MarkdownRowProps) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const components = useMemo(() => buildComponents(), [])
+  return (
+    <div style={first ? { marginTop: '0.6rem' } : undefined}>
+      <StreamingCtx.Provider value={streaming}>
+        <div className="prose-chat selectable">
+          {thought && <ThoughtDetails thought={thought.text} isThinking={thought.isThinking} />}
+          {content && (
+            <div className={cn('space-y-4', !first && 'md-cont', !cursor && 'md-trim')}>
+              <MarkdownBlock content={content} isLast isStreaming={streaming} components={components} />
+            </div>
+          )}
+          {cursor && <span className="cursor-blink" aria-hidden />}
+        </div>
+      </StreamingCtx.Provider>
+    </div>
   )
 })

@@ -44,3 +44,18 @@ export function computeWindow(heights: readonly number[], top: number, viewport:
   }
   return { start, end, padTop: at[start], padBottom: at[n] - at[end] }
 }
+
+/**
+ * How far the rows wholly above `viewTop` (list coordinates) grew, for a batch of new heights by row index. The list
+ * takes this out of its top spacer, so a row above the viewport that is measured, or changes height, moves nothing on
+ * screen and needs no scroll write.
+ */
+export function shiftAbove(sizes: readonly number[], changes: ReadonlyArray<readonly [number, number]>, viewTop: number): number {
+  const sorted = [...changes].sort((a, b) => a[0] - b[0])
+  let y = 0, i = 0, shift = 0
+  for (const [index, h] of sorted) {
+    for (; i < index; i++) y += sizes[i]
+    if (y + sizes[index] <= viewTop) shift += h - sizes[index]
+  }
+  return shift
+}

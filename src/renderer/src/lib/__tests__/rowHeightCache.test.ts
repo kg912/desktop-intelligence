@@ -1,6 +1,6 @@
 // specs/chat-renderer-rebuild.md 5.2: heights by row key, owned outside React; the window is computed from them.
 import { describe, it, expect } from 'vitest'
-import { RowHeightCache, computeWindow } from '../rowHeightCache'
+import { RowHeightCache, computeWindow, shiftAbove } from '../rowHeightCache'
 
 describe('RowHeightCache', () => {
   it('stores heights by key, reports changes, clears', () => {
@@ -34,5 +34,19 @@ describe('computeWindow', () => {
     expect(w.end - w.start).toBeLessThanOrEqual(120)
     expect(w.start * 2).toBeLessThanOrEqual(10_000)
     expect(w.end * 2).toBeGreaterThanOrEqual(10_100)
+  })
+})
+
+describe('shiftAbove', () => {
+  // rows of 100 at list y 0,100,200,300; the viewport top at 250
+  const sizes = [100, 100, 100, 100]
+  it('sums the height changes of rows wholly above the viewport top', () => {
+    expect(shiftAbove(sizes, [[0, 130], [1, 80]], 250)).toBe(10)
+  })
+  it('ignores the row the viewport top is inside, and rows below', () => {
+    expect(shiftAbove(sizes, [[2, 150], [3, 50]], 250)).toBe(0)
+  })
+  it('a row ending exactly at the viewport top is above', () => {
+    expect(shiftAbove(sizes, [[1, 120]], 200)).toBe(20)
   })
 })

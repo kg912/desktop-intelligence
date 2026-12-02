@@ -7,21 +7,15 @@
 
 import { isRunAnswer } from '../../lib/claimsView'
 import { useState, useEffect, useRef, useMemo, memo } from 'react'
-import { Paperclip, Plug, FileText, BookOpen, AlertCircle } from 'lucide-react'
-import { SkillRow, MergedSkillGroup, skillNodeTone } from './SkillRow'
-import type { SkillBlock } from '../../../../shared/skills'
+import { Paperclip } from 'lucide-react'
 import { SkillPills } from './SkillPills'
-import { useSkillVersions } from '../../lib/skillHistory'
-import { isFsTool } from '../../lib/fsToolLabel'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { ClaimLinkedMarkdown } from './ClaimLinks'
 import { StatsBar } from './StatsBar'
 import { CopyMessageButton } from './CopyMessageButton'
 import { messageCopyText } from '../../lib/markdownUtils'
-import { ToolCallNotification, ResultRows, ProviderChip, SearchingIndicator, SearchSynthesis, SearchDetailToggle, CHIP_IN_HEADER } from './ToolCallNotification'
-import { ChatShellBlock, ShellGroup } from './ShellBlock'
-import { isShellTool } from '../../lib/shellResult'
-import { groupBlocks, segmentBlocks, isWebSearchBlock, shellMs } from '../../lib/chatRows'
+import { ToolCallNotification, ResultRows, ProviderChip, SearchSynthesis, SearchDetailToggle, CHIP_IN_HEADER } from './ToolCallNotification'
+import { MessageRows } from './ChatRows'
 import { ChevronIcon } from './ChevronIcon'
 import { cn } from '../../lib/utils'
 import type { GenerationStats, MessageBlock } from '../../../../shared/types'
@@ -108,7 +102,7 @@ function UserBubble({ content, attachments }: { content: string; attachments?: M
  * No Framer Motion — pure CSS animation, zero rAF overhead.
  * No cursor or trailing element — just the word "Working" with the shimmer.
  */
-function WorkingIndicator() {
+export function WorkingIndicator() {
   return (
     <div className="py-0.5">
       <span
@@ -141,6 +135,9 @@ export function ThinkingAccordion({
   expanded?: boolean
   onToggle?: () => void
   onScrollableChange?: (scrollable: boolean) => void
+  /** When the block opened and closed (ms); with both, the label is their difference (survives remounts). */
+  startedAt?: number
+  endedAt?: number
 }) {
   const [localOpen, setLocalOpen] = useState(false)
   const open = expanded !== undefined ? expanded : localOpen
@@ -319,16 +316,19 @@ export function ThinkingAccordion({
 }
 
 // ── StockChartBlock ───────────────────────────────────────────────
-function StockChartBlock({
+/** bare: no bottom margin (a chat row; the next row carries it as its gap). */
+export function StockChartBlock({
   symbol,
   fileUri,
   phase,
   error,
+  bare = false,
 }: {
   symbol:  string
   fileUri: string
   phase:   'loading' | 'ready' | 'error'
   error?:  string
+  bare?:   boolean
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
 
@@ -367,14 +367,14 @@ function StockChartBlock({
 
   if (phase === 'error') {
     return (
-      <div className="mb-2 text-[13px] text-red-400 font-mono">
+      <div className={cn(!bare && 'mb-2', 'text-[13px] text-red-400 font-mono')}>
         Chart unavailable for {symbol}{error ? `: ${error}` : ''}
       </div>
     )
   }
   return (
     <div
-      className="mb-3 rounded-lg overflow-hidden border border-white/[0.07]"
+      className={cn(!bare && 'mb-3', 'rounded-lg overflow-hidden border border-white/[0.07]')}
       style={{ height: 380 }}
       onMouseLeave={() => frameRef.current?.blur()}
     >
@@ -395,7 +395,7 @@ type SearchBlock = Extract<MessageBlock, { type: 'search' }>
 
 // ── MergedSearchGroup ─────────────────────────────────────────────
 // Renders 2+ consecutive done web-search blocks as a single collapsed unit.
-function MergedSearchGroup({
+export function MergedSearchGroup({
   blocks,
   className,
   autoCollapse,
@@ -523,249 +523,6 @@ function MergedSearchGroup({
   )
 }
 
-function RailSegment({
-  blocks,
-  allBlocks,
-  isStreaming,
-}: {
-  blocks: MessageBlock[]
-  allBlocks: MessageBlock[]
-  isStreaming: boolean
-}) {
-  // A trailing live-searching block is excluded from the gutter rail and rendered
-  // as a plain WorkingIndicator below all done nodes.
-  const lastBlock     = blocks[blocks.length - 1]
-  const hasLiveSearch = lastBlock?.type === 'search' && (lastBlock as Extract<MessageBlock, { type: 'search' }>).phase === 'searching'
-  const doneBlocks    = hasLiveSearch ? blocks.slice(0, -1) : blocks
-  const skillVersions = useSkillVersions(doneBlocks.filter((b): b is SkillBlock => b.type === 'skill' && b.phase === 'done'))
-  const groups        = groupBlocks(doneBlocks, skillVersions)
-
-  const [expandedStates, setExpandedStates] = useState<Record<string, boolean>>({})
-  const [scrollableStates, setScrollableStates] = useState<Record<string, boolean>>({})
-
-  return (
-    <div style={{ marginBottom: '0.5rem' }}>
-      {groups.map((group, groupIdx) => {
-        const isLastGroup = groupIdx === groups.length - 1
-
-        // Determine icon type for the gutter node
-        let iconType: 'thinking' | 'web-search' | 'mcp' | 'skill'
-        if (group.kind === 'merged-search') {
-          iconType = 'web-search'
-        } else if (group.kind === 'merged-shell') {
-          iconType = 'mcp'
-        } else if (group.kind === 'merged-skill') {
-          iconType = 'skill'
-        } else if (group.block.type === 'thinking') {
-          iconType = 'thinking'
-        } else if (group.block.type === 'skill') {
-          iconType = 'skill'
-        } else {
-          iconType = isWebSearchBlock(group.block as SearchBlock) ? 'web-search' : 'mcp'
-        }
-
-        // Node circle styles — type-default colours only
-        // Skills: neutral grey like search; amber for unscanned/moderate, red only for blocked or failed (§05).
-        const skillTone = iconType === 'skill'
-          ? skillNodeTone(group.kind === 'merged-skill' ? group.blocks : group.kind === 'single' ? [group.block as SkillBlock] : [])
-          : null
-        const nodeBackground = skillTone === 'red' ? 'rgba(255,82,82,0.12)' : skillTone === 'amber' ? 'rgba(255,152,0,0.1)'
-          : iconType === 'mcp' ? 'rgba(229,57,53,0.08)' : 'rgba(255,255,255,0.06)'
-        const nodeBorder     = skillTone === 'red' ? '0.5px solid rgba(255,82,82,0.45)' : skillTone === 'amber' ? '0.5px solid rgba(255,152,0,0.4)'
-          : iconType === 'mcp' ? '0.5px solid rgba(229,57,53,0.35)' : '0.5px solid rgba(255,255,255,0.15)'
-
-        // Per-block props computed before render to avoid inline complexity
-        const globalLastBlock = group.kind === 'merged-search' || group.kind === 'merged-skill' || group.kind === 'merged-shell'
-          ? group.blocks[group.blocks.length - 1]
-          : group.block
-        const globalIdx    = allBlocks.indexOf(globalLastBlock)
-        const hasNonSearch = allBlocks.slice(globalIdx + 1).some(b => b.type !== 'search')
-        const isActiveThink = group.kind === 'single'
-          && group.block.type === 'thinking'
-          && isStreaming
-          && group.block.id === allBlocks[allBlocks.length - 1].id
-
-        const isThinkingBlock = group.kind === 'single' && group.block.type === 'thinking'
-        const rowKey = group.kind === 'merged-search' || group.kind === 'merged-skill' || group.kind === 'merged-shell' ? group.blocks[0].id : group.block.id
-        const isScrollable = scrollableStates[rowKey] ?? false
-
-        // Compute default expanded state
-        let defaultExpanded = false
-        if (group.kind === 'merged-search') {
-          defaultExpanded = !hasNonSearch
-        } else if (group.kind === 'merged-skill' || group.kind === 'merged-shell') {
-          defaultExpanded = false
-        } else if (group.block.type === 'skill') {
-          defaultExpanded = group.block.phase === 'blocked' || group.block.phase === 'error' // only failures open
-        } else if (group.block.type === 'thinking') {
-          defaultExpanded = isActiveThink
-        } else if (group.block.type === 'search') {
-          const isWebSearch = isWebSearchBlock(group.block as SearchBlock)
-          if (group.block.phase === 'done') {
-            defaultExpanded = isWebSearch ? !hasNonSearch : false
-          } else {
-            defaultExpanded = false
-          }
-        }
-
-        const isExpanded = expandedStates[rowKey] ?? defaultExpanded
-
-        const handleToggle = () => {
-          setExpandedStates(prev => ({
-            ...prev,
-            [rowKey]: !isExpanded
-          }))
-        }
-
-        return (
-          <div key={rowKey} className="flex" style={{ alignItems: 'stretch' }}>
-            {/* Left gutter: 22px wide — icon node at top, connecting line fills height to next block */}
-            <div style={{
-              width: 22,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              flexShrink: 0,
-            }}>
-              <div style={{
-                width: 16,
-                height: 16,
-                borderRadius: '50%',
-                background: nodeBackground,
-                border: nodeBorder,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-                marginTop: 0,
-              }}>
-                {iconType === 'skill' && (
-                  <BookOpen size={9} aria-hidden="true" style={{ color: skillTone === 'red' ? 'rgba(255,82,82,0.95)' : skillTone === 'amber' ? 'rgba(255,183,77,0.9)'
-                    : group.kind === 'single' && skillVersions[group.block.id] === 'removed' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.55)' }} />
-                )}
-                {iconType === 'thinking' && (
-                  <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'rgba(255,255,255,0.3)' }} />
-                )}
-                {iconType === 'web-search' && (
-                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-                    <circle cx="3.5" cy="3.5" r="2.5" stroke="rgba(255,255,255,0.4)" strokeWidth="1"/>
-                    <line x1="5.5" y1="5.5" x2="7.5" y2="7.5" stroke="rgba(255,255,255,0.4)" strokeWidth="1" strokeLinecap="round"/>
-                  </svg>
-                )}
-                {iconType === 'mcp' && (
-                  group.kind === 'single' && group.block.type === 'search' && isFsTool(group.block.toolName)
-                    ? <FileText size={8} style={{ color: 'rgba(229,57,53,0.7)' }} />
-                    : <Plug size={8} style={{ color: 'rgba(229,57,53,0.7)' }} />
-                )}
-              </div>
-              {/* Connecting line from bottom of this icon to top of next block */}
-              {!isLastGroup ? (
-                <div style={{ width: 1, flex: 1, minHeight: 8, background: 'rgba(255,255,255,0.1)' }} />
-              ) : isExpanded ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, width: '100%' }}>
-                  <div style={{ width: 1, flex: 1, background: 'rgba(255,255,255,0.1)' }} />
-                  <div style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: iconType === 'mcp' ? 'rgba(229,57,53,0.2)' : 'rgba(255,255,255,0.1)',
-                    flexShrink: 0,
-                    marginTop: 0,
-                    marginBottom: 2
-                  }} />
-                </div>
-              ) : null}
-            </div>
-            {/* Right body: block content sits flush with the icon */}
-            <div
-              style={{
-                flex: 1,
-                paddingLeft: 8,
-                paddingTop: 2,
-                minWidth: 0,
-                paddingBottom: (isLastGroup && isExpanded && isThinkingBlock && isScrollable && !isStreaming)
-                  ? 2
-                  : ((isLastGroup && !isExpanded) ? 6 : 14)
-              }}
-            >
-              {group.kind === 'merged-search' && (
-                <MergedSearchGroup
-                  blocks={group.blocks}
-                  autoCollapse={hasNonSearch}
-                  className="mb-0"
-                  expanded={isExpanded}
-                  onToggle={handleToggle}
-                />
-              )}
-              {group.kind === 'single' && group.block.type === 'thinking' && (
-                <ThinkingAccordion
-                  content={group.block.content}
-                  isStreaming={isActiveThink}
-                  className="mb-0"
-                  expanded={isExpanded}
-                  onToggle={handleToggle}
-                  onScrollableChange={(scrollable) => {
-                    if (scrollableStates[rowKey] !== scrollable) {
-                      setScrollableStates(prev => ({
-                        ...prev,
-                        [rowKey]: scrollable
-                      }))
-                    }
-                  }}
-                />
-              )}
-              {group.kind === 'single' && group.block.type === 'skill' && <SkillRow block={group.block} expanded={isExpanded} onToggle={handleToggle} />}
-              {group.kind === 'merged-skill' && <MergedSkillGroup blocks={group.blocks} expanded={isExpanded} onToggle={handleToggle} />}
-              {group.kind === 'merged-shell' && (
-                <ShellGroup count={group.blocks.length} totalMs={group.blocks.reduce((n, b) => n + shellMs(b), 0)}>
-                  {group.blocks.map((b) => <ChatShellBlock key={b.id} block={b} />)}
-                </ShellGroup>
-              )}
-              {group.kind === 'single' && group.block.type === 'search' && isShellTool(group.block.toolName) && <ChatShellBlock block={group.block} />}
-              {group.kind === 'single' && group.block.type === 'search' && !isShellTool(group.block.toolName) && (
-                <ToolCallNotification
-                  phase={group.block.phase}
-                  query={group.block.query}
-                  toolName={group.block.toolName}
-                  results={group.block.results}
-                  error={group.block.error}
-                  formattedContent={group.block.formattedContent}
-                  toolArgs={group.block.toolArgs}
-                  toolImages={group.block.toolImages}
-                  toolDiff={group.block.toolDiff}
-                  provider={group.block.provider}
-                  mode={group.block.mode}
-                  contentMode={group.block.contentMode}
-                  searchTimeMs={group.block.searchTimeMs}
-                  costDollars={group.block.costDollars}
-                  synthesis={group.block.synthesis}
-                  sentToModel={group.block.sentToModel}
-                  autoCollapse={hasNonSearch}
-                  className="mb-0"
-                  expanded={isExpanded}
-                  onToggle={handleToggle}
-                />
-              )}
-            </div>
-          </div>
-        )
-      })}
-      {/* Live search: no gutter node — plain WorkingIndicator aligned with the body column */}
-      {hasLiveSearch && (
-        <div style={{ paddingLeft: 30 }}>
-          {(() => {
-            // Web search with a provider (new blocks): Working + provider chip + elapsed timer.
-            const live = lastBlock as SearchBlock
-            return live.provider && isWebSearchBlock(live)
-              ? <SearchingIndicator key={live.id} provider={live.provider} mode={live.mode} />
-              : <WorkingIndicator />
-          })()}
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ── Assistant bubble ─────────────────────────────────────────────
 interface AssistantBubbleProps {
   content:     string
@@ -776,17 +533,13 @@ interface AssistantBubbleProps {
   error:       string | null
   toolCall?:     Message['toolCall']
   liveToolCall?: Message['liveToolCall']
-  blocks?:       Message['blocks']
 }
 
 function AssistantBubble({
-  content, isThinking, isStreaming, isSearching, stats, error, toolCall, liveToolCall, blocks
+  content, isThinking, isStreaming, isSearching, stats, error, toolCall, liveToolCall
 }: AssistantBubbleProps) {
-  const hasBlocks = blocks && blocks.length > 0
-  const copyText = useMemo(() => messageCopyText(content, blocks), [content, blocks])
-  const showCopy = stats === null && !isThinking && !isStreaming && !isSearching && !error
-    && !blocks?.some(b => b.type === 'answer' && b.isStreaming)
-    && copyText.trim().length > 0
+  const copyText = useMemo(() => messageCopyText(content), [content])
+  const showCopy = stats === null && !isThinking && !isStreaming && !isSearching && !error && copyText.trim().length > 0
 
   return (
     <div className="flex">
@@ -794,92 +547,8 @@ function AssistantBubble({
           message text stays left-aligned with the rest of the chat column.     */}
       <div className="flex-1 min-w-0 pb-1 pl-9">
 
-        {hasBlocks ? (
-          /* ── v2.1 block-based render path ─────────────────────── */
-          <>
-            {(() => {
-              const segments = segmentBlocks(blocks)
-              return segments.map((seg, si) => {
-                if (seg.kind === 'rail') {
-                  return (
-                    <RailSegment
-                      key={`rail-${si}`}
-                      blocks={seg.blocks}
-                      allBlocks={blocks}
-                      isStreaming={isStreaming}
-                    />
-                  )
-                }
-                if (seg.kind === 'pane') {
-                  const block = seg.block
-                  if (block.type === 'stock_chart') {
-                    return (
-                      <StockChartBlock
-                        key={block.id}
-                        symbol={block.symbol}
-                        fileUri={block.fileUri}
-                        phase={block.phase}
-                        error={block.error}
-                      />
-                    )
-                  }
-                  if (block.type === 'notice') {
-                    // Why the turn ended early (end payload notice): one muted line under the partial answer.
-                    return (
-                      <div key={block.id} role="status" data-end-reason={block.endReason} className="flex items-start gap-1.5 text-xs text-content-muted" style={{ marginTop: '0.25rem', marginBottom: '0.6rem' }}>
-                        <AlertCircle size={12} className="text-accent-500 shrink-0" style={{ marginTop: 2 }} />
-                        <span>{block.text}</span>
-                      </div>
-                    )
-                  }
-                  if (block.type === 'answer') {
-                    return (
-                      <div key={block.id} style={{ marginTop: '0.6rem', marginBottom: '0.8rem' }}>
-                        <MarkdownRenderer
-                          content={block.content}
-                          isStreaming={block.isStreaming}
-                        />
-                      </div>
-                    )
-                  }
-                  return null
-                }
-                return null
-              })
-            })()}
-
-            {/* Working: pre-first-token — covers both empty blocks and when only
-                a searching block is present (tool fired before first think token) */}
-            {isThinking && !blocks.some(b => b.type === 'thinking' || b.type === 'answer') && <WorkingIndicator />}
-
-            {/* Working: post-gap — streaming, no answer yet, and the last block is
-                idle. "Idle" means: a done search, OR a done thinking block
-                (i.e. NOT the last block which ThinkingAccordion marks as active).
-                Active searches already render Working via ToolCallNotification.
-                Active thinking renders Reasoning via ThinkingAccordion. */}
-            {(() => {
-              // Show Working when the model is active but nothing is currently
-              // rendering as a loading state. Two entry conditions:
-              // (a) isStreaming=true: chunks are flowing but we're between blocks
-              // (b) isStreaming=false but isSearching=false and last block is a
-              //     done search: tool fired before any answer tokens so isStreaming
-              //     never flipped true, but model is still running
-              const active = isStreaming || (!isStreaming && !isThinking && !isSearching && hasBlocks)
-              // A finished turn (stats or an error recorded) is never "working", e.g. a skill row with no answer.
-              if (!active || stats || error) return null
-              if (blocks.some(b => b.type === 'answer')) return null
-              if (blocks.length === 0) return null
-              const last = blocks[blocks.length - 1]
-              // Active search: ToolCallNotification already shows Working
-              if (last.type === 'search' && last.phase === 'searching') return null
-              // Active thinking: ThinkingAccordion already shows Reasoning
-              if (last.type === 'thinking') return null
-              // A skill being read already shimmers "Reading X skill"
-              if (last.type === 'skill' && last.phase === 'loading') return null
-              return <WorkingIndicator />
-            })()}
-          </>
-        ) : (
+        {/* Legacy flat-field render path (old messages without blocks; block messages render as rows, ChatRows.tsx) */}
+        {(
           /* ── Legacy flat-field render path (old messages / fallback) ── */
           <>
             {/* Tool call notification */}
@@ -920,7 +589,7 @@ function AssistantBubble({
         {/* Stats bar */}
         <StatsBar
           isThinking={isThinking}
-          isStreaming={isStreaming && (hasBlocks ? blocks.some(b => b.type === 'answer' && b.isStreaming) : !!content)}
+          isStreaming={isStreaming && !!content}
           stats={stats}
         />
       </div>
@@ -951,6 +620,10 @@ export const MessageBubble = memo(function MessageBubble({ message }: MessageBub
     return <ModeDivider label={message.content} />
   }
 
+  if (message.role === 'assistant' && message.blocks && message.blocks.length > 0) {
+    return <MessageRows message={message} />
+  }
+
   return (
     <div>
       {message.role === 'user'
@@ -965,7 +638,6 @@ export const MessageBubble = memo(function MessageBubble({ message }: MessageBub
             error={message.error}
             toolCall={message.toolCall}
             liveToolCall={message.liveToolCall}
-            blocks={message.blocks}
           />
         )
       }

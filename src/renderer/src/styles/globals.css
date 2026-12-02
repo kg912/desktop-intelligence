@@ -667,3 +667,18 @@
   .shell-accordion, .shell-chevron, .shell-chip { transition: none; }
   .shell-pane-in, .shell-pane-out { animation: none; }
 }
+
+/* Chat list (specs/chat-renderer-rebuild.md 5.8): the message column keeps half the old side gutters. The gutter on
+   each side used to be half of (container − 55rem); now it is half of that. At 55rem or less nothing changes. */
+.chat-column { width: 100%; max-width: calc((100% + 55rem) / 2); margin-inline: auto; }
+
+/* Chat rows (5.1): each assistant row is its own block formatting context; the margins that collapsed between the
+   old bubble's children arrive as the row's gap (lib/chatRows.ts). In an answer split into rows, a later block gets
+   its old space-y-4 sibling margins (md-cont), and every block drops the trailing margins along its last-child chain
+   (md-trim): they used to collapse into the next sibling's equal or larger margin, which the next row now carries. */
+.chat-row-body { display: flow-root; }
+.md-cont > :first-child { margin-top: 1rem; margin-bottom: 0; }
+.md-trim > :last-child,
+.md-trim > :last-child > :last-child,
+.md-trim > :last-child > :last-child > :last-child,
+.md-trim > :last-child > :last-child > :last-child > :last-child { margin-bottom: 0; }

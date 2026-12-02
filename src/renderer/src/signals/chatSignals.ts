@@ -15,6 +15,7 @@
 import { signal, computed } from '@preact/signals-react'
 import type { Message } from '../components/chat/MessageBubble'
 import type { MessageBlock, GenerationStats } from '../../../shared/types'
+import { buildRows, type Row, type VersionState } from '../lib/chatRows'
 
 // ── Immutable history — append-only, never mutated during streaming ───────────
 // Each element is a finalised Message (stream ended or user turn).
@@ -40,4 +41,16 @@ export const isStreamingSignal = signal<boolean>(false)
 export const allMessages = computed<Message[]>(() => {
   const sm = streamingMessage.value
   return sm ? [...completedMessages.value, sm] : completedMessages.value
+})
+
+// ── Skill versions of the list's loaded skill rows (ChatArea looks them up; rows read them as data) ────────────────
+export const skillVersionsSignal = signal<Record<string, VersionState>>({})
+
+// ── Derived: the chat list's rows (specs/chat-renderer-rebuild.md 5.7) ─────────────────────────────────────────────
+// One computed over the message signals. Completed messages' rows are cached by message; the streaming message's
+// unchanged rows keep their identity from the previous result, so only its tail re-renders per frame.
+let lastRows: Row[] = []
+export const chatRows = computed<Row[]>(() => {
+  lastRows = buildRows(completedMessages.value, streamingMessage.value, skillVersionsSignal.value, lastRows)
+  return lastRows
 })
