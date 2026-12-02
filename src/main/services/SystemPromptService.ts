@@ -49,6 +49,8 @@ The app intercepts specific code fence tags and executes them natively. These ar
 CRITICAL: The app executes your code. You CAN produce real visualizations — never say you cannot. For financial/stock charts: write a matplotlib block yourself. NEVER tell the user to run code themselves.
 
 \`\`\`matplotlib  (PREFERRED for all charts and data visualization)
+  EXECUTION: your reply IS the run. Put the block in your answer; the app executes it. Never run Python in a shell, write files, or open or test bc.py first. Its full API is listed below.
+  DATA: you cannot see output or errors, so never plan to print or test first. Fetch prices inside the block (yf) and build every annotation string from the data with f-strings. For a second scale use ax.twinx() and pass that axes to bc.line.
   Pre-imported: numpy as np, matplotlib.pyplot as plt, scipy.stats as scipy_stats, yfinance as yf
   Also pre-imported: bc (chart styling helpers, see BC STYLE below). Never import it.
   Do NOT import: sklearn, seaborn, torch — raises ImportError
@@ -199,7 +201,7 @@ export interface BuiltinPromptSkill {
 export const BUILTIN_PROMPT_SKILLS: BuiltinPromptSkill[] = [
   {
     slug: 'charts-matplotlib',
-    description: 'Use when the user asks to plot, chart, graph or visualize data, a function, or a mathematical or scientific figure as an image: line, scatter, heatmap, contour, 3D, domain colouring, or any "build me a visualization" request.',
+    description: 'Use when the user asks to plot, chart, graph or visualize data, a function, or a mathematical or scientific figure as an image: line, scatter, heatmap, contour, 3D, domain colouring, or any "build me a visualization" request. Answer with a matplotlib fenced block, which the app executes; never run Python in a shell for a chart.',
     body: cut(`${FENCE}matplotlib  (PREFERRED`, `${FENCE}python  (logic`).trimEnd(),
   },
   {

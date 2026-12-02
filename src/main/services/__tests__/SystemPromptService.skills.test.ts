@@ -46,7 +46,7 @@ describe('prompt split', () => {
   })
 
   it('CORE is less than half of BASE', () => {
-    expect(BASE_SYSTEM_PROMPT.length).toBe(12538)
+    expect(BASE_SYSTEM_PROMPT.length).toBe(12969)
     expect(CORE_SYSTEM_PROMPT.length).toBeLessThan(BASE_SYSTEM_PROMPT.length / 2)
   })
 
@@ -89,7 +89,7 @@ describe('prompt split', () => {
 
   it('built-in descriptions name the nouns a user types (SKILLS_SPEC_V2 §04)', () => {
     const d = Object.fromEntries(BUILTIN_PROMPT_SKILLS.map((s) => [s.slug, s.description]))
-    expect(d['charts-matplotlib']).toBe('Use when the user asks to plot, chart, graph or visualize data, a function, or a mathematical or scientific figure as an image: line, scatter, heatmap, contour, 3D, domain colouring, or any "build me a visualization" request.')
+    expect(d['charts-matplotlib']).toBe('Use when the user asks to plot, chart, graph or visualize data, a function, or a mathematical or scientific figure as an image: line, scatter, heatmap, contour, 3D, domain colouring, or any "build me a visualization" request. Answer with a matplotlib fenced block, which the app executes; never run Python in a shell for a chart.')
     expect(d['charts-echarts']).toBe('Use for a simple bar or pie chart drawn as an echarts block.') // the body allows bar and pie only
     expect(d['diagrams-mermaid']).toBe('Use when the user asks for a flowchart, sequence diagram, ER diagram, state machine, Gantt chart, mind map or architecture diagram.')
     expect(d['graphics-svg']).toBe('Use when the user asks for an illustration, icon, logo-style mark or other drawing delivered as inline SVG.')
