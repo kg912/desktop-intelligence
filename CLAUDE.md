@@ -176,6 +176,12 @@ Every request gets its own `AbortController` linked to the turn's controller, so
 internal abort (text tool call, repetition detector, idle timer) ends one request, not
 the whole turn.
 
+### Chat list — `ChatArea.tsx` (`specs/chat-renderer-rebuild.md`)
+
+Flat rows (`lib/chatRows.ts`, one `chatRows` computed) windowed in normal flow; heights in a per-chat `RowHeightCache`;
+`scrollController` is the only scroll writer. Expansion lives in `lib/uiState.ts`, not in components. Motion is
+`useMotionBody` (WAAPI); collapsed bodies are not in the DOM. Gates: `smoke:chat-scroll -- --parity`, `smoke:shell-motion`.
+
 ### Loop budgets — `src/main/services/streamPolicy.ts`
 
 | Constant | Value | Meaning |
@@ -414,7 +420,7 @@ Rules:
 | `npm run test:sidecar:setup` | create the Python venv |
 | `npm run replay` | replay a recorded multi-agent run |
 
-268 test files. Vitest 4, `isolate: true`, `.ts` → node, `.tsx` → jsdom.
+311 test files. Vitest 4, `isolate: true`, `.ts` → node, `.tsx` → jsdom.
 
 **Known standing state:** main-process `typecheck` is clean; the **renderer tsc has 64
 pre-existing errors** (`tsconfig.web.json`). Do not report those as regressions, and do
@@ -427,7 +433,7 @@ switch; expected).
 
 ## 15. DIAGNOSTICS
 
-The old hnswlib sentinel logs are gone with hnswlib. What the code actually emits:
+What the code emits:
 
 ```
 [ChatService] Max search loops: N (read from settings)
@@ -463,7 +469,6 @@ Recorded so the next session does not re-derive it or mistake it for a bug:
 - **Agent shell v3 is in** (§8; `specs/research/agent-shell-v3-closeout.md`).
 - **`CHANGELOG.md` is stale** — last entry `3.0.0-beta-81`, 2026-10-03.
 - **`AGENTS.md` is a one-line pointer to this file.** Keep it that way.
-- **`progress.md` is 645 lines / 1.1 MB.** Bounded reads only. §0.
 - **`fs_read` refuses binary files** and caps at 20 MB; `fs_grep` skips files over 2 MB.
   Perf traces (26–35 MB) cannot be read with the file tools.
 - **Dev build and installed app share `~/.di-vm`** but use different data folders, so
@@ -518,4 +523,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-01 | Version: 3.4.136 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-02 | Version: 3.4.144 | Maintained by: the agent — update this on every session*
