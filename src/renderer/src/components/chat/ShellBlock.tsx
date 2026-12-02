@@ -69,7 +69,7 @@ export function ShellBlock({ model: m, footer, initialOpen = false, persistKey }
         <ChevronRight className={`${acc.chevronClass} w-3 h-3 flex-none text-white/25`} />
       </button>
       {acc.mounted && (
-        <div className={acc.bodyClass}>
+        <div ref={acc.bodyRef} className={acc.bodyClass}>
           <div>
             <div className="mt-1.5 rounded-lg overflow-hidden bg-[#0f0f0f]" style={{ border: HAIR }}>
               <section data-testid="shell-command">
@@ -111,7 +111,7 @@ export function ShellGroup({ count, totalMs, children, persistKey }: { count: nu
         <span className="font-mono text-[12px] leading-none text-white/25">{acc.open ? 'hide' : 'show'}</span>
         <ChevronRight className={`${acc.chevronClass} w-3 h-3 text-white/25`} />
       </button>
-      {acc.mounted && <div className={acc.bodyClass}><div className="space-y-2 pt-2">{children}</div></div>}
+      {acc.mounted && <div ref={acc.bodyRef} className={acc.bodyClass}><div className="space-y-2 pt-2">{children}</div></div>}
     </div>
   )
 }

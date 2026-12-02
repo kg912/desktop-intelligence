@@ -7,7 +7,7 @@
 
 import { isRunAnswer } from '../../lib/claimsView'
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo } from 'react'
-import { prefersReducedMotion } from '../../hooks/useAccordion'
+import { prefersReducedMotion, useMotionBody } from '../../hooks/useAccordion'
 import { Paperclip } from 'lucide-react'
 import { SkillPills } from './SkillPills'
 import { MarkdownRenderer } from './MarkdownRenderer'
@@ -402,6 +402,7 @@ export function MergedSearchGroup({
 }) {
   const [localExpanded, setLocalExpanded] = useState(true)
   const expanded = propExpanded !== undefined ? propExpanded : localExpanded
+  const body = useMotionBody(expanded, 6)  // collapsed, the inner div's 6 px top padding stays (as before)
   const totalResults = blocks.reduce((sum, b) => sum + (b.results?.length ?? 0), 0)
   // Per search: which detail toggles are open (all collapsed by default).
   const [open, setOpen] = useState<Record<string, { syn?: boolean; sent?: boolean }>>({})
@@ -469,8 +470,9 @@ export function MergedSearchGroup({
       )}
       </div>
 
-      <div className={cn('accordion-body', expanded && 'open')}>
+      <div ref={body.ref} className={cn('accordion-body', expanded && 'open')}>
         <div style={{ overflow: 'hidden', paddingTop: 6 }}>
+          {body.mounted && (<>
           <div className="mt-0.5 flex flex-col gap-0">
             {blocks.map((b, idx) => {
               const d = details[idx]
@@ -509,6 +511,7 @@ export function MergedSearchGroup({
               )
             })}
           </div>
+          </>)}
         </div>
       </div>
     </div>

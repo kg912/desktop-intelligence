@@ -11,6 +11,7 @@ import { createUiState } from '../../lib/uiState'
 import { RowHeightCache, computeWindow, shiftAbove } from '../../lib/rowHeightCache'
 import { estimateRowSize, MAX_MOUNTED_ROWS } from '../../lib/estimateRowSize'
 import { createScrollController, type ScrollIntent } from '../../lib/scrollController'
+import { motionGate } from '../../lib/motionGate'
 import type { SkillBlock } from '../../../../shared/skills'
 import type { Message } from '../chat/MessageBubble'
 import { EmptyState } from './EmptyState'
@@ -144,11 +145,25 @@ function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, top
     if (fresh.length && applyHeights(fresh)) rerender()
   })
   // Later changes (an image decoded, a block expanded) arrive through one ResizeObserver, also before paint.
+  const held = useRef(new Map<string, number>()).current
+  const waiting = useRef<(() => void) | null>(null)
+  useEffect(() => () => waiting.current?.(), [])
   const rowObserver = useMemo(() => typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
     const measured: Array<[string, number]> = []
     for (const e of entries) {
       const key = (e.target as HTMLElement).dataset.rowKey
       if (key !== undefined) measured.push([key, e.borderBoxSize?.[0]?.blockSize ?? (e.target as HTMLElement).getBoundingClientRect().height])
+    }
+    // While an accordion animates, hold the heights and apply them once when it ends (no re-layout per frame).
+    if (motionGate.active) {
+      for (const [k, h] of measured) held.set(k, h)
+      if (!waiting.current) waiting.current = motionGate.whenIdle(() => {
+        waiting.current = null
+        const all = [...held]
+        held.clear()
+        if (applyRef.current(all)) { rerender(); schedule() }
+      })
+      return
     }
     if (!applyRef.current(measured)) return
     flushSync(rerender)

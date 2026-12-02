@@ -92,19 +92,6 @@
     animation: text-shimmer 2s ease-in-out infinite;
   }
 
-  /* Accordion slide — body always stays mounted; .open expands it */
-  .accordion-body {
-    display: grid;
-    grid-template-rows: 0fr;
-    transition:
-      grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 0.22s ease;
-    opacity: 0;
-  }
-  .accordion-body.open {
-    grid-template-rows: 1fr;
-    opacity: 1;
-  }
 }
 
 /* ----------------------------------------------------------------
@@ -643,19 +630,12 @@
 }
 .ui-check:focus-visible { outline: 1px solid rgba(229,57,53,.35); outline-offset: 2px; }
 
-/* Agent shell v3 (specs/agent-shell-v3.md V12): the shell block's motion. Height and opacity animate together (the
-   .accordion-body technique, own class so other blocks keep theirs); the chevron turns; chips cross-fade; the pane
-   slides 16 px and fades. useAccordion keeps the body mounted until the close finishes. */
-.shell-accordion {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 220ms ease;
-}
-.shell-accordion.open { grid-template-rows: 1fr; opacity: 1; }
-.shell-accordion > * { min-height: 0; overflow: hidden; }
+/* Expand/collapse motion (specs/chat-renderer-rebuild.md 5.6, durations from specs/agent-shell-v3.md V12): the body
+   of a shell block or group, search group or tool row is a contained wrapper whose height and opacity useMotionBody
+   animates with the Web Animations API (280 ms and 220 ms); the body is not in the DOM while collapsed. The chevron
+   turns; chips cross-fade; the pane slides 16 px and fades. */
+.shell-accordion,
+.accordion-body { contain: layout paint style; }
 .shell-chevron { transition: transform 150ms ease; }
 .shell-chevron.open { transform: rotate(90deg); }
 .shell-chip { transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease; }
@@ -664,7 +644,7 @@
 .shell-pane-in { animation: shell-pane-in 180ms ease-out both; }
 .shell-pane-out { animation: shell-pane-out 140ms ease-in both; }
 @media (prefers-reduced-motion: reduce) {
-  .shell-accordion, .shell-chevron, .shell-chip { transition: none; }
+  .shell-chevron, .shell-chip { transition: none; }
   .shell-pane-in, .shell-pane-out { animation: none; }
 }
 

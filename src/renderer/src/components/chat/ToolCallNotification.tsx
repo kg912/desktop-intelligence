@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useMotionBody } from '../../hooks/useAccordion'
 import { FileText, FilePen, Search, FolderOpen, FolderLock, Globe, SquareTerminal } from 'lucide-react'
 import { DiffView } from './DiffView'
 import { fsToolLabel, isLabelledTool, type FsPillIcon } from '../../lib/fsToolLabel'
@@ -296,16 +297,8 @@ export function ToolCallNotification({
   // MCP tools: collapsed by default — header shows server·tool summary.
   const [localExpanded, setLocalExpanded] = useState(webSearch)
   const expanded = propExpanded !== undefined ? propExpanded : localExpanded
-  // File-pill body stays mounted ~300 ms after collapse so the .accordion-body
-  // close transition (0.28s) animates real content instead of an empty box.
-  const [bodyMounted, setBodyMounted] = useState(expanded)
-  const showBody = expanded || bodyMounted
-  useEffect(() => {
-    if (expanded) { setBodyMounted(true); return }
-    if (!bodyMounted) return
-    const t = setTimeout(() => setBodyMounted(false), 300)
-    return () => clearTimeout(t)
-  }, [expanded, bodyMounted])
+  // The body is in the DOM while open or closing (useMotionBody animates it; specs/chat-renderer-rebuild.md 5.6).
+  const body = useMotionBody(expanded, 6)  // collapsed, the inner div's 6 px top padding stays (as before)
 
   const handleToggle = () => {
     if (onToggle) {
@@ -385,12 +378,14 @@ export function ToolCallNotification({
           </span>
         </button>
 
-        <div className={cn('accordion-body', expanded && 'open')}>
+        <div ref={body.ref} className={cn('accordion-body', expanded && 'open')}>
           <div style={{ overflow: 'hidden', paddingTop: 6 }}>
+            {body.mounted && (<>
             <SearchSynthesis synthesis={synthesis} />
             <SearchResult query={label} results={results} isFirst />
             <SearchMetaRows provider={provider} mode={mode} contentMode={contentMode} searchTimeMs={searchTimeMs}
               costDollars={costDollars} count={results.length} sent={sentToModel ?? formattedContent} />
+            </>)}
           </div>
         </div>
       </div>
@@ -423,14 +418,16 @@ export function ToolCallNotification({
           )}
           <ChevronIcon open={expanded} className="text-white/20 group-hover/fs:text-white/35 transition-colors duration-150" />
         </button>
-        <div className={cn('accordion-body', expanded && 'open')}>
+        <div ref={body.ref} className={cn('accordion-body', expanded && 'open')}>
           <div style={{ overflow: 'hidden', paddingTop: 6 }}>
-            {showBody && isEdit && toolDiff && <DiffView diff={toolDiff} maxHeight={320} />}
-            {showBody && !isEdit && hasText && (
+            {body.mounted && (<>
+            {isEdit && toolDiff && <DiffView diff={toolDiff} maxHeight={320} />}
+            {!isEdit && hasText && (
               <pre className="font-mono text-[11px] text-white/30 leading-relaxed whitespace-pre-wrap break-all overflow-x-auto max-h-48 overflow-y-auto">
                 {formattedContent}
               </pre>
             )}
+            </>)}
           </div>
         </div>
       </div>
@@ -466,8 +463,9 @@ export function ToolCallNotification({
       </button>
 
       {/* Expanded body */}
-      <div className={cn('accordion-body', expanded && 'open')}>
+      <div ref={body.ref} className={cn('accordion-body', expanded && 'open')}>
         <div style={{ overflow: 'hidden', paddingTop: 6 }}>
+          {body.mounted && (<>
           <div className="mt-1 flex flex-col gap-0">
 
             {/* Arguments */}
@@ -518,6 +516,7 @@ export function ToolCallNotification({
             )}
 
           </div>
+          </>)}
         </div>
       </div>
     </div>

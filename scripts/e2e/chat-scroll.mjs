@@ -6,7 +6,9 @@
  * `vite --config vite.preview.config.ts`. Zero dependencies (Node's fetch and WebSocket). Style of shell-motion.mjs.
  *
  *   node scripts/e2e/chat-scroll.mjs                    → JSON with every measurement and pass/fail; exit 1 on a fail
- *   node scripts/e2e/chat-scroll.mjs --parity           → also compare the layout fingerprint with the baseline (1 px)
+ *   node scripts/e2e/chat-scroll.mjs --parity           → also compare the layout fingerprint with the baseline (1 px;
+ *                                                         anchors the reader can see: a collapsed body's clipped content
+ *                                                         is not one)
  *   node scripts/e2e/chat-scroll.mjs --write-baseline   → write chat-scroll.baseline.json (results and fingerprint)
  *   node scripts/e2e/chat-scroll.mjs --parity --dump f  → also write every result, fingerprint included, to f
  *
@@ -125,8 +127,13 @@ const FINGERPRINT = `
     shell: () => s.querySelectorAll('[data-testid="shell-block"], [data-testid="shell-group"]'),
     user: () => s.querySelectorAll('.prose-user'),
   }
+  /** Seen by the reader: not inside a fully transparent ancestor, nor clipped away by an overflow-hidden one. */
+  const visible = (el, r) => { for (let a = el.parentElement; a && a !== s; a = a.parentElement) { const cs = getComputedStyle(a)
+      if (Number(cs.opacity) === 0) return false
+      if (cs.overflow !== 'visible' || cs.contain.includes('paint')) { const b = a.getBoundingClientRect(); if (r.bottom <= b.top + 0.5 || r.top >= b.bottom - 0.5) return false } }
+    return true }
   const collect = () => { const o = s.getBoundingClientRect()
-    for (const [k, q] of Object.entries(kinds)) for (const el of q()) { const r = el.getBoundingClientRect(); if (!r.width && !r.height) continue
+    for (const [k, q] of Object.entries(kinds)) for (const el of q()) { const r = el.getBoundingClientRect(); if ((!r.width && !r.height) || !visible(el, r)) continue
       const v = [r.left - o.left, r.top - o.top + s.scrollTop, r.width, r.height].map((n) => Math.round(n * 10) / 10)
       out.set(k + ':' + Math.round(v[1]) + ':' + Math.round(v[0]) + ':' + Math.round(v[2]), [k, ...v]) } }
   s.scrollTop = 0; await settle(10)
