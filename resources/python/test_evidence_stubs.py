@@ -37,7 +37,8 @@ def test_read_and_grep_evidence():
     assert s.evidence_tool("grep_evidence", '{"pattern": "[unclosed"}', store) == "No match for [unclosed."  # bad regex → literal
 
 
-def test_only_the_last_round_stays_in_full_and_older_snippets_still_verify():
+def test_under_60_percent_every_result_stays_in_full_and_snippets_verify():
+    """H1 replaces Phase 6's "consumed" rule: with room in the window, no result is stubbed."""
     calls = iter([tool_call("call_a", "/a"), tool_call("call_b", "/b"),
                   {"content": "Flights take 1 h 20 [c1]; the IZBAN train runs every 30 minutes [c2].\n\n```claims\n"
                               + json.dumps([{"id": "c1", "claim": "flights 1 h 20", "snippets": ["S1.1"]},
@@ -47,14 +48,46 @@ def test_only_the_last_round_stays_in_full_and_older_snippets_still_verify():
                              tool_result=lambda n: (BRAVE, RAIL)[n - 1])
     last = fake.of("worker")[-1]["messages"]
     tools = [m["content"] for m in last if m["role"] == "tool"]
-    assert tools[0].startswith("[callId: call_a] fs__read_file") and "use read_evidence" in tools[0]  # consumed: stubbed
+    assert tools[0].startswith("[callId: call_a]\n[S1.1] Istanbul to Nevsehir flights")  # not stubbed
     assert tools[1] == "[callId: call_b]\n[S2.1] Izmir rail\nhttps://c.example/z\nThe IZBAN train runs every 30 minutes to Selcuk."
     [result] = events(run, "reflection_result")
-    assert result["passed"] and result["claimStatuses"] == {"c1": "verified", "c2": "verified"}  # a never-re-read stub still cites
-    assert run.evidence["1.1"]["call_a"]["result"] == BRAVE  # the store keeps it in full
-    # The evidence tools are offered, and the system prompt says how to use them.
+    assert result["passed"] and result["claimStatuses"] == {"c1": "verified", "c2": "verified"}
+    assert not events(run, "context_compacted")
+    # The evidence tools are offered, and the system prompt says when results become stubs.
     assert {"read_evidence", "grep_evidence"} <= {t["name"] for t in fake.of("worker")[0]["tools"]}
-    assert "read_evidence" in fake.of("worker")[0]["messages"][0]["content"]
+    assert "nears the model's context window" in fake.of("worker")[0]["messages"][0]["content"]
+
+
+BIG_FILES = {n: f"file {n} " + "".join(f"line {i} of file {n}\n" for i in range(1200)) for n in (1, 2, 3)}
+
+
+def test_a1_three_large_reads_are_all_in_full_in_the_next_request():
+    """A1: a worker that reads the README and two other large files has all three in full in its next request."""
+    calls = iter([tool_call("call_r", "/Users/you/project/README.md"), tool_call("call_f", "/Users/you/project/FEATURES.md"),
+                  tool_call("call_i", "/Users/you/project/INSTALLATION.md"), {"content": "All three read." + "\n\n```claims\n[]\n```"}])
+    run, fake = run_one_step(lambda role, body: {"content": '{"score": 5, "reason": "ok", "issues": []}'} if role == "judge"
+                             else next(calls) if role == "worker" else {"content": "done [1.1]"},
+                             tool_result=lambda n: BIG_FILES[n])
+    answer_request = fake.of("worker")[3]["messages"]
+    shown = "\n".join(str(m["content"]) for m in answer_request if m["role"] == "tool")
+    assert all(text in shown for text in BIG_FILES.values())
+    assert not any(c["function"]["name"] == "read_evidence" for r in fake.of("worker") for m in r["messages"] for c in m.get("tool_calls") or [])
+
+
+def test_a2_over_60_percent_of_a_small_window_stubs_oldest_keeps_last_3_rounds_and_fits():
+    """A2: above 60 % of a deliberately small window the oldest results are stubbed, the last 3 rounds are not."""
+    paths = ["/a", "/b", "/c", "/d", "/e"]
+    calls = iter([tool_call(f"call_{i}", p) for i, p in enumerate(paths)] + [{"content": "Done.\n\n```claims\n[]\n```"}])
+    run, fake = run_one_step(lambda role, body: {"content": '{"score": 5, "reason": "ok", "issues": []}'} if role == "judge"
+                             else next(calls) if role == "worker" else {"content": "done [1.1]"},
+                             tool_result=lambda n: BIG_FILES[1].replace("file 1", f"file {n}"),
+                             request={"pricing": {"m/w": s.Pricing(prompt=0, completion=0, contextLength=40_000)}})
+    last = fake.of("worker")[-1]["messages"]
+    tools = [str(m["content"]) for m in last if m["role"] == "tool"]
+    assert [t.startswith("[callId: ") and "shown as a stub" in t for t in tools] == [True, True, False, False, False]
+    assert s.estimate_tokens(json.dumps(last)) <= 40_000 * 0.6
+    [compacted, *_] = events(run, "context_compacted")
+    assert compacted["stubbed"] >= 1
 
 
 def test_read_evidence_needs_no_approval_and_is_not_evidence():
@@ -69,35 +102,28 @@ def test_read_evidence_needs_no_approval_and_is_not_evidence():
     assert approvals == [1, 2]  # two Electron round trips; read_evidence never asked
     assert set(run.evidence["1.1"]) == {"call_a", "call_b"}
     read = [m for m in fake.of("worker")[-1]["messages"] if m["role"] == "tool"][-1]["content"]
-    assert read.startswith("[S1.2] (chars 0–76 of 76)")
+    assert read == "[S1.2] is already shown in full above, in the result of call_a; read it there."  # H1: still in full
     done = [e for e in events(run, "tool_done") if e["callId"] == "call_r"]
     assert done and done[0]["ok"] and events(run, "reflection_result")[0]["passed"]
 
 
-def replay_prompt_tokens(stub: bool) -> tuple[int, int]:
-    """(total estimated worker prompt tokens, unique tool text tokens) over the fixture's 40 worker calls, each call's
-    prompt rebuilt as the recorded prefix of its agent's final history, with or without consumed results stubbed."""
+def test_fixture_worker_prompts_under_h1():
+    """H1 replaces Phase 6's ceiling. Each recorded worker request rebuilt from its agent's history (a 131,072 window,
+    the fixture model's): a request at or under 60 % goes out unchanged; a larger one is stubbed and fits."""
     fx = fixture_run.load()
-    total, unique = 0, set()
+    window, untouched, stubbed = 131_072, 0, 0
     for agent in fixture_run.worker_agents(fx):
-        recs = fx["records"][agent]
-        workers = [r for r in recs if r["kind"] == "model" and r["role"] == "worker"]
+        workers = [r for r in fx["records"][agent] if r["kind"] == "model" and r["role"] == "worker"]
         history = workers[-1]["request"]["messages"]
-        store = fixture_run.store(recs)
-        for n, (cid, entry) in enumerate(store.items(), 1):
-            entry["snippets"] = s.split_snippets(entry["result"], n) if entry["ok"] else {}
-            unique.add(entry["result"])
         for r in workers:
-            count = r["request"].get("messageCount", len(r["request"]["messages"]))
-            prompt = json.loads(json.dumps(history[:count]))
-            if stub:
-                s.stub_consumed(prompt, store, set())
-            total += s.estimate_tokens(json.dumps(prompt))
-    return total, sum(s.estimate_tokens(t) for t in unique)
-
-
-def test_fixture_worker_prompts_at_most_3x_unique_tool_text():
-    before, unique = replay_prompt_tokens(stub=False)
-    after, _ = replay_prompt_tokens(stub=True)
-    assert before > 6 * unique  # the recorded run: ~7x
-    assert after <= 3 * unique, (after, unique, after / unique)
+            prompt = history[:r["request"].get("messageCount", len(r["request"]["messages"]))]
+            plan = s.plan_compaction([{"role": m.get("role"), "tokens": s.estimate_tokens(json.dumps(m)), "toolCalls": bool(m.get("tool_calls")),
+                                       "stubTokens": 60} for m in prompt], window)
+            if plan["stub"]:
+                stubbed += 1
+                assert plan["total"] <= window * s.COMPACT_TO or plan["over"]
+                assert plan["total"] < window
+            else:
+                untouched += 1
+                assert plan["total"] <= window * s.COMPACT_AT
+    assert untouched + stubbed == 40 and untouched >= 30  # most of that run never needed a stub

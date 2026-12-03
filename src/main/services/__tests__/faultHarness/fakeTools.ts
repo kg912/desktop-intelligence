@@ -49,3 +49,23 @@ export function makeFakeTools() {
     },
   }
 }
+
+/** A small in-memory file service for agent-turn scenarios (setup.fs): read, write, edit, list. Paths are keys. */
+export function fsCall(files: Record<string, string>, name: string, args: Record<string, unknown>): { text: string } {
+  const path = String(args.path ?? '')
+  switch (name) {
+    case 'fs_read': {
+      if (!(path in files)) throw new Error(`Not found: ${path}`)
+      return { text: files[path] }
+    }
+    case 'fs_write': files[path] = String(args.content ?? ''); return { text: `Wrote ${path}` }
+    case 'fs_edit': {
+      const old = String(args.old_string ?? '')
+      if (!(path in files) || !files[path].includes(old)) throw new Error(`old_string not found in ${path}`)
+      files[path] = files[path].replace(old, String(args.new_string ?? ''))
+      return { text: `Edited ${path}` }
+    }
+    case 'fs_list': return { text: Object.keys(files).sort().join('\n') }
+    default: return { text: `${name}: not supported by the fake file service` }
+  }
+}

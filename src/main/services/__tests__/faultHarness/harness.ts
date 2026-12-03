@@ -5,7 +5,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { makeFakeBackend, type BackendPlan, type RequestLog } from './fakeBackend'
 import { makeFakeWebContents, type RecordedEvent } from './fakeWebContents'
-import { FakeDeniedError, makeFakeTools, type ToolCallLog } from './fakeTools'
+import { FakeDeniedError, fsCall, makeFakeTools, type ToolCallLog } from './fakeTools'
 import { encodeRequest, isCleanCompletion } from './wire'
 import { providerOf, type ProviderFlavour, type Scenario } from './script'
 import { classify, type TerminalClass } from './invariants'
@@ -70,6 +70,7 @@ async function createHarness() {
   const tools = makeFakeTools()
   const obs: Array<{ type: string; payload: Record<string, unknown> }> = []
   let runCount = 0
+  let fsFiles: Record<string, string> | null = null
 
   vi.doMock('electron', () => ({
     app: { getPath: () => join(tmpdir(), 'di-fault-harness') },
@@ -90,6 +91,23 @@ async function createHarness() {
     buildDeniedToolMessage: (n?: string) => `Denied: ${n ?? ''}`,
   }))
   vi.doMock('../../DatabaseService', () => ({ getCompactedSummary: () => null, clearCompactedSummary: () => {} }))
+  // File tools are offered only when a scenario sets setup.fs (an agent turn); otherwise the turn has none, as before.
+  vi.doMock('../../fs/fsAccessInstance', async () => {
+    const { FS_TOOLS } = await import('../../fs/fsToolSchemas')
+    return {
+      fsToolService: {
+        getToolSchemas: () => (fsFiles ? FS_TOOLS : []),
+        effectiveGrants: () => [{ path: '/Users/you/project', access: 'write' }],
+        call: async (name: string, args: Record<string, unknown>) => {
+          const entry: ToolCallLog = { name, args, t: Date.now(), settled: true }
+          tools.calls.push(entry)
+          return fsCall(fsFiles ?? {}, name, args)
+        },
+        cancelAll: () => {},
+      },
+      projectContextFiles: async () => [],
+    }
+  })
 
   const mod = await import('../../ChatService')
   const chatService = mod.chatService
@@ -106,6 +124,7 @@ async function createHarness() {
   ): Promise<TurnOutcome> {
     settings = { ...baseSettings(flavour), ...(sc.setup?.settings ?? {}) }
     tools.setScript(sc.setup?.tools)
+    fsFiles = sc.setup?.fs ? { ...sc.setup.fs } : null
     obs.length = 0
     const plans = opts.plans ?? sc.requests.map((r) => ({ frames: encodeRequest(flavour, r), end: r.end }))
     const wc = makeFakeWebContents()
@@ -193,7 +212,7 @@ async function createHarness() {
     return { ...outcome, terminal: classify(outcome) }
   }
 
-  return { runTurn, chatService, tools, mod }
+  return { runTurn, chatService, tools, mod, files: () => fsFiles }
 }
 
 type HarnessImpl = Awaited<ReturnType<typeof createHarness>>

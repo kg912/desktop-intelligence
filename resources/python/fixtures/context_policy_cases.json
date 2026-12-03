@@ -1,0 +1,617 @@
+{
+ "comment": "specs/agent-harness-reliability.md H1: shared cases for contextPolicy.ts and the sidecar's plan_compaction. Indices are message positions; tokens are estimates.",
+ "cases": [
+  {
+   "name": "under 60 % of the window: nothing is stubbed (two large reads stay in full, A1)",
+   "window": 100000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 2000
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 20000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 25000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 10000,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [],
+    "over": false
+   }
+  },
+  {
+   "name": "exactly 60 % is not over the threshold",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 1000
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 100,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 4800,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [],
+    "over": false
+   }
+  },
+  {
+   "name": "over 60 %: oldest results stubbed until under 50 %, last 3 rounds kept (A2)",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 2000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 2000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 500,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     3,
+     5
+    ],
+    "over": false
+   }
+  },
+  {
+   "name": "stops as soon as the total is at or under 50 %",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1500,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1500,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1500,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 500,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 500,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 500,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     3,
+     5
+    ],
+    "over": false
+   }
+  },
+  {
+   "name": "the last 3 tool rounds are never stubbed, even when that leaves the request over 50 %",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 3000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 2000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 2000,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     3
+    ],
+    "over": true
+   }
+  },
+  {
+   "name": "a round with several results: all of its results belong to that round",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1500,
+     "stubTokens": 40
+    },
+    {
+     "role": "tool",
+     "tokens": 1500,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     3,
+     4
+    ],
+    "over": false
+   }
+  },
+  {
+   "name": "already stubbed results are skipped, not stubbed again",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 40,
+     "stubTokens": 40,
+     "stubbed": true
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 3000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     5
+    ],
+    "over": false
+   }
+  },
+  {
+   "name": "earlier turns count too: their results are older than this turn's",
+   "window": 10000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 3000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 200
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 1000,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     3
+    ],
+    "over": false
+   }
+  },
+  {
+   "name": "a stub that would not be smaller is left alone",
+   "window": 1000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 100
+    },
+    {
+     "role": "user",
+     "tokens": 10
+    },
+    {
+     "role": "assistant",
+     "tokens": 10,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 30,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 10,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 300,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 10,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 300,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 10,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 300,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [],
+    "over": true
+   }
+  },
+  {
+   "name": "extra tokens (tool schemas, reply reserve) count toward the total",
+   "window": 10000,
+   "extraTokens": 3000,
+   "messages": [
+    {
+     "role": "system",
+     "tokens": 500
+    },
+    {
+     "role": "user",
+     "tokens": 100
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 2000,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 100,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 100,
+     "stubTokens": 40
+    },
+    {
+     "role": "assistant",
+     "tokens": 50,
+     "toolCalls": true
+    },
+    {
+     "role": "tool",
+     "tokens": 100,
+     "stubTokens": 40
+    }
+   ],
+   "expect": {
+    "stub": [
+     3
+    ],
+    "over": false
+   }
+  }
+ ]
+}

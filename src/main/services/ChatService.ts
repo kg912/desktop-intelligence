@@ -60,6 +60,7 @@ import { FsToolError, MAX_FETCH_CALLS_PER_AGENT } from "./fs/FsToolService";
 import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./web/WebFetchService";
 import { randomUUID } from "crypto";
 import { shellTools } from "./shell/shellInstance";
+import { compactMessages, contextWindowFor } from "./contextPolicy";
 import { SHELL_TOOL_NAMES, fsSchemasWithShell } from "./shell/shellTools";
 
 /** v3 V8: with the shell offered, the round's last tool result gets the budget line at 70 % and cap - 2. */
@@ -1542,6 +1543,11 @@ export class ChatService {
     // Agent shell (3.5): offered only when ShellTools offers it; never in MTPLX lite mode (payload weight, like web_fetch).
     const shellSchemas = isMtplx ? [] : shellTools.schemas({ chatId: payload.chatId ?? "" });
     const shellPart = shellSchemas.length ? shellTools.systemPart(payload.chatId ?? "") : null;
+    // An agent turn offers file or shell tools (specs/agent-harness-reliability.md). Turns without them keep today's behaviour.
+    const agentTurn = shellSchemas.length > 0 || fsToolService.getToolSchemas(payload.chatId ?? "").length > 0;
+    // H1: the window the compaction policy measures against (OpenRouter's catalogue, else the configured length).
+    const chatWindow = contextWindowFor(provider, { catalogue: isOpenRouter ? getOpenRouterContextLength(modelId) : undefined, configured: appSettings.contextLength });
+    let toolTokens = 0; // the tool schemas' share of the request, for the policy (set when the tool list is built)
     // Skills (SKILLS spec §04, §16): the index lists skills whose required tools are offered this turn. Empty index
     // → no SKILLS block and no load_skill tool, so the request is byte-identical to one without the framework.
     const skillCtx: TurnContext = {
@@ -1726,6 +1732,14 @@ export class ChatService {
         // so the model is forced to synthesize an answer. The loop exits naturally
         // when toolCallIntercepted is false (model wrote an answer, not a tool call).
         if (signal.aborted) throw abortError();
+        if (agentTurn) {
+          // H1 (5.1): nothing is stubbed until the request passes 60 % of the window; never the last 3 tool rounds.
+          const fit = compactMessages(currentMessages, chatWindow, { count: countTokens, extraTokens: toolTokens });
+          if (fit.stubbed.length) {
+            currentMessages = fit.messages;
+            this._obsCapture({ type: "compaction", payload: { stubbed: fit.stubbed.length, tokensFreed: fit.tokensFreed, window: chatWindow, round: toolRounds }, ts: Date.now() });
+          }
+        }
         if (toolRounds >= MAX_TOOL_ROUNDS || blockedRepeats >= 2) capHit = true;
         const forceFinalAnswer = searchLoopCount >= MAX_SEARCH_LOOPS || capHit;
         // When forcing a final answer, inject an explicit stop instruction so
@@ -1809,6 +1823,7 @@ export class ChatService {
             ...(builderActive ? [SAVE_SKILL_DRAFT_TOOL] : []),
           ];
           allTools.forEach((t) => validToolNames.add(t.function.name))
+          if (agentTurn && !toolTokens) toolTokens = countTokens(JSON.stringify(allTools))
           if (searchLoopCount === 0) {
             const sys = messagesForRequest.find((m) => m.role === "system");
             const breakdown = {

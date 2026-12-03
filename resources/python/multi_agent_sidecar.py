@@ -2302,12 +2302,12 @@ def patch_turn(failing: list[dict[str, Any]], statuses: dict[str, str], store: d
 
 
 # ── Evidence stubs and evidence tools (spec A Phase 6) ──────────────────────
-# A consumed tool result (any before the most recent round) is replaced in the history by a stub; the worker
+# Under context pressure (H1, compact_to_fit) an older tool result is replaced in the history by a stub; the worker
 # re-reads it with read_evidence / grep_evidence, answered here from the evidence store.
 
 EVIDENCE_TOOLS = [
     {"name": "read_evidence", "description": "Re-read one of your earlier tool results, or one snippet of it, in full or a character range. "
-                                             "Older results are shown in the conversation only as short stubs.",
+                                             "Results the conversation had to shorten are shown there as short stubs.",
      "parameters": {"type": "object", "properties": {"ref": {"type": "string", "description": "A snippet id like S3.2, or a callId"},
                                                      "start": {"type": "integer"}, "length": {"type": "integer"}}, "required": ["ref"]}},
     {"name": "grep_evidence", "description": "Search your earlier tool results for a pattern (regular expression, case-insensitive); "
@@ -2403,60 +2403,86 @@ def evidence_stub(call_id: str, entry: dict[str, Any]) -> str:
             f" — titles: {titles or '(none)'} — an earlier result shown as a stub; use read_evidence(\"{ids[0] if ids else call_id}\") or grep_evidence to see its text]")
 
 
-def stub_consumed(messages: list[dict[str, Any]], store: dict[str, dict[str, Any]], stubbed: set[int]) -> int:
-    """Stub every tool result before the most recent round (the tool messages after the last assistant turn that called
-    tools). Returns the characters freed. Indices go into `stubbed` (shared with compact_to_fit, which skips them)."""
-    last_call = max((i for i, m in enumerate(messages) if m.get("role") == "assistant" and m.get("tool_calls")), default=-1)
-    freed = 0
-    for index, message in enumerate(messages[:last_call]):
-        if message.get("role") != "tool" or index in stubbed:
+# H1 (specs/agent-harness-reliability.md 5.1): compaction only under pressure. The twin of src/main/services/contextPolicy.ts;
+# both run resources/python/fixtures/context_policy_cases.json.
+COMPACT_AT, COMPACT_TO, KEEP_ROUNDS = 0.6, 0.5, 3
+UNKNOWN_CLOUD_WINDOW = 128_000
+
+
+def plan_compaction(messages: list[dict[str, Any]], window: int, extra_tokens: int = 0) -> dict[str, Any]:
+    """Which messages to stub ({role, tokens, stubTokens?, toolCalls?, stubbed?} each): nothing while the request is at or
+    under 60 % of the window; then tool results oldest first until at or under 50 %, never one of the last 3 tool rounds."""
+    total = extra_tokens + sum(m["tokens"] for m in messages)
+    if total <= window * COMPACT_AT:
+        return {"stub": [], "total": total, "over": False}
+    rounds, current = [], 0
+    for m in messages:
+        if m["role"] == "assistant" and m.get("toolCalls"):
+            current += 1
+        rounds.append(current if m["role"] == "tool" else 0)
+    first_kept = current - KEEP_ROUNDS + 1
+    stub: list[int] = []
+    for index, m in enumerate(messages):
+        if total <= window * COMPACT_TO:
+            break
+        if m["role"] != "tool" or m.get("stubbed") or rounds[index] >= first_kept:
             continue
-        content = str(message.get("content") or "")
-        header = CALL_HEADER_RE.match(content)
-        call_id = header.group(1) if header else str(message.get("tool_call_id"))
-        entry = store.get(call_id)
-        if entry is not None and entry["ok"]:
-            stub = evidence_stub(call_id, entry)
-        elif len(content) > 600:  # an evidence-tool output or a long failure text
-            stub = f"[{preview(content, 200)} — {len(content)} chars, an earlier result shown as a stub; read it again if needed]"
-        else:
+        saved = m["tokens"] - m.get("stubTokens", 0)
+        if saved <= 0:
             continue
-        freed += len(content) - len(stub)
-        message["content"] = stub
-        stubbed.add(index)
-    return freed
+        stub.append(index)
+        total -= saved
+    return {"stub": stub, "total": total, "over": total > window * COMPACT_TO}
+
+
+def result_stub(message: dict[str, Any], store: dict[str, dict[str, Any]]) -> str | None:
+    """A tool result's stub: its call, real arguments and how to read it again; None for a short non-evidence result."""
+    content = str(message.get("content") or "")
+    header = CALL_HEADER_RE.match(content)
+    call_id = header.group(1) if header else str(message.get("tool_call_id"))
+    entry = store.get(call_id)
+    if entry is not None and entry["ok"]:
+        return evidence_stub(call_id, entry)
+    if len(content) > 600:  # an evidence-tool output or a long failure text
+        return f"[{preview(content, 200)} — {len(content)} chars, an earlier result shown as a stub; read it again if needed]"
+    return None
 
 
 def compact_to_fit(run: Run, model: str, messages: list[dict[str, Any]], store: dict[str, dict[str, Any]],
                    compacted: set[int]) -> tuple[int, int] | None:
-    """Only when the next request would not fit the model's context window (plan_request's test:
-    1.25 × estimated prompt tokens plus a minimal reply), stub the oldest tool results one at a time
-    until it does. The evidence store keeps every result, so quote checks and the judge lose nothing.
-    Returns (results stubbed, tokens freed), or None when nothing was touched. Unknown window: never."""
+    """H1: above 60 % of the model's window (128,000 when the catalogue does not know it) stub the oldest tool results
+    until at or under 50 %, never the last 3 rounds. The evidence store keeps every result, so quote checks, the judge
+    and read_evidence lose nothing. Returns (results stubbed, tokens freed), or None when nothing was touched; raises
+    ContextExceeded when the request still does not fit the window."""
     p = run.price(model)
-    window = p.contextLength if p else 0
-
-    def size() -> int:
-        return estimate_tokens(json.dumps(messages))
-
-    def fits() -> bool:
-        return math.ceil(size() * 1.25) + MIN_REQUEST_TOKENS <= window
-
-    if not window or fits():
-        return None
-    before, stubbed = size(), 0
-    for index, message in enumerate(messages):
-        if message.get("role") != "tool" or index in compacted:
-            continue
-        call = store.get(str(message.get("tool_call_id")))
-        full = call["result"] if call else str(message.get("content") or "")
-        label = f"{message.get('tool_call_id')} {call['name']} {preview(call['args'], 200)}" if call else str(message.get("tool_call_id"))
-        message["content"] = f"[{label}: result compacted, {len(full)} chars, first 300 chars: {full[:300]}]"
+    window = (p.contextLength if p else 0) or UNKNOWN_CLOUD_WINDOW
+    stubs = [result_stub(m, store) if m.get("role") == "tool" else None for m in messages]
+    sizes = [estimate_tokens(json.dumps(m)) for m in messages]
+    plan = plan_compaction([{"role": m.get("role"), "tokens": sizes[i], "toolCalls": bool(m.get("tool_calls")),
+                             **({"stubTokens": estimate_tokens(json.dumps({**m, "content": stubs[i]})), "stubbed": i in compacted}
+                                if stubs[i] is not None else {})}
+                            for i, m in enumerate(messages)], window)
+    before = estimate_tokens(json.dumps(messages))
+    for index in plan["stub"]:
+        messages[index]["content"] = stubs[index]
         compacted.add(index)
-        stubbed += 1
-        if fits():
-            return stubbed, before - size()
-    raise ContextExceeded(f"Context window exceeded for {model}: the request does not fit even with every tool result compacted")
+    after = estimate_tokens(json.dumps(messages))
+    if math.ceil(after * 1.25) + MIN_REQUEST_TOKENS > window:
+        raise ContextExceeded(f"Context window exceeded for {model}: the request does not fit even with the older tool results stubbed")
+    return (len(plan["stub"]), before - after) if plan["stub"] else None
+
+
+def already_in_full(content: str, messages: list[dict[str, Any]], compacted: set[int]) -> str | None:
+    """A read_evidence whose text is still shown in full in the request (not stubbed): one line saying where it is."""
+    head, _, body = content.partition("\n")
+    if not head.startswith("[") or not body.strip():
+        return None
+    for index, m in enumerate(messages):
+        if m.get("role") == "tool" and index not in compacted and body in str(m.get("content") or ""):
+            header = CALL_HEADER_RE.match(str(m.get("content") or ""))
+            where = header.group(1) if header else str(m.get("tool_call_id"))
+            return f"{head.split(']')[0]}] is already shown in full above, in the result of {where}; read it there."
+    return None
 
 
 def covers_text(run: Run, step: dict[str, Any]) -> str:
@@ -2497,8 +2523,8 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
     last_reason = ""
     # Say exactly what is available, so the agent never guesses at tools it does not have.
     tools_line = (f"Your tools: {', '.join(sorted(allowed_tools))}. Call them by these exact names, only when you need evidence. "
-                  "Earlier tool results are shown as short stubs once you have read them; read_evidence and grep_evidence "
-                  "re-read them (free, no approval), and their snippet ids stay citable."
+                  "When the conversation nears the model's context window, the oldest tool results are shown as short stubs; "
+                  "read_evidence and grep_evidence re-read them (free, no approval), and their snippet ids stay citable."
                   if allowed_tools else "You have no tools in this run. Do not attempt tool calls; work from what you know.")
     offered = (step_tools + EVIDENCE_TOOLS) if step_tools else None
     # One conversation for every attempt: a repair continues it with the verdict as a new turn,
@@ -2565,7 +2591,6 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                 for message in steering:  # spec B 7d: the user's steer, at this round
                     messages.append({"role": "user", "content": f"Steering from the user: {message}"})
                     await run.emit("steer", agentId=agent_id, message=message, status="delivered", round=_round, attempt=attempt)
-                stub_consumed(messages, store, compacted)
                 freed = compact_to_fit(run, model, messages, store, compacted)
                 if freed:
                     await run.emit("context_compacted", agentId=agent_id, attempt=attempt, stubbed=freed[0], tokensFreed=freed[1])
@@ -2620,6 +2645,8 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                     ok = False
                     if name in EVIDENCE_TOOL_NAMES:  # answered here from the store: no approval, not new evidence
                         content = shared_evidence_tool(run, step, name, raw_args, store)
+                        if name == "read_evidence":
+                            content = already_in_full(content, messages, compacted) or content
                         run.record({"kind": "tool", "role": "worker", "agentId": agent_id, "attempt": attempt, "toolRound": _round,
                                     "callId": call_id, "name": name, "args": raw_args, "result": content, "approved": True, "denied": False, "error": None,
                                     "timing": {"startedAt": started_at, "endedAt": now_ms(), "ms": int((time.monotonic() - began) * 1000)}})

@@ -10,7 +10,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | Unit | Status | Version | Note |
 |---|---|---|---|
 | R0 | done | 3.4.147 | Every F row confirmed in code (below); A12 golden captured before any change |
-| R1 | todo | | |
+| R1 | done | 3.4.148 | contextPolicy.ts + plan_compaction, shared 10-case fixture; stub_consumed removed; read_evidence of unstubbed text answers in one line; single chat compacts on agent turns; A1 and A2 (sidecar) pass |
 | R2 | todo | | |
 | R3 | todo | | |
 | R4 | todo | | |

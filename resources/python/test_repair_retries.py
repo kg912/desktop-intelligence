@@ -39,14 +39,16 @@ if __name__ == "__main__":
     assert second["messages"] == first["messages"] + [{"role": "user", "content": s.LOOP_NUDGE}]
     assert events(run, "retry")[0]["reason"] == "repetition loop" and run.events[-1]["type"] == "task_complete"
 
-    # compact_to_fit: untouched when it fits or the window is unknown; stubs oldest-first just enough; fails only when nothing is left.
-    def history():
+    # compact_to_fit (H1, specs/agent-harness-reliability.md 5.1): untouched at or under 60 % of the window (unknown
+    # window: 128,000); above it the oldest results are stubbed, never the last 3 rounds; fails only when it cannot fit.
+    def history(n=5):
         msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "task"}]
-        for call_id, result in (("a", R1), ("b", R2), ("c", R1)):
+        for call_id, result in list(zip("abcde", (R1, R2, R1, R2, R1)))[:n]:
             msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": call_id}]}, {"role": "tool", "tool_call_id": call_id, "content": f"[callId: {call_id}]\n{result}"}]
         return msgs
 
-    store = {k: {"name": "fs__read_file", "args": json.dumps({"path": f"/{k}"}), "ok": True, "attempt": 0, "result": v} for k, v in (("a", R1), ("b", R2), ("c", R1))}
+    store = {k: {"name": "fs__read_file", "args": json.dumps({"path": f"/{k}"}), "ok": True, "attempt": 0, "result": v}
+             for k, v in zip("abcde", (R1, R2, R1, R2, R1))}
 
     def run_with_window(window):
         return s.Run("w", s.RunRequest(runId="w", chatId="c", task="t", openRouterApiKey="k", currentDateTime="d",
@@ -57,41 +59,31 @@ if __name__ == "__main__":
         assert s.compact_to_fit(run_with_window(window), "m/w", msgs, store, set()) is None and msgs == history()
     msgs, compacted = history(), set()
     size = s.estimate_tokens(json.dumps(msgs))
-    window = int(size * 1.25) - 200  # just too small: one 2,000-token result has to go
+    window = int(size / 0.6) - 10  # just over 60 %: one 2,000-token result has to go
     stubbed, freed = s.compact_to_fit(run_with_window(window), "m/w", msgs, store, compacted)
     assert stubbed == 1 and compacted == {3} and freed == size - s.estimate_tokens(json.dumps(msgs)) and freed > 1_500
-    assert msgs[3]["content"] == '[a fs__read_file {"path": "/a"}: result compacted, 8400 chars, first 300 chars: ' + R1[:300] + "]"
+    assert msgs[3]["content"].startswith('[callId: a] fs__read_file {"path": "/a"}') and "use read_evidence" in msgs[3]["content"]
     assert msgs[5:] == history()[5:]
-    try:
-        s.compact_to_fit(run_with_window(200), "m/w", history(), store, set())
+    try:  # three rounds that alone do not fit: never stubbed, so the request cannot be sent
+        s.compact_to_fit(run_with_window(5_000), "m/w", history(3), store, set())
         raise AssertionError("did not raise")
     except s.ContextExceeded as exc:
-        assert "even with every tool result compacted" in str(exc)
+        assert "even with the older tool results stubbed" in str(exc)
 
-    # End to end: two 8,400-char results from ONE round overflow a small window before the answer; the oldest is
-    # compacted, the run continues, and a quote from beyond the stub's first 300 chars still verifies from the store.
-    # (Spec A Phase 6: results from earlier rounds are evidence stubs first; compaction is the last resort.)
-    both = {"tool_calls": [{"id": "call_r1", "type": "function", "function": {"name": "fs__read_file", "arguments": '{"path": "/1"}'}},
-                           {"id": "call_r2", "type": "function", "function": {"name": "fs__read_file", "arguments": '{"path": "/2"}'}}]}
+    # End to end: four 8,400-char reads, one per round, overflow 60 % of a 12,000 window before the answer; the oldest is
+    # stubbed, the run continues, and a quote from beyond the stub still verifies from the store.
+    reads = [{"tool_calls": [{"id": f"call_r{n}", "type": "function", "function": {"name": "fs__read_file", "arguments": json.dumps({"path": f"/{n}"})}}]}
+             for n in range(1, 5)]
     claim = answer({"id": "c1", "claim": "Line 300 exists", "callId": "call_r1", "quote": "first file line 0300"})
-    window = {"pricing": {"m/w": s.Pricing(prompt=0, completion=0, contextLength=4_500)}}
-    calls = iter([both, claim])
+    window = {"pricing": {"m/w": s.Pricing(prompt=0, completion=0, contextLength=12_000)}}
+    calls = iter(reads + [claim])
     run, fake = run_one_step(lambda role, body: {"content": '{"score": 5, "reason": "ok", "issues": []}'} if role == "judge"
                              else next(calls) if role == "worker" else {"content": "done [1.1]"},
-                             tool_result=lambda n: R1 if n == 1 else R2, request=window)
+                             tool_result=lambda n: R1 if n % 2 else R2, request=window)
     [note] = events(run, "context_compacted")
     assert (note["agentId"], note["attempt"], note["stubbed"]) == ("1.1", 0, 1) and note["tokensFreed"] > 1_500, note
     final = fake.of("worker")[-1]["messages"]
-    assert [m["content"].startswith("[call_r1 fs__read_file") for m in final if m["role"] == "tool"] == [True, False]
+    assert ["shown as a stub" in m["content"] for m in final if m["role"] == "tool"] == [True, False, False, False]
+    assert fake.of("worker")[3]["messages"][3]["content"] == "[callId: call_r1]\n[S1.1] " + R1  # the earlier requests were never touched
     assert events(run, "reflection_result")[0]["claimStatuses"] == {"c1": "verified"} and run.events[-1]["type"] == "task_complete"
-    # The same two results from two rounds: the first is an evidence stub before the answer; no compaction needed.
-    calls = iter([{"tool_calls": [both["tool_calls"][0]]}, {"tool_calls": [both["tool_calls"][1]]}, claim])
-    run, fake = run_one_step(lambda role, body: {"content": '{"score": 5, "reason": "ok", "issues": []}'} if role == "judge"
-                             else next(calls) if role == "worker" else {"content": "done [1.1]"},
-                             tool_result=lambda n: R1 if n == 1 else R2, request=window)
-    assert not events(run, "context_compacted")
-    tools = [m["content"] for m in fake.of("worker")[-1]["messages"] if m["role"] == "tool"]
-    assert tools[0].startswith("[callId: call_r1] fs__read_file") and "use read_evidence" in tools[0] and tools[1].startswith("[callId: call_r2]\n[S2.1] ")
-    assert fake.of("worker")[1]["messages"][3]["content"] == "[callId: call_r1]\n[S1.1] " + R1  # the earlier request was never touched
-    assert events(run, "reflection_result")[0]["claimStatuses"] == {"c1": "verified"}
     print("ok")

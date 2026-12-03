@@ -62,6 +62,8 @@ export type ObsEventType =
   /** Agent-loop diagnostics: malformed frames skipped in a turn, and a prompt the backend reported far smaller than sent. */
   | 'stream_diagnostics'
   | 'usage_mismatch'
+  /** specs/agent-harness-reliability.md H1: older tool results stubbed to fit the context window. */
+  | 'compaction'
 
 export interface ObsEvent {
   type: ObsEventType
