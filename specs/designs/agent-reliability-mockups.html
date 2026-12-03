@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent reliability mockups</title>
+<style>
+:root{color-scheme:dark;--line:rgba(255,255,255,.07);--red:#e53935;--mute:#8b8b8b}
+*{box-sizing:border-box}
+body{margin:0;background:#0a0a0a;color:#ebebeb;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:32px 20px 60px}
+main{max-width:760px;margin:0 auto}
+h1{font-size:18px;font-weight:600;margin:0 0 4px}h2{font-size:13px;font-weight:600;color:var(--mute);margin:36px 0 10px}
+.card{background:#0e0e0e;border:.5px solid var(--line);border-radius:10px;padding:16px 18px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.help{color:var(--mute);font-size:12px;margin:2px 0 0}
+.mono{font:13px ui-monospace,"JetBrains Mono",Menlo,monospace}
+input[type=range]{accent-color:var(--red);width:100%;margin:10px 0 2px}
+input[type=number]{background:#131313;border:.5px solid var(--line);color:inherit;border-radius:6px;padding:6px 8px;width:110px}
+hr{border:0;border-top:.5px solid var(--line);margin:14px 0}
+button{background:#191919;border:.5px solid var(--line);color:#ebebeb;border-radius:7px;padding:6px 14px;font:inherit;cursor:pointer}
+button.primary{background:rgba(229,57,53,.16);border-color:rgba(229,57,53,.55);color:#ff7571}
+.pause{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-left:2px solid var(--red);padding:8px 12px;background:#0e0e0e;margin-top:10px}
+ul.files{list-style:none;padding:0;margin:10px 0}ul.files li{padding:4px 0;border-bottom:.5px solid var(--line)}
+.tag{display:inline-block;width:74px;color:var(--mute)}
+.warn{color:#e2a93b;font-size:12px}
+</style></head><body><main>
+<h1>Agent reliability: new and changed UI</h1>
+<p class="help">Spec: specs/agent-harness-reliability.md, sections 5.3, 5.6, 5.7 and 5.8.</p>
+
+<h2>1. Settings → Provider: Agent limits card</h2>
+<div class="card">
+  <div class="row"><b>Tool rounds per turn</b><span class="mono" id="v">100</span></div>
+  <input id="s" type="range" min="10" max="210" step="10" value="100" aria-label="Tool rounds per turn">
+  <p class="help">A round is one model reply that calls tools. At the limit the agent pauses and you can continue. The far right is Unlimited: Stop, the context window and the no-progress check still apply.</p>
+  <hr>
+  <div class="row"><div><b>Spend cap per turn (USD)</b><p class="help">OpenRouter only (dimmed and labelled on other providers). Empty means no cap.</p></div><input type="number" min="0" step="0.05" placeholder="No cap" aria-label="Spend cap per turn"></div>
+</div>
+<p class="help">Applies from the next turn, with no restart or model reload. Settings → Multi-Agent keeps its "Max tool rounds" slider, now 10 to 200 and Unlimited.</p>
+
+<h2>2. Chat: paused at the round limit</h2>
+<div class="pause"><span>Paused after 100 tool rounds. Nothing was lost.</span><button class="primary">Continue</button></div>
+
+<h2>3. Chat: paused because nothing new was happening</h2>
+<div class="pause"><span>Paused: the last 6 rounds returned nothing new.</span><button class="primary">Continue</button></div>
+
+<h2>4. Chat: paused at the spend cap</h2>
+<div class="pause"><span>Paused: this turn reached its $0.50 spend cap.</span><button class="primary">Continue</button></div>
+
+<h2>5. Shell changes in an "edits ask first" folder (existing apply dialog)</h2>
+<div class="card">
+  <b>Apply this command's changes to your folder?</b>
+  <ul class="files mono"><li><span class="tag">rename</span>app_images/sanbox.png → app_images/sandbox.png</li><li><span class="tag">edit</span>README.md</li></ul>
+  <div class="row"><span class="help">Declining resets these files in the sandbox copy.</span><span><button>Decline</button> <button class="primary">Apply</button></span></div>
+</div>
+
+<h2>6. Multi-agent: failed step</h2>
+<div class="pause"><span>1.2 failed after 3 retries: upstream idle timeout. 2.1 ran without it.</span><button>Retry failed steps</button></div>
+
+<h2>7. Multi-agent: run ended and the task asked for a commit (existing Commit… dialog, opened for you)</h2>
+<div class="card" role="dialog" aria-label="Commit the run's changes">
+  <b>Commit the run's changes</b>
+  <p class="warn">Step 1.2 failed. INSTALLATION.md was not changed.</p>
+  <input class="mono" style="width:100%;background:#131313;color:inherit;border:.5px solid var(--line);border-radius:6px;padding:8px" value="docs: update public documentation" aria-label="Commit message">
+  <ul class="files mono"><li><span class="tag">edit</span>README.md</li><li><span class="tag">edit</span>CHANGELOG.md</li><li><span class="tag">rename</span>app_images/sanbox.png → app_images/sandbox.png</li></ul>
+  <div class="row"><span class="help">Git hooks are not run. Nothing is pushed.</span><span><button>Not now</button> <button class="primary">Commit</button></span></div>
+</div>
+</main>
+<script>
+const s=document.getElementById('s'),v=document.getElementById('v');
+s.oninput=()=>v.textContent=s.value==='210'?'Unlimited':s.value;
+</script>
+</body></html>
