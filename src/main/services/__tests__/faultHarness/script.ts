@@ -40,6 +40,8 @@ export type Scenario = {
   providers: ProviderFlavour[]
   setup?: { history?: Array<{ role: string; content: string }>; settings?: Record<string, unknown>; tools?: ToolScript; fs?: Record<string, string>; systemPrompt?: string }
   requests: RequestScript[]
+  /** Section 7 acceptance: every request is answered by this function of what was sent (requests is then unused). */
+  reactive?: (body: Record<string, unknown>) => RequestScript
   /** When the loop asks for more requests than scripted, repeat the last script (models that never stop). */
   repeatLast?: boolean
   actions?: Array<{ at: number; user: 'stop' }>

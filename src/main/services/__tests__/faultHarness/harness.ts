@@ -126,7 +126,10 @@ async function createHarness() {
     tools.setScript(sc.setup?.tools)
     fsFiles = sc.setup?.fs ? { ...sc.setup.fs } : null
     obs.length = 0
-    const plans = opts.plans ?? sc.requests.map((r) => ({ frames: encodeRequest(flavour, r), end: r.end }))
+    const react = sc.reactive
+    const plans = opts.plans ?? (react
+      ? Array.from({ length: 64 }, () => (body: Record<string, unknown>) => { const r = react(body); return { frames: encodeRequest(flavour, r), end: r.end } })
+      : sc.requests.map((r) => ({ frames: encodeRequest(flavour, r), end: r.end })))
     const wc = makeFakeWebContents()
     const backend = makeFakeBackend(plans, { repeatLast: sc.repeatLast, eventCount: () => wc.events.length })
     currentFetch = backend.fetch as typeof currentFetch
@@ -190,7 +193,7 @@ async function createHarness() {
       }
     }
     const lastIdx = backend.log.length - 1
-    const lastScript = sc.requests[Math.min(lastIdx, sc.requests.length - 1)]
+    const lastScript = react && lastIdx >= 0 ? react(backend.log[lastIdx].body) : sc.requests[Math.min(lastIdx, sc.requests.length - 1)]
     const lastClean = lastIdx >= 0 && (opts.cleanByIndex
       ? !!opts.cleanByIndex[Math.min(lastIdx, opts.cleanByIndex.length - 1)] && backend.log[lastIdx].state !== 'open'
       : backend.log[lastIdx].state === 'closed' && !!lastScript && isCleanCompletion(lastScript))

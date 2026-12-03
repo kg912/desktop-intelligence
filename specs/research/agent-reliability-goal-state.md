@@ -25,7 +25,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R13 | done | 3.4.160 | reviewer sees changed files per writes entry; changed nothing and unnamed fails without a model call |
 | R14 | done | 3.4.161 | planner commit message; run-end Commit… dialog opens prefilled, names failed steps; case-only rename commit fixed |
 | R15 | done | 3.4.162 | every request recorded (added messages, tools, usage, end reason); compaction, no_progress, round_limit, model_retry reach the log; F11 was R3 |
-| R16 | todo | | |
+| R16 | done | 3.4.163 | A1–A12 replayed on the fixture repo with reactive scripts: test_acceptance_runs.py, faultHarness/acceptance.test.ts, shell/__tests__/acceptanceFixture.test.ts |
 | R17 | todo | | |
 
 ## R0: section 1 against the tree (3.4.146)

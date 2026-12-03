@@ -35,7 +35,7 @@ const concat = (xs: Uint8Array[]): Uint8Array => {
 }
 const abortError = (): Error => Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })
 
-export function makeFakeBackend(plans: BackendPlan[], opts: { repeatLast?: boolean; maxRequests?: number; eventCount?: () => number } = {}) {
+export function makeFakeBackend(plans: Array<BackendPlan | ((body: Record<string, unknown>) => BackendPlan)>, opts: { repeatLast?: boolean; maxRequests?: number; eventCount?: () => number } = {}) {
   const log: RequestLog[] = []
   const maxRequests = opts.maxRequests ?? 64
 
@@ -45,7 +45,8 @@ export function makeFakeBackend(plans: BackendPlan[], opts: { repeatLast?: boole
     log.push(entry)
     const signal = init.signal
     if (signal?.aborted) { entry.state = 'aborted'; throw abortError() }
-    const plan = plans[index] ?? (opts.repeatLast ? plans[plans.length - 1] : undefined)
+    const raw = plans[index] ?? (opts.repeatLast ? plans[plans.length - 1] : undefined)
+    const plan = typeof raw === 'function' ? raw(entry.body) : raw
     if (index >= maxRequests || !plan) {
       entry.state = 'http'
       throw new Error(index >= maxRequests ? `fake backend: more than ${maxRequests} requests in one turn` : `fake backend: no script for request ${index}`)
