@@ -170,6 +170,8 @@ export function Layout() {
         toolCall:    wm.toolCallJson    ? JSON.parse(wm.toolCallJson)    : undefined,
         // Restore v2.1 block list (null → undefined — falls back to legacy path)
         blocks:      wm.blocksJson      ? JSON.parse(wm.blocksJson)      : undefined,
+        // An agent turn's calls and results (H2), replayed on the next turn
+        ...(wm.transcriptJson ? { transcript: JSON.parse(wm.transcriptJson) } : {}),
         stats:       null,
         isThinking:  false,
         isStreaming:  false,

@@ -19,7 +19,7 @@ import { ToolCallNotification, ResultRows, ProviderChip, SearchSynthesis, Search
 import { MessageRows } from './ChatRows'
 import { ChevronIcon } from './ChevronIcon'
 import { cn } from '../../lib/utils'
-import type { GenerationStats, MessageBlock } from '../../../../shared/types'
+import type { GenerationStats, MessageBlock, WireMessage } from '../../../../shared/types'
 import { isSnippet, type SnippetAttachment } from '../../../../shared/snippets'
 import { MessageSnippets } from '../layout/SnippetTray'
 
@@ -50,6 +50,8 @@ export interface Message {
   liveToolCall?: { phase: 'searching' | 'done' | 'error'; query: string; results?: Array<{ title: string; url: string }>; formattedContent?: string; error?: string } | null
   /** v2.1 append-only block list — when present, blocks drive rendering instead of flat fields */
   blocks?: MessageBlock[]
+  /** Agent turns (specs/agent-harness-reliability.md H2): the turn's calls and results as sent, replayed next turn */
+  transcript?: WireMessage[]
 }
 
 // ── User bubble ──────────────────────────────────────────────────

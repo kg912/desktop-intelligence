@@ -173,6 +173,11 @@ export function getDB(): Database.Database {
     _db.exec(`ALTER TABLE chat_messages ADD COLUMN blocks TEXT`)
   } catch { /* column already exists */ }
 
+  // specs/agent-harness-reliability.md H2: an agent turn's transcript (JSON WireMessage[]), replayed on later turns.
+  try {
+    _db.exec(`ALTER TABLE chat_messages ADD COLUMN transcript TEXT`)
+  } catch { /* column already exists */ }
+
   // Phase 28: FTS5-powered chunk table for hybrid "needle in a haystack" retrieval.
   // Replaces the brute-force full-document context injection with BM25-ranked keyword
   // search across overlapping 1800-char chunks.  documents.content is kept for backward
@@ -497,7 +502,7 @@ export function getMultiAgentRun(chatId: string, db: Database.Database = getDB()
 export function getChatMessages(chatId: string): StoredMessage[] {
   const rows = getDB()
     .prepare(
-      'SELECT role, content, attachments_json, toolcall_json, blocks FROM chat_messages WHERE chat_id = ? ORDER BY created_at ASC'
+      'SELECT role, content, attachments_json, toolcall_json, blocks, transcript FROM chat_messages WHERE chat_id = ? ORDER BY created_at ASC'
     )
     .all(chatId) as Array<{
       role:             'user' | 'assistant' | 'system'
@@ -505,6 +510,7 @@ export function getChatMessages(chatId: string): StoredMessage[] {
       attachments_json: string | null
       toolcall_json:    string | null
       blocks:           string | null
+      transcript:       string | null
     }>
   return rows.map((r) => ({
     role:            r.role,
@@ -512,6 +518,7 @@ export function getChatMessages(chatId: string): StoredMessage[] {
     attachmentsJson: r.attachments_json,
     toolCallJson:    r.toolcall_json,
     blocksJson:      r.blocks,
+    transcriptJson:  r.transcript,
   }))
 }
 
@@ -527,7 +534,8 @@ export function saveMessage(
   content:         string,
   attachmentsJson: string | null = null,
   toolCallJson:    string | null = null,
-  blocksJson:      string | null = null
+  blocksJson:      string | null = null,
+  transcriptJson:  string | null = null,
 ): void {
   const now = Date.now()
   getDB()
@@ -537,6 +545,8 @@ export function saveMessage(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(id, chatId, role, content, now, attachmentsJson, toolCallJson, blocksJson)
+  // A transcript can arrive after the row exists (an error turn saves its partial answer first).
+  if (transcriptJson !== null) getDB().prepare('UPDATE chat_messages SET transcript = ? WHERE id = ?').run(transcriptJson, id)
   getDB()
     .prepare('UPDATE chats SET updated_at = ? WHERE id = ?')
     .run(now, chatId)

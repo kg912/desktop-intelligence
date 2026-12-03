@@ -61,6 +61,7 @@ import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./
 import { randomUUID } from "crypto";
 import { shellTools } from "./shell/shellInstance";
 import { compactMessages, contextWindowFor } from "./contextPolicy";
+import { turnTranscript } from "./turnTranscript";
 import { SHELL_TOOL_NAMES, fsSchemasWithShell } from "./shell/shellTools";
 
 /** v3 V8: with the shell offered, the round's last tool result gets the budget line at 70 % and cap - 2. */
@@ -1688,6 +1689,19 @@ export class ChatService {
     };
 
     let currentMessages = [...builtMessages];
+    // H2 (5.2): this turn's transcript starts after the history; results are kept as first sent (before any stub).
+    const turnStart = builtMessages.length;
+    const sentResults = new Map<string, string>();
+    let continuedText = ""; // answer text of requests that were continued after finish_reason "length"
+    const noteSentResults = (): void => {
+      for (const m of currentMessages.slice(turnStart) as Array<{ role: string; content: unknown; tool_call_id?: string }>)
+        if (m.role === "tool" && m.tool_call_id && typeof m.content === "string" && !sentResults.has(m.tool_call_id)) sentResults.set(m.tool_call_id, m.content);
+    };
+    const transcriptField = (): { transcript?: WireMessage[] } => {
+      if (!agentTurn) return {};
+      noteSentResults();
+      return { transcript: turnTranscript(currentMessages, turnStart, sentResults, continuedText + this.stripThinkBlocks(lastStreamBuffer)) };
+    };
     /** Local estimate of the prompt just sent (fallback when the backend reports no usage, and the C03 check). */
     const estimatePrompt = (): number => currentMessages.reduce((sum, m) => {
         let tokenEstimate: number;
@@ -1733,6 +1747,7 @@ export class ChatService {
         // when toolCallIntercepted is false (model wrote an answer, not a tool call).
         if (signal.aborted) throw abortError();
         if (agentTurn) {
+          noteSentResults();
           // H1 (5.1): nothing is stubbed until the request passes 60 % of the window; never the last 3 tool rounds.
           const fit = compactMessages(currentMessages, chatWindow, { count: countTokens, extraTokens: toolTokens });
           if (fit.stubbed.length) {
@@ -2682,6 +2697,7 @@ export class ChatService {
         if (action.kind === "continue") {
           // finish_reason "length" with a partial answer: one automatic continuation into the same message (F21).
           continuations++;
+          continuedText += this.stripThinkBlocks(streamBuffer);
           currentMessages = [
             ...currentMessages,
             { role: "assistant", content: this.stripThinkBlocks(streamBuffer) },
@@ -3216,7 +3232,7 @@ export class ChatService {
         0,
         generationMs,
       );
-      send(IPC_CHANNELS.CHAT_STREAM_END, { ...stats, endReason: reason, ...(message ? { notice: message } : {}) });
+      send(IPC_CHANNELS.CHAT_STREAM_END, { ...stats, endReason: reason, ...(message ? { notice: message } : {}), ...transcriptField() });
       return;
     } finally {
       flushChunkBuffer();
@@ -3302,6 +3318,7 @@ export class ChatService {
       endReason,
       ...(notice ? { notice } : {}),
       ...(usageEstimated ? { usageEstimated: true } : {}),
+      ...transcriptField(),
     };
     if (DEBUG)
       console.log(
@@ -3487,7 +3504,9 @@ export class ChatService {
     const contextLengthFallback = (provider === 'openrouter')
       ? getOpenRouterContextLength(payload.model ?? '')
       : 32768;
-    const contextLength = appSettings.contextLength ?? contextLengthFallback;
+    // OpenRouter: the catalogue window, never the saved local context length (specs/agent-harness-reliability.md 5.2;
+    // a saved 32,768 cut history far below the model's window).
+    const contextLength = provider === 'openrouter' ? contextLengthFallback : appSettings.contextLength ?? contextLengthFallback;
     const systemTokenCount = countTokens(systemParts.join("\n\n"));
     const OVERHEAD = 512; // role formatting, stop tokens, misc.
     const historyBudget = Math.max(
@@ -3510,7 +3529,14 @@ export class ChatService {
       .map((m) => m.role)
       .lastIndexOf("assistant");
 
-    const processedMsgs = allMsgs.map((m, i) => {
+    const hasTranscript = allMsgs.some((m) => (m as WireMessage).fromTranscript);
+    const processedMsgs = allMsgs.map((m0, i) => {
+      // H2: an earlier agent turn's transcript is replayed as sent (no stubbing, truncation or rewrite here).
+      const { fromTranscript, ...m } = m0 as typeof m0 & { fromTranscript?: true };
+      if (fromTranscript) {
+        if (m.role !== "assistant" || (m as unknown as WireMessage).tool_calls?.length) return m;
+        return { ...m, content: this.cleanAssistantHistory(this.stripThinkBlocks((m.content as string) ?? "")) };
+      }
       if (m.role === "tool" && i < lastUserIdx) {
         if (!appSettings.keepSearchResultsInContext) {
           return { ...m, content: "[Previous Search Results for query]" };
@@ -3550,11 +3576,17 @@ export class ChatService {
       return { ...m, content: content || "" };
     });
 
+    // H2 over budget: stub the oldest tool results first (never the last 3 rounds), then drop whole oldest turns below.
+    let budgeted = processedMsgs;
+    if (hasTranscript) {
+      const fit = compactMessages(processedMsgs as Array<{ role: string; content: unknown }>, historyBudget, { count: countTokens, limits: { at: 1, to: 1 } });
+      budgeted = fit.messages as typeof processedMsgs;
+    }
     // Walk newest→oldest, keep messages within the budget.
     let tokenSum = 0;
     const kept: typeof processedMsgs = [];
-    for (let i = processedMsgs.length - 1; i >= 0; i--) {
-      const m = processedMsgs[i];
+    for (let i = budgeted.length - 1; i >= 0; i--) {
+      const m = budgeted[i];
       const contentStr =
         typeof m.content === "string" ? m.content : JSON.stringify(m.content);
       const t = countTokens(contentStr) + 4; // +4 per-message role overhead
@@ -3567,6 +3599,11 @@ export class ChatService {
       }
       tokenSum += t;
       kept.unshift(m);
+    }
+    // With a transcript in the history, whole turns go: a cut never leaves a tool result without its call.
+    if (hasTranscript && kept.length < budgeted.length) {
+      const firstUser = kept.findIndex((m) => m.role === "user");
+      if (firstUser > 0) kept.splice(0, firstUser);
     }
 
     // ── RAG context injection (never trimmed) ────────────────────

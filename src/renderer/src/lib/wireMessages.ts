@@ -49,6 +49,9 @@ export function buildWireMessages(
   }, -1);
 
   return filtered.flatMap((m, i): WireMessage[] => {
+    // ── An agent turn's transcript (specs/agent-harness-reliability.md H2): every call, as sent ──────────────
+    if (m.role === 'assistant' && m.transcript?.length) return m.transcript.map((w) => ({ ...w, fromTranscript: true }))
+
     // ── v2.1 block-based path ────────────────────────────────────────────────
     const doneSearchBlock = m.blocks
       ?.slice()

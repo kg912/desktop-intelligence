@@ -11,7 +11,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 |---|---|---|---|
 | R0 | done | 3.4.147 | Every F row confirmed in code (below); A12 golden captured before any change |
 | R1 | done | 3.4.148 | contextPolicy.ts + plan_compaction, shared 10-case fixture; stub_consumed removed; read_evidence of unstubbed text answers in one line; single chat compacts on agent turns; A1 and A2 (sidecar) pass |
-| R2 | todo | | |
+| R2 | done | 3.4.150 | transcript on stream end (agent turns), messages.transcript column, replay without legacy rewrites, whole-turn budget, OpenRouter catalogue window; A3 passes |
 | R3 | done | 3.4.149 | handler adds the saved prompt only when the payload has none; A11 at handler and body (4 providers) |
 | R4 | todo | | |
 | R5 | todo | | |

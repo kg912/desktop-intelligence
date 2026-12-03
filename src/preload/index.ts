@@ -664,9 +664,10 @@ const api = {
     content:          string,
     attachmentsJson?: string | null,
     toolCallJson?:    string | null,
-    blocksJson?:      string | null
+    blocksJson?:      string | null,
+    transcriptJson?:  string | null,
   ): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.DB_SAVE_MESSAGE, chatId, id, role, content, attachmentsJson, toolCallJson, blocksJson),
+    ipcRenderer.invoke(IPC_CHANNELS.DB_SAVE_MESSAGE, chatId, id, role, content, attachmentsJson, toolCallJson, blocksJson, transcriptJson),
 
   // ── Chat PDF export ───────────────────────────────────────────
   exportChatPdf: (chatId: string): Promise<ExportChatPdfResult> =>

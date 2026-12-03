@@ -13,9 +13,11 @@ const DEFAULT_LOCAL_WINDOW = 32_768
 export type PolicyMessage = { role: string; tokens: number; stubTokens?: number; toolCalls?: boolean; stubbed?: boolean }
 
 /** Which message indices to stub, and whether the request is still over 50 % afterwards. */
-export function planCompaction(messages: PolicyMessage[], window: number, extraTokens = 0): { stub: number[]; total: number; over: boolean } {
+export function planCompaction(
+  messages: PolicyMessage[], window: number, extraTokens = 0, limits: { at: number; to: number } = { at: COMPACT_AT, to: COMPACT_TO },
+): { stub: number[]; total: number; over: boolean } {
   let total = extraTokens + messages.reduce((s, m) => s + m.tokens, 0)
-  if (total <= window * COMPACT_AT) return { stub: [], total, over: false }
+  if (total <= window * limits.at) return { stub: [], total, over: false }
   // A tool message belongs to the round of the last assistant turn that called tools before it.
   const roundOf: number[] = []
   let round = 0
@@ -25,7 +27,7 @@ export function planCompaction(messages: PolicyMessage[], window: number, extraT
   }
   const firstKept = round - KEEP_ROUNDS + 1
   const stub: number[] = []
-  for (let i = 0; i < messages.length && total > window * COMPACT_TO; i++) {
+  for (let i = 0; i < messages.length && total > window * limits.to; i++) {
     const m = messages[i]
     if (m.role !== 'tool' || m.stubbed || roundOf[i] >= firstKept) continue
     const saved = m.tokens - (m.stubTokens ?? 0)
@@ -33,7 +35,7 @@ export function planCompaction(messages: PolicyMessage[], window: number, extraT
     stub.push(i)
     total -= saved
   }
-  return { stub, total, over: total > window * COMPACT_TO }
+  return { stub, total, over: total > window * limits.to }
 }
 
 /** The model's window: OpenRouter's catalogue figure (128,000 when unknown); local providers the configured length. */
@@ -47,13 +49,17 @@ type WireLike = { role: string; content?: unknown; tool_calls?: Array<{ id?: str
 const STUB_PREFIX = '[earlier result of '
 
 /** Single chat's stub: the tool, its real arguments, the size, and how to see it again. */
+export function isChatStub(text: string): boolean {
+  return text.startsWith(STUB_PREFIX)
+}
+
 export function chatStub(name: string, args: string, chars: number): string {
   return `${STUB_PREFIX}${name} ${args}: ${chars} characters, shown as a stub to fit the context window; call the tool again to see it]`
 }
 
 /** Applies planCompaction to wire messages. Returns the same array when nothing is stubbed (byte-identical request). */
 export function compactMessages<M extends WireLike>(
-  messages: M[], window: number, o: { count: (text: string) => number; extraTokens?: number },
+  messages: M[], window: number, o: { count: (text: string) => number; extraTokens?: number; limits?: { at: number; to: number } },
 ): { messages: M[]; stubbed: number[]; tokensFreed: number } {
   const calls = new Map<string, { name: string; args: string }>()
   for (const m of messages) for (const c of m.tool_calls ?? []) if (c.id) calls.set(c.id, { name: c.function?.name ?? 'tool', args: c.function?.arguments ?? '{}' })
@@ -68,7 +74,7 @@ export function compactMessages<M extends WireLike>(
     tokens: o.count(text(m)) + 4,
     toolCalls: !!m.tool_calls?.length,
     ...(stubs[i] !== null ? { stubTokens: o.count(stubs[i]!) + 4, stubbed: text(m).startsWith(STUB_PREFIX) } : {}),
-  })), window, o.extraTokens ?? 0)
+  })), window, o.extraTokens ?? 0, o.limits)
   if (!plan.stub.length) return { messages, stubbed: [], tokensFreed: 0 }
   const set = new Set(plan.stub)
   let freed = 0

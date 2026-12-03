@@ -108,6 +108,8 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
   const { selectedModel, thinkingMode, setContextUsage } = useModelStore();
 
   const assistantIdRef = useRef<string | null>(null);
+  /** The message chat:error finalised this turn, so the transcript on the stream end that follows can join it (H2). */
+  const erroredRef = useRef<{ id: string; chatId: string | null; content: string; blocksJson: string } | null>(null);
 
   const currentChatIdRef = useRef<string | null>(chatId);
 
@@ -468,9 +470,24 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
     });
 
     // ── Stream end ────────────────────────────────────────────────
-    const unsubEnd = window.api.onChatStreamEnd((stats: GenerationStats) => {
-      // chat:error already finalised (and saved) this turn: the end that follows must not add a second message.
-      if (assistantIdRef.current === null && streamingMessage.value === null) return;
+    const unsubEnd = window.api.onChatStreamEnd((fullStats: GenerationStats) => {
+      // H2: an agent turn's transcript rides on the end event; it lives on the message, not in its stats.
+      const { transcript, ...stats } = fullStats;
+      // chat:error already finalised (and saved) this turn: the end that follows must not add a second message,
+      // but what the turn ran still goes with the message it made (specs/agent-harness-reliability.md 5.2).
+      if (assistantIdRef.current === null && streamingMessage.value === null) {
+        const errored = erroredRef.current;
+        erroredRef.current = null;
+        if (errored && transcript?.length) {
+          completedMessages.value = completedMessages.value.map((m) => (m.id === errored.id ? { ...m, transcript } : m));
+          if (errored.chatId)
+            window.api
+              .saveMessage(errored.chatId, errored.id, "assistant", errored.content, undefined, null, errored.blocksJson, JSON.stringify(transcript))
+              .catch((err) => console.warn("[DB] save transcript failed:", err));
+        }
+        return;
+      }
+      erroredRef.current = null;
       const assistantMsgId   = assistantIdRef.current;
       const assistantContent = streamingContentRef.current;
       const activeChatId     = currentChatIdRef.current;
@@ -528,6 +545,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         isStreaming:  false,
         isSearching:  false,
         stats,
+        ...(transcript?.length ? { transcript } : {}),
       };
       completedMessages.value = [...completedMessages.value, finalizedMsg];
       streamingMessage.value  = null;
@@ -567,7 +585,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       }
 
       // Persist assistant message to SQLite
-      if (activeChatId && assistantMsgId && assistantContent) {
+      if (activeChatId && assistantMsgId && (assistantContent || transcript?.length)) {
         const blocksJson = finalizedBlocks.length
           ? JSON.stringify(finalizedBlocks)
           : null;
@@ -595,6 +613,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
             undefined,
             toolCallJson,
             blocksJson,
+            transcript?.length ? JSON.stringify(transcript) : null,
           )
           .catch((err) => console.warn("[DB] save assistant msg failed:", err));
       }
@@ -627,6 +646,8 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
         ...currentBlocksRef.current.map((b) => (b.type === "answer" ? { ...b, isStreaming: false } : b)),
         { id: uuid(), type: "notice", endReason: "error", text: msg },
       ] as MessageBlock[];
+      // The transcript follows on the stream end; it is saved with this message then (H2).
+      if (assistantMsgId) erroredRef.current = { id: assistantMsgId, chatId: currentChatIdRef.current, content: partialContent, blocksJson: JSON.stringify(errorBlocks) };
       // Partial content before the error is kept after reload, marked by the notice block (I3).
       if (currentChatIdRef.current && assistantMsgId && partialContent) {
         window.api

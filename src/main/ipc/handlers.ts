@@ -650,8 +650,8 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
 
   ipcMain.handle(
     IPC_CHANNELS.DB_SAVE_MESSAGE,
-    (_, chatId: string, id: string, role: string, content: string, attachmentsJson?: string, toolCallJson?: string, blocksJson?: string): void =>
-      saveMessage(chatId, id, role, content, attachmentsJson ?? null, toolCallJson ?? null, blocksJson ?? null)
+    (_, chatId: string, id: string, role: string, content: string, attachmentsJson?: string, toolCallJson?: string, blocksJson?: string, transcriptJson?: string): void =>
+      saveMessage(chatId, id, role, content, attachmentsJson ?? null, toolCallJson ?? null, blocksJson ?? null, transcriptJson ?? null)
   )
 
   ipcMain.handle(IPC_CHANNELS.DB_STAR_CHAT, (_, chatId: string, starred: boolean): void =>

@@ -86,6 +86,11 @@ export interface WireMessage {
     type: 'function'
     function: { name: string; arguments: string }
   }>
+  /**
+   * Part of an earlier agent turn's transcript (specs/agent-harness-reliability.md H2), replayed as sent. Renderer →
+   * main only: ChatService skips the legacy history rewrites for it and removes the field before the request.
+   */
+  fromTranscript?: true
 }
 
 /**
@@ -100,6 +105,8 @@ export interface StoredMessage extends WireMessage {
   toolCallJson:    string | null
   /** JSON-encoded MessageBlock[] for the v2.1 append-only block architecture, or null */
   blocksJson:      string | null
+  /** JSON-encoded WireMessage[]: an agent turn's transcript (H2), or null/absent */
+  transcriptJson?: string | null
 }
 
 // --- File Attachments ---
@@ -327,6 +334,8 @@ export interface GenerationStats {
   usageEstimated?: boolean
   /** Time spent in requests (tool execution excluded); tokensPerSec divides by this. */
   generationMs?: number
+  /** Agent turns only (H2): every tool call of the turn with its real arguments and result as sent, then the final text. */
+  transcript?: WireMessage[]
 }
 
 /**
