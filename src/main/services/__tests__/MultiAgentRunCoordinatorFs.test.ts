@@ -300,3 +300,28 @@ describe('web_fetch for workers (agent parity part 2, 3.3, F4)', () => {
     expect(t.forgetRun).toHaveBeenCalledWith('run-1')
   })
 })
+
+// specs/agent-harness-reliability.md 5.9 (R12): the planner may list, search and read; Electron refuses anything else.
+describe('R12: the planner reads before it plans', () => {
+  const plannerPause = (toolName: string, serverName = 'builtin') => ({ ...pause(toolName, serverName), agentId: 'planner', role: 'orchestrator', model: 'm/o' })
+
+  it('fs_list, fs_glob, fs_grep and fs_read go to the bridge as read-only calls', async () => {
+    const t = setup()
+    await t.start()
+    for (const n of ['fs_list', 'fs_glob', 'fs_grep', 'fs_read']) t.push(plannerPause(n))
+    await tick(5)
+    expect(t.fs.call.mock.calls.map((c) => [c[0], c[2].agentId, c[2].writes])).toEqual(['fs_list', 'fs_glob', 'fs_grep', 'fs_read'].map((n) => [n, 'planner', []]))
+  })
+
+  it('a write, the shell, search or an MCP tool from the planner is refused without running', async () => {
+    const t = setup()
+    await t.start()
+    for (const [n, s] of [['fs_write', 'builtin'], ['fs_move', 'builtin'], ['web_search', 'builtin'], ['read', 'fs']]) t.push(plannerPause(n, s))
+    await tick(5)
+    expect(t.fs.call).not.toHaveBeenCalled()
+    expect(t.mcp.callToolForMultiAgent).not.toHaveBeenCalled()
+    expect(t.mcp.callBuiltinForMultiAgent).not.toHaveBeenCalled()
+    expect(t.sidecar.respondHitl.mock.calls.map((c) => (c as unknown as [{ approved: boolean; result: string }])[0])).toEqual(
+      Array(4).fill({ runId: 'run-1', agentId: 'planner', approved: false, result: 'The planner may only list, search and read files.' }))
+  })
+})

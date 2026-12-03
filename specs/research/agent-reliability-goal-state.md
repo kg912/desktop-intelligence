@@ -21,7 +21,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R9 | done | 3.4.156 | fs_move / fs_delete through grants, ledger, approvals, journal and revert (case-only rename included) |
 | R10 | done | 3.4.157 | ask-first shell changes through the apply dialog (rows, bypass, decline resets); drift line on every result |
 | R11 | done | 3.4.158 | git branch read flags (FlagSpec); compound refusal names the refused part and the rest |
-| R12 | todo | | |
+| R12 | done | 3.4.159 | planner read tools (12 rounds), commit/creates rules, cap 16,000, checklist and truncation re-ask, missing-write correction |
 | R13 | todo | | |
 | R14 | todo | | |
 | R15 | todo | | |

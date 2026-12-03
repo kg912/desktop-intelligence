@@ -44,6 +44,8 @@ import type { FsRunContext, ProjectContextFile } from '../../shared/fsAccess'
 import type { AgentToolsSettings } from '../../shared/agentTools'
 import { isWorkerFsTool, type WorkerFsCallContext, type WorkerFsResult } from './fs/workerFsTools'
 import { isWorkerShellTool, type WorkerShellCallContext } from './shell/workerShellTools'
+
+const PLANNER_FS_TOOLS: ReadonlySet<string> = new Set(['fs_list', 'fs_glob', 'fs_grep', 'fs_read'])
 import { fsSchemasWithShell } from './shell/shellTools'
 import type { ShellRunContext } from '../../shared/fsAccess'
 import { shellToolRounds } from '../../shared/multiAgentModels'
@@ -636,6 +638,11 @@ export class MultiAgentRunCoordinator {
       model: pause.model ?? '',
       requirePermissions: run.config.requirePermissions,
       hitlTimeoutMs: run.config.hitlTimeoutMs,
+    }
+    // R12 (specs/agent-harness-reliability.md 5.9): the planner reads before it plans; nothing else runs for it.
+    if (pause.agentId === 'planner' && !(pause.serverName === 'builtin' && PLANNER_FS_TOOLS.has(pause.toolName))) {
+      await reply(false, 'The planner may only list, search and read files.')
+      return
     }
     try {
       if (this.deps.shell && isWorkerShellTool(pause.serverName, pause.toolName)) {

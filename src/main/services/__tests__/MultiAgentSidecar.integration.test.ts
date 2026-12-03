@@ -988,7 +988,7 @@ describe.skipIf(!ENABLED)('multi-agent sidecar — real process, real sandbox, f
       return system.includes('orchestrator of a team') ? 'planner' : system.includes('strict reviewer') ? 'judge' : system.includes('synthesize') ? 'synthesizer' : 'worker'
     }
     const caps = new Map(fake.requests.map((r) => [role(r.body), r.body.max_tokens]))
-    expect(Object.fromEntries(caps)).toEqual({ planner: 4_000, worker: 12_000, judge: 600, synthesizer: 16_000 })
+    expect(Object.fromEntries(caps)).toEqual({ planner: 16_000, worker: 12_000, judge: 600, synthesizer: 16_000 })
   }, 60_000)
 
   it('Part F: finish_reason "length" marks the agent and the synthesis as cut off, saying which limit', async () => {

@@ -67,7 +67,7 @@ def test_payload_per_role():
     worker = send(run, "m/work", "worker", "1.1")
     judge = send(run, "m/judge", "reflection", "1.1")
     synth = send(run, "m/synth", "synthesis")
-    assert [b["max_tokens"] for b in (planner, worker, judge, synth)] == [4_000, 12_000, 600, 16_000]
+    assert [b["max_tokens"] for b in (planner, worker, judge, synth)] == [16_000, 12_000, 600, 16_000]  # R12: planner cap 16,000
     assert [b.get("reasoning") for b in (planner, worker, judge, synth)] == [{"effort": "medium"}, {"effort": "low"}, {"effort": "low"}, {"effort": "medium"}]
     assert planner["provider"] == worker["provider"] == synth["provider"] == {"require_parameters": True, "data_collection": "allow"}
     assert judge["provider"] == {"require_parameters": True, "data_collection": "allow", "sort": "price"}

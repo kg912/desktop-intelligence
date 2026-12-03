@@ -87,7 +87,9 @@ def plan_run(planner_replies, fs=True, approve=None):
     r = s.Run("run", s.RunRequest(runId="run", chatId="c", task="Fix the parser", config=s.Config(**CONFIG), tools=FS_TOOLS if fs else h.TOOLS,
                                   openRouterApiKey="k", currentDateTime="Current date and time: x.", **({"fs": {"roots": ROOTS}} if fs else {})))
 
-    async def default(agent_id, *_a, **_k):
+    async def default(agent_id, _role=None, _model=None, tool=None, _server=None, args=None):
+        if agent_id == "planner" and tool == "fs_list":  # R12: the files these plans name exist
+            return True, f"Folder: {args['path']}\ndir  src/\ndir  docs/\nfile 1 B  a.ts\nfile 1 B  b.ts\nfile 1 B  c.ts"
         return True, ""
 
     r.wait_for_approval = approve or default
@@ -135,14 +137,17 @@ def test_planner_text_for_writes_only_when_a_folder_is_writable():
     assert system.endswith(
         "FILE ACCESS\nGranted folders: /Users/you/projects/foo (read and write), /Users/you/notes (read-only)\n"
         "Workers can list, search and read files in these folders with builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read.\n"
+        "You may call builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read yourself, at most 12 rounds, to look at the folders before you plan; no other tool.\n"
+        "Workers cannot commit or push, and reach the network only when it is granted: never plan a commit step.\n"
         "Each step has \"writes\": the absolute files or folders that step may modify, or [] for a read-only step. Use the narrowest paths "
         "that cover the work, only inside folders granted read and write. Do not give two steps the same file; do not split one file's edits "
         "across steps. Editing steps that touch the same files must depend on each other. Prefer one editing step per area of the code, and "
-        "sequential edits over parallel ones. Reading and analysis steps stay parallel.\n\nCurrent date and time: x.")
+        "sequential edits over parallel ones. Reading and analysis steps stay parallel."
+        " Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": the files it makes new.\n\nCurrent date and time: x.")  # R12
     req = s.RunRequest(runId="r", chatId="c", task="t", config=s.Config(**CONFIG), openRouterApiKey="k", currentDateTime="d",
                        fs={"roots": [{"path": "/Users/you/notes", "access": "read"}]})
     assert s.planner_file_access(s.Run("r", req)).endswith(
-        "builtin__fs_read.\nNo folder is granted read and write, so every step is read-only: give each step \"writes\": [].")
+        "never plan a commit step.\nNo folder is granted read and write, so every step is read-only: give each step \"writes\": [].")
 
 
 def test_the_worker_is_told_its_write_set():

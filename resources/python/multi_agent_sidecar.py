@@ -856,7 +856,7 @@ class DsmlTokenFilter:
 ROLE_OF_OBS = {"planner": "planner", "worker": "worker", "reflection": "judge", "synthesis": "synthesizer", "assess": "assess", "condition": "condition"}
 # Worker and synthesizer above the spec's 8k / 12k: in the Istanbul run 4 of 40 worker calls produced more than 8k
 # completion tokens (up to 22.8k, mostly reasoning) and the synthesis 12.9k. These bound reservations, not answers.
-ROLE_MAX_TOKENS = {"planner": 4_000, "worker": 12_000, "judge": 600, "synthesizer": 16_000, "assess": 800, "condition": 300}
+ROLE_MAX_TOKENS = {"planner": 16_000, "worker": 12_000, "judge": 600, "synthesizer": 16_000, "assess": 800, "condition": 300}
 ROLE_REASONING = {"planner": "medium", "judge": "low", "synthesizer": "medium", "assess": "low", "condition": "low"}  # the worker's comes from Settings
 # Families that need explicit cache_control breakpoints; the rest (OpenAI, DeepSeek, Z.AI, Moonshot, Gemini 2.5+) cache automatically.
 CACHE_EXPLICIT_RE = re.compile(r"^(anthropic/|qwen/|google/gemini-(1|2\.0))")
@@ -1130,6 +1130,15 @@ def plan_json(text: str) -> tuple[Any, list[Any]]:
     raise ValueError("no JSON plan in planner output")
 
 
+def has_checklist(text: str) -> bool:
+    """The reply is a {"steps", "checklist"} object that names a checklist (an explicit [] counts: the planner chose none)."""
+    try:
+        value, _ = plan_json_object(text)
+    except ValueError:
+        return False
+    return isinstance(value.get("checklist"), list)
+
+
 def plan_json_object(text: str) -> tuple[dict[str, Any], int]:
     """(the first JSON object in a reply, its offset); ValueError when there is none."""
     decoder = json.JSONDecoder()
@@ -1197,6 +1206,7 @@ def parse_plan(text: str, config: Config) -> list[dict[str, Any]]:
             **({"task": str(item["task"]).strip()[:1_000]} if str(item.get("task") or "").strip() else {}),
             **({"evidence": "global"} if str(item.get("evidence") or "").strip().lower() == "global" else {}),
             **({"writes": list(item["writes"])} if isinstance(item.get("writes"), list) else {}),  # validated by write_scope_problems
+            **({"creates": list(item["creates"])} if isinstance(item.get("creates"), list) else {}),  # R12: exempts a write from the existence check
             # Agent shell 3.4: the planner may declare a step's shell access; anything else is dropped (the default applies).
             **({"shell": str(item["shell"]).strip().lower()} if str(item.get("shell") or "").strip().lower() in SHELL_ACCESS else {}),
         })
@@ -1256,6 +1266,75 @@ def is_pure_chain(steps: list[dict[str, Any]]) -> bool:
 WRITES_MAX = 8
 WRITE_PATTERN_CHARS = set("*?[]{}")
 WRITES_CORRECTION = "Fix the steps' writes, then reply with ONLY the JSON object:"
+# R12 (specs/agent-harness-reliability.md 5.9), runs with file tools only: one correction each.
+CHECKLIST_CORRECTION = ("That plan has no acceptance checklist. Reply with the same JSON object and add \"checklist\": every requirement "
+                        "the answer must meet, each atomic and checkable, and \"covers\" on each step. Reply with ONLY the JSON object.")
+TRUNCATED_CORRECTION = ("Your reply was cut off before the JSON object ended. Reply again with the complete object, steps and checklist, "
+                        "shorter if needed. Reply with ONLY the JSON object.")
+PLANNER_READ_TOOLS = ("fs_list", "fs_glob", "fs_grep", "fs_read")
+PLANNER_TOOL_ROUNDS = 12
+
+
+def planner_tools(run: "Run") -> list[dict[str, Any]]:
+    """The read tools the planner may call itself: only with file tools, only those the run offers."""
+    if run.request.fs is None:
+        return []
+    names = {f"builtin__{n}" for n in PLANNER_READ_TOOLS}
+    return [t for t in run.request.tools if t.get("name") in names]
+
+
+def listed_names(listing: str) -> set[str]:
+    """The entry names of an fs_list result at depth 1 (`dir  name/…` and `file <size>  name`)."""
+    names = set()
+    for line in listing.splitlines()[1:]:
+        if line.startswith("dir  "):
+            names.add(line[5:].rsplit("/", 1)[0])
+        elif line.startswith("file ") and "  " in line:
+            names.add(line.split("  ", 1)[1])
+    return names
+
+
+async def missing_writes(run: "Run", steps: list[dict[str, Any]]) -> list[str]:
+    """R12: every usable `writes` entry that does not exist in its exact on-disk spelling and is not in the step's
+    `creates`. Existence is asked of Electron with fs_list on each parent (the sidecar cannot read user folders);
+    a parent that cannot be listed counts as missing. Empty when the run does not offer fs_list."""
+    if not any(t.get("name") == "builtin__fs_list" for t in run.request.tools):
+        return []
+    write_roots = write_roots_of(run.request.fs.roots)
+    listings: dict[str, set[str] | None] = {}
+
+    async def exists(path: str) -> bool:
+        if path in write_roots:
+            return True
+        parent, name = posixpath.split(path)
+        if parent not in listings:
+            approved, text = await planner_call(run, "fs_list", {"path": parent, "include_hidden": True})
+            listings[parent] = listed_names(text) if approved else None
+        found = listings[parent]
+        return found is not None and name in found and (parent in write_roots or await exists(parent))
+
+    problems = []
+    for st in steps:
+        creates = {posixpath.normpath(c) for c in st.get("creates") or [] if isinstance(c, str)}
+        for entry in (st.get("writes") or [])[:WRITES_MAX]:
+            if write_entry_problem(entry, write_roots) is not None:
+                continue
+            norm = posixpath.normpath(entry)
+            if norm not in creates and not await exists(norm):
+                problems.append(f'Step {st["id"]}: "{entry}" does not exist; use its on-disk spelling, or list it in "creates" if the step makes it.')
+    return problems
+
+
+async def planner_call(run: "Run", tool: str, args: dict[str, Any]) -> tuple[bool, str]:
+    """One read tool call for the planner, through Electron as agent "planner". (ok, text); a tool error or denial is not ok."""
+    try:
+        approved, result = await run.wait_for_approval("planner", "orchestrator", run.config.models.get("orchestrator", ""), tool, "builtin", args)
+    except AgentFailed as exc:
+        return False, f"Tool request denied: {exc}"
+    meta = run.approval_meta.pop("planner", {})
+    if not approved:
+        return False, f"Tool request denied: {result or 'denied by user'}"
+    return not meta.get("toolError"), result
 
 
 def write_entry_problem(entry: Any, write_roots: list[str]) -> str | None:
@@ -1431,8 +1510,14 @@ def planner_file_access(run: Run) -> str:
               "of the code, and sequential edits over parallel ones. Reading and analysis steps stay parallel."
               if any(r.access == "write" for r in fs.roots)
               else "No folder is granted read and write, so every step is read-only: give each step \"writes\": [].")
+    if any(r.access == "write" for r in fs.roots):
+        writes += (" Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": "
+                   "the files it makes new.")
+    own = ("You may call builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read yourself, at most "
+           f"{PLANNER_TOOL_ROUNDS} rounds, to look at the folders before you plan; no other tool.\n" if planner_tools(run) else "")
     return ("\n\nFILE ACCESS\nGranted folders: " + granted_folders(fs) + "\nWorkers can list, search and read files in these folders with "
-            "builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read.\n" + writes)
+            "builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read.\n" + own
+            + "Workers cannot commit or push, and reach the network only when it is granted: never plan a commit step.\n" + writes)
 
 
 def worker_file_access(run: Run, step: dict[str, Any]) -> str:
@@ -1592,6 +1677,10 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
     chain_checked = False
     slicing_checked = False
     writes_checked = run.request.fs is None
+    # R12: with file tools the planner reads first, a plan without a checklist is corrected once, a cut-off reply re-asked.
+    tools = planner_tools(run)
+    tool_rounds = 0
+    checklist_checked = run.request.fs is None
     served = ""
     fallback_reason = ""
     # The plan streams to the UI as it is written (UI Goal 5): stages, each complete subtask, any reasoning.
@@ -1620,8 +1709,28 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
             await run.emit("plan_reasoning", token=token)
 
         try:
-            reply, _, _ = await ask(run, model, messages, on_token=on_token, on_reasoning=on_reasoning,
-                                    stop=lambda: run.quick_plan, obs={"role": "planner", "attempt": attempt})
+            while True:
+                offered = tools if tool_rounds < PLANNER_TOOL_ROUNDS else []
+                text_so_far.clear()
+                reply, _, _ = await ask(run, model, messages, tools=offered or None, on_token=on_token, on_reasoning=on_reasoning,
+                                        stop=lambda: run.quick_plan, obs={"role": "planner", "attempt": attempt, "toolRound": tool_rounds})
+                calls = (reply.get("tool_calls") or []) if offered else []
+                if not calls or run.quick_plan:
+                    break
+                tool_rounds += 1
+                messages.append({"role": "assistant", "content": str(reply.get("content") or ""), "tool_calls": calls})
+                for call in calls:
+                    fn = call.get("function") or {}
+                    name = str(fn.get("name") or "")
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                        if not isinstance(args, dict) or name not in {t["name"] for t in offered}:
+                            raise ValueError
+                    except ValueError:
+                        content = f"Tool request rejected: the planner may call only {', '.join(t['name'] for t in offered)}, with a JSON object."
+                    else:
+                        _ok, content = await planner_call(run, name.partition("__")[2], args)
+                    messages.append({"role": "tool", "tool_call_id": call.get("id") or name, "content": content})
         except (BudgetReached, asyncio.CancelledError):
             raise
         except Exception as exc:  # noqa: BLE001 — a planner error is shown with the fallback the user can approve or cancel
@@ -1632,6 +1741,9 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
             break
         served = reply.get("model_served") or served
         text = str(reply.get("content") or "")
+        if reply.get("truncated") and run.request.fs is not None:
+            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": TRUNCATED_CORRECTION}]
+            continue
         try:
             candidate = parse_plan(text, config)
         except (ValueError, TypeError):
@@ -1659,10 +1771,14 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
             print(f"[plan] run {run.run_id}: slicing correction — {len(problems)} problem(s)", file=sys.stderr, flush=True)
             messages += [{"role": "assistant", "content": text}, {"role": "user", "content": SLICING_CORRECTION + "\n" + "\n".join(f"- {p}" for p in problems)}]
             continue
-        problems = [] if writes_checked else write_scope_problems(candidate, run.request.fs.roots)
+        problems = [] if writes_checked else write_scope_problems(candidate, run.request.fs.roots) + await missing_writes(run, candidate)
         if problems:  # one correction only (spec 3.5); afterwards bad entries are dropped
             writes_checked = True
             messages += [{"role": "assistant", "content": text}, {"role": "user", "content": WRITES_CORRECTION + "\n" + "\n".join(f"- {p}" for p in problems)}]
+            continue
+        if not checklist_checked and not parse_checklist(text, candidate) and not has_checklist(text):
+            checklist_checked = True
+            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": CHECKLIST_CORRECTION}]
             continue
         if chain_checked:
             reason = next((s["chainReason"] for s in candidate if s.get("chainReason")), "")
@@ -1684,6 +1800,7 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
     steps = steps or fallback_plan(config)
     for s in steps:
         s.pop("chainReason", None)
+        s.pop("creates", None)
     settle_writes(run, steps)
     if fallback:  # never silent: the reason reaches the plan approval screen and the run log
         print(f"[plan] run {run.run_id}: using the fallback plan — {fallback_reason}", file=sys.stderr, flush=True)
