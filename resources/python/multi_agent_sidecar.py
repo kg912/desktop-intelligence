@@ -2358,6 +2358,39 @@ def precheck(output: str) -> str | None:
     return None
 
 
+def changed_files(store: dict[str, dict[str, Any]]) -> tuple[list[str], bool]:
+    """R13: (paths the step's successful file writes changed, whether a shell command saved changes) from its evidence store."""
+    paths: list[str] = []
+    shell = False
+    for c in store.values():
+        if not c.get("ok"):
+            continue
+        if c["name"] not in FS_WRITE_TOOLS:
+            shell = shell or bool(c.get("wrote"))
+            continue
+        try:
+            args = json.loads(c["args"])
+        except (ValueError, TypeError):
+            continue
+        paths += [posixpath.normpath(args[k]) for k in ("path", "from", "to") if isinstance(args, dict) and isinstance(args.get(k), str)]
+    return list(dict.fromkeys(paths)), shell
+
+
+def write_review(step: dict[str, Any], store: dict[str, dict[str, Any]]) -> tuple[str, list[str], bool]:
+    """R13 (specs/agent-harness-reliability.md 5.10): (the reviewer's lines for a step with writes, the entries nothing
+    changed, whether anything changed at all). A folder entry lists the changed files under it."""
+    changed, shell = changed_files(store)
+    lines, untouched = [], []
+    for entry in step.get("writes") or []:
+        under = [p for p in changed if p == entry or p.startswith(entry.rstrip("/") + "/")]
+        lines.append(f"- {entry}: " + ("changed" if under == [entry] else f"changed under it: {', '.join(under)}" if under else "not changed"))
+        if not under:
+            untouched.append(entry)
+    if shell:
+        lines.append("A shell command in this step saved changes to the folder; those paths are not listed.")
+    return "\n".join(lines), untouched, bool(changed) or shell
+
+
 def preview(value: str, limit: int) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
@@ -2415,6 +2448,8 @@ def judge_messages(run: Run, step: dict[str, Any], output: str, prior: dict[str,
         tools = (f"Tool calls the agent made (index; results are not shown in full):\n{evidence_index(store)}\n\n"
                  f"Excerpts around each cited quote:\n" + ("\n\n".join(cuts) or "(none)"))
     checks = "; ".join(history or []) or "this is the first attempt"
+    scope, _, _ = write_review(step, store)
+    scope = f"\n\nFiles this step may change and what its write results show:\n{scope}" if scope else ""
     return [
         {"role": "system", "content": with_date(run, "You are a strict reviewer of one agent's work in a multi-agent team. Judge the output against this rubric:\n"
                                       f"{rubric}\n\n{EVIDENCE_MODE_SENTENCE[mode]}\n\n"
@@ -2429,7 +2464,7 @@ def judge_messages(run: Run, step: dict[str, Any], output: str, prior: dict[str,
                                       "Reply with JSON only: {\"score\": <1-5>, \"reason\": \"<one sentence>\", \"issues\": [\"<specific problem to fix>\", ...]}")},
         {"role": "user", "content": f"Overall task: {run.request.task}\nSubtask ({step['id']}): {step['label']}\n\n"
                                     f"{tools}\n\nEarlier agents' outputs it depends on:\n{earlier}\n\nOutput to judge:\n{output}\n\n"
-                                    f"Claims (id | claim | check status | evidence):\n{table}\n\nClaim check history: {checks}"},
+                                    f"Claims (id | claim | check status | evidence):\n{table}\n\nClaim check history: {checks}{scope}"},
     ]
 
 
@@ -2446,6 +2481,11 @@ async def reflect(run: Run, step: dict[str, Any], output: str, prior: dict[str, 
     config = run.config
     model = config.models.get("reflection", "")
     failure = precheck(output)
+    if not failure and step.get("writes"):  # R13: changed nothing and did not say why, by name, for each entry
+        _, untouched, any_change = write_review(step, store)
+        unnamed = [e for e in untouched if e not in output and posixpath.basename(e.rstrip("/")) not in output]
+        if not any_change and unnamed:
+            failure = f"the step changed no file and did not say why for: {', '.join(unnamed)}"
     if failure:
         return 1, False, f"Precheck: {failure}", [failure], "deterministic precheck"
     evidence_chars = sum(len(c["result"]) for c in store.values())
@@ -2894,6 +2934,7 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                         continue
 
                     approval: dict[str, Any] = {}
+                    shell_wrote = False
                     if repeats.refuse(local or name, raw_args):  # H7: refused before it runs; never new
                         content = f"You already called {name} with these exact arguments twice since the last change. Use the earlier result, or change approach."
                         stale_ids.add(call.get("id") or name)
@@ -2930,14 +2971,16 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                         tool_error = approval.pop("toolError", False)  # a recoverable failure (file tools): plain text, not evidence
                         ok = approved and not tool_error
                         # H7: a successful file write, or a command whose changes reached the folder (Electron says so)
-                        wrote = wrote or approval.pop("wrote", False) or (ok and name in FS_WRITE_TOOLS)
+                        shell_wrote = bool(approval.pop("wrote", False))
+                        wrote = wrote or shell_wrote or (ok and name in FS_WRITE_TOOLS)
                         content = result if approved else f"Tool request denied: {result or 'denied by user'}"
                         record_tool(content, approved, not approved, content if tool_error else None)
                     await run.emit("tool_done", agentId=agent_id, attempt=attempt, callId=call_id, ok=ok,
                                    durationMs=int((time.monotonic() - began) * 1000),
                                    resultPreview=preview(content, RESULT_PREVIEW_CHARS), resultChars=len(content), **approval)
                     snippets, view = ingest_result(content, len(store) + 1, str(args.get("query") or ""), config.claimFormat) if ok else ({}, content)
-                    store[call_id] = {"name": name, "args": raw_args, "ok": ok, "attempt": attempt, "result": store_result(content), "snippets": snippets}
+                    store[call_id] = {"name": name, "args": raw_args, "ok": ok, "attempt": attempt, "result": store_result(content), "snippets": snippets,
+                                     **({"wrote": True} if shell_wrote else {})}  # R13: the reviewer counts a shell change
                     # A result that can back a claim carries its id (and, in snippet mode, each snippet its id) in the text;
                     # search results are trimmed in this view only (the store above keeps them in full).
                     raw[str(call.get("id") or name)] = store[call_id]["result"]
