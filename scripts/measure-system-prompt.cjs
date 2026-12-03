@@ -30,7 +30,7 @@ c('web ON + fs access',['BASE_SYSTEM_PROMPT','date_line','file_access_part','web
   const file=root+'/src/main/services/SystemPromptService.ts'
   const out=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText
   const mod=new Module(file);mod.filename=file;mod.paths=Module._nodeModulePaths(path.dirname(file));mod._compile(out,file)
-  const {CORE_SYSTEM_PROMPT,BUILTIN_PROMPT_SKILLS,SKILLS_INDEX_HEADER}=mod.exports
+  const {CORE_SYSTEM_PROMPT,BUILTIN_PROMPT_SKILLS,SKILLS_INDEX_HEADER,agentPrompt}=mod.exports
   const index=SKILLS_INDEX_HEADER+'\n'+BUILTIN_PROMPT_SKILLS.map(k=>'- '+k.slug+': '+k.description).join('\n')
   const Q={CORE_SYSTEM_PROMPT:CORE_SYSTEM_PROMPT,skills_index_5_builtins:index}
   console.log('\n--- prompt split ON ---')
@@ -41,6 +41,11 @@ c('web ON + fs access',['BASE_SYSTEM_PROMPT','date_line','file_access_part','web
   show('SPLIT web ON',['CORE_SYSTEM_PROMPT','skills_index_5_builtins','date_line','web_search_addendum'],['BASE_SYSTEM_PROMPT','date_line','web_search_addendum'])
   show('SPLIT web OFF',['CORE_SYSTEM_PROMPT','skills_index_5_builtins','date_line','web_search_disabled_addendum'],['BASE_SYSTEM_PROMPT','date_line','web_search_disabled_addendum'])
   show('SPLIT web ON + fs',['CORE_SYSTEM_PROMPT','skills_index_5_builtins','date_line','file_access_part','web_search_addendum'],['BASE_SYSTEM_PROMPT','date_line','file_access_part','web_search_addendum'])
+  // H12 (specs/agent-harness-reliability.md 5.4): agent turns (file or shell tools) send agentPrompt(CORE); it must be smaller.
+  console.log('\n--- agent turns (file or shell tools offered) ---')
+  Q.AGENT_PROMPT=agentPrompt(CORE_SYSTEM_PROMPT)
+  show('AGENT web ON + fs',['AGENT_PROMPT','skills_index_5_builtins','date_line','file_access_part','web_search_addendum'],['BASE_SYSTEM_PROMPT','date_line','file_access_part','web_search_addendum'])
+  {const a=m(Q.AGENT_PROMPT),b=m(CORE_SYSTEM_PROMPT);row('AGENT_PROMPT',a);console.log(' '.repeat(28),'vs CORE today: '+(a.chars-b.chars)+' chars, ~'+(a.tokens_approx-b.tokens_approx)+' tok')}
   const bodies=BUILTIN_PROMPT_SKILLS.map(k=>k.body)
   const chart=m(bodies[0]);console.log('worst case a chart turn also loads charts-matplotlib: +'+chart.chars+' chars, ~+'+chart.tokens_approx+' tok')
   const all=m(bodies.join('\n\n'));console.log('all 5 bodies loaded (never needed at once): '+all.chars+' chars, ~'+all.tokens_approx+' tok')

@@ -15,7 +15,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R3 | done | 3.4.149 | handler adds the saved prompt only when the payload has none; A11 at handler and body (4 providers) |
 | R4 | done | 3.4.151 | sidecar retry ×3 with backoff, model_retry event + cost charged, degrade instead of cascade, "Not changed:" line, Retry failed steps (rerun "failed"); A4, A5 pass at sidecar level |
 | R5 | done | 3.4.152 | agent turns retry a mid-stream failure up to 2 times (same request), reset sentinel drops only text since the last tool row; tools-off unchanged |
-| R6 | todo | | |
+| R6 | done | 3.4.153 | agentPrompt() on file/shell turns: AGENT WORK block replaces the minimalism sections and the shell-discouraging paragraph; ~300 tok smaller; fs-turn goldens regenerated (diff = the swap only) |
 | R7 | todo | | |
 | R8 | todo | | |
 | R9 | todo | | |

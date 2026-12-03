@@ -38,7 +38,7 @@ import {
 } from "../../shared/webSearch";
 import type { WebSearchMeta } from "../../shared/webSearch";
 import { mcpServerManager, McpDeniedError, buildApprovedToolResult, buildDeniedToolMessage } from "./McpServerManager";
-import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, currentDateTimeLine, monolithPrompt } from "./SystemPromptService";
+import { BASE_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, agentPrompt, currentDateTimeLine, monolithPrompt } from "./SystemPromptService";
 import { sanitizeSkillsSettings } from "../../shared/skills";
 import { LOAD_SKILL_TOOL_NAME, loadSkillTool, type TurnContext } from "./skills/SkillService";
 import {
@@ -3426,12 +3426,15 @@ export class ChatService {
     // skills service unavailable (skillIndex null), or the dev switch for the §10 evaluation. The block sits right
     // after the core, before the date line, so it stays in the cached prefix (the date line changes every minute).
     const skillsCfg = sanitizeSkillsSettings(appSettings.skills);
-    const corePrompt = skillsCfg.enabled && skillIndex !== null && !monolithPrompt() ? CORE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT;
+    const chatPrompt = skillsCfg.enabled && skillIndex !== null && !monolithPrompt() ? CORE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT;
+    const fsChatId = payload.chatId ?? "";
+    const fsOffered = fsToolService.getToolSchemas(fsChatId).length > 0;
+    // H12: an agent turn (file or shell tools offered) gets the agent block in place of the chat-minimalism sections.
+    const corePrompt = fsOffered || shellPart ? agentPrompt(chatPrompt) : chatPrompt;
     // Stable parts first, in the cached prefix: core, skills index, MCP tool index. The date line changes once a day.
     const systemParts: string[] = [corePrompt, ...(skillIndex ? [skillIndex] : []), ...(mcpToolIndex ? [mcpToolIndex] : []), DATE_INJECTION];
     // FILE ACCESS rules only when file tools are offered (chats without pay nothing).
-    const fsChatId = payload.chatId ?? "";
-    if (fsToolService.getToolSchemas(fsChatId).length > 0) {
+    if (fsOffered) {
       systemParts.push(fileAccessSystemPart(fsToolService.effectiveGrants(fsChatId)));
     }
     if (shellPart) systemParts.push(shellPart);
