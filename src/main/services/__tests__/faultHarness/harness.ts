@@ -134,6 +134,7 @@ async function createHarness() {
       chatId: `fault-chat-${++runCount}`,
       model: 'fault-model',
       thinkingMode: 'thinking',
+      ...(sc.setup?.systemPrompt ? { systemPrompt: sc.setup.systemPrompt } : {}),
       messages: [...(sc.setup?.history ?? []), { role: 'user', content: 'Please answer the question.' }],
     }
     const startedAt = Date.now()

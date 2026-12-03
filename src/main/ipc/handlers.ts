@@ -333,10 +333,11 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     // BASE_SYSTEM_PROMPT and date injection are assembled by ChatService.buildMessages().
     // handlers.ts must NOT add them here — they would be duplicated in every request.
     const systemParts: string[] = []
-    // Prepend the global system prompt (saved in settings) as the first layer.
-    // Per-message systemPrompt (e.g. from the frontend) appends on top.
-    if (settings.systemPrompt?.trim()) systemParts.unshift(settings.systemPrompt.trim())
+    // Custom instructions have one owner: the renderer merges the saved global prompt and the chat's own and sends them
+    // in payload.systemPrompt (specs/agent-harness-reliability.md 5.11, F11: adding the saved one here sent it twice).
+    // A payload without instructions (a caller other than the chat) still gets the saved prompt.
     if (payload.systemPrompt) systemParts.push(payload.systemPrompt)
+    else if (settings.systemPrompt?.trim()) systemParts.push(settings.systemPrompt.trim())
 
     // ── 1. Routing guard: check if this chat has local documents ──
     // If the chat has files ingested into the vector DB, SKIP web search

@@ -38,7 +38,7 @@ export type Scenario = {
   id: string
   title: string
   providers: ProviderFlavour[]
-  setup?: { history?: Array<{ role: string; content: string }>; settings?: Record<string, unknown>; tools?: ToolScript; fs?: Record<string, string> }
+  setup?: { history?: Array<{ role: string; content: string }>; settings?: Record<string, unknown>; tools?: ToolScript; fs?: Record<string, string>; systemPrompt?: string }
   requests: RequestScript[]
   /** When the loop asks for more requests than scripted, repeat the last script (models that never stop). */
   repeatLast?: boolean

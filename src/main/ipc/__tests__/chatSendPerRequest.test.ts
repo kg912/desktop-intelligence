@@ -55,4 +55,15 @@ describe('chat send reads per send', () => {
     await chatSend('b/two')
     expect(h.sends.map((s) => s.modelId)).toEqual(['a/one', 'b/two'])
   })
+
+  // F11 / A11 (specs/agent-harness-reliability.md 5.11): the renderer owns custom instructions (global + per chat) and
+  // sends them in payload.systemPrompt; the handler must not add the saved prompt a second time.
+  it('custom instructions the renderer already sent are passed on once', async () => {
+    h.sends.length = 0
+    h.store.systemPrompt = 'Always answer in French.'
+    await h.handlers.get(IPC_CHANNELS.CHAT_SEND)!({}, { model: 'm', thinkingMode: 'fast', systemPrompt: 'Always answer in French.\n\nPer chat: be brief.', messages: [{ role: 'user', content: 'hello' }] })
+    const sent = String(h.sends[0].payload.systemPrompt)
+    expect(sent).toBe('Always answer in French.\n\nPer chat: be brief.')
+    expect(sent.split('Always answer in French.').length - 1).toBe(1)
+  })
 })
