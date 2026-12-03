@@ -136,6 +136,12 @@ export function shellBlockModel(i: ShellBlockInput): ShellBlockModel {
   }
 }
 
+/** The block's left edge (specs/designs/shell-edge-colours.html, option B): red and amber always; softened green for a
+ *  success, but not inside "Ran N commands" (nested), whose children keep no edge. */
+export function shellEdge(m: ShellBlockModel, nested: boolean): 'red' | 'amber' | 'green' | null {
+  return m.edge ?? (m.state === 'done' && !nested ? 'green' : null)
+}
+
 /** The first `n` lines and how many more there are (Y20 caps). */
 export function capLines(text: string, n: number): { shown: string; more: number } {
   const l = text.split('\n')

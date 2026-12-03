@@ -130,7 +130,7 @@ New IPC `SHELL_CALL_VIEW` (main to renderer) with `{ chatId, runId, agentId, cal
 
 ### 3.8 UI (V10 to V12; mockup `agent-shell-v3-mockups.html`)
 
-- **Header (collapsed):** terminal icon, action title (the model's `description`), one-line command preview, isolation chip, status chip (`exit N · time`, `running · job N`, `failed`, `changes not applied`, `not run`), chevron. Height equals the search block header (within 1 px). Failed: red left edge; not saved: amber.
+- **Header (collapsed):** terminal icon, action title (the model's `description`), one-line command preview, isolation chip, status chip (`exit N · time`, `running · job N`, `failed`, `changes not applied`, `not run`), chevron. Height equals the search block header (within 1 px). Failed: red left edge; not saved: amber; succeeded: softened green `rgba(67,207,143,0.5)` (standalone only; blocks inside "Ran N commands" keep no edge).
 - **Expanded:** Command section (copy; about 6 lines, scrolls) and Output section (copy; about 12 lines, scrolls; stderr in red; "N more lines, open in pane" when cut), then the footer (working folder, "Open in pane", for a changed command "Undo this command" as today). A not-saved banner (amber note) sits under the output.
 - **Pane (drawer):** title, meta row (isolation, exit, time, approval), full command, All / stdout / stderr tabs, line numbers, find, wrap, the not-saved note, the per-file "Written to your folder" list from `reachedDisk`. Opens from "Open in pane" or from a collapsed block's header while a pane is open; Esc closes and returns focus to the header that opened it. Output over 2,000 lines is windowed.
 - **Group row:** "Ran N commands · total time · show" for 2 or more consecutive successful, non-running blocks.

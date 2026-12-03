@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Terminal, Undo2 } from 'lucide-react'
 import type { MessageBlock } from '../../../../shared/types'
-import { capLines, COMMAND_LINES, groupLabel, OUTPUT_LINES, shellBlockModel, type ShellBlockModel } from '../../lib/shellResult'
+import { capLines, COMMAND_LINES, groupLabel, OUTPUT_LINES, shellBlockModel, shellEdge, type ShellBlockModel } from '../../lib/shellResult'
 import { useAccordion } from '../../hooks/useAccordion'
 import { ChatIdCtx } from '../layout/ChatArea'
 import { IsolationChip } from './ShellPermissionDialog'
@@ -18,7 +18,10 @@ type SearchBlock = Extract<MessageBlock, { type: 'search' }>
 /** The pane opener (ShellPane host, W17): absent, the block shows no "Open in pane". */
 export interface ShellPaneApi { open(model: ShellBlockModel, opener: HTMLElement | null): void; isOpen: boolean }
 export const ShellPaneCtx = createContext<ShellPaneApi | null>(null)
+/** True inside "Ran N commands": those blocks show no success edge. */
+const ShellNestedCtx = createContext(false)
 
+const EDGE = { red: '#e53935', amber: '#e2a93b', green: 'rgba(67,207,143,0.5)' } as const
 const HAIR = '0.5px solid rgba(255,255,255,0.09)'
 const TONE: Record<ShellBlockModel['chip']['tone'], string> = {
   ok: 'text-emerald-400 border-emerald-900/60', err: 'text-[#ff7571] border-red-900/60', amber: 'text-amber-400 border-amber-900/60',
@@ -51,14 +54,15 @@ export function ShellBlock({ model: m, footer, initialOpen = false, persistKey }
   const cmd = capLines(m.command, COMMAND_LINES)
   const out = capLines(m.output, OUTPUT_LINES)
   const follow = useFollowBottom(m.output, m.running)
-  const edge = m.edge === 'red' ? '#e53935' : m.edge === 'amber' ? '#e2a93b' : 'transparent'
+  const edgeKind = shellEdge(m, useContext(ShellNestedCtx))
+  const edge = edgeKind ? EDGE[edgeKind] : 'transparent'
   const onHeader = () => {
     // With a pane already open, a collapsed block's header shows that block in the pane (mockup screen 3).
     if (pane?.isOpen && !acc.open) { pane.open(m, headerRef.current); return }
     acc.toggle()
   }
   return (
-    <div data-testid="shell-block" data-state={m.state} data-edge={m.edge ?? ''} className="mb-0 pl-2" style={{ borderLeft: `2px solid ${edge}` }}>
+    <div data-testid="shell-block" data-state={m.state} data-edge={edgeKind ?? ''} className="mb-0 pl-2" style={{ borderLeft: `2px solid ${edge}` }}>
       <button ref={headerRef} type="button" data-testid="shell-header" aria-expanded={acc.open} onClick={onHeader}
         className="flex items-center gap-1.5 py-0 h-[13px] w-full min-w-0 text-left select-none group/sh">
         <Terminal className="w-3 h-3 flex-none text-white/35" />
@@ -111,7 +115,7 @@ export function ShellGroup({ count, totalMs, children, persistKey }: { count: nu
         <span className="font-mono text-[12px] leading-none text-white/25">{acc.open ? 'hide' : 'show'}</span>
         <ChevronRight className={`${acc.chevronClass} w-3 h-3 text-white/25`} />
       </button>
-      {acc.mounted && <div ref={acc.bodyRef} className={acc.bodyClass}><div className="space-y-2 pt-2">{children}</div></div>}
+      {acc.mounted && <div ref={acc.bodyRef} className={acc.bodyClass}><div className="space-y-2 pt-2"><ShellNestedCtx.Provider value={true}>{children}</ShellNestedCtx.Provider></div></div>}
     </div>
   )
 }
