@@ -221,8 +221,8 @@ class ShellRunContext(BaseModel):
     jobs: bool = False
     pty: bool = False
     networkEscalation: bool = True
-    # D10: with the shell, the worker's tool-round limit (default 30, at most 100; None = unlimited) replaces
-    # H5: default 100 with the shell, at most 200; Config.maxToolRounds (default 12) stays for runs without it.
+    # D10, H5: with the shell, the worker's tool-round limit (default 100, at most 200; None = unlimited) replaces
+    # Config.maxToolRounds, whose own default (12) stays for runs without the shell.
     maxToolRounds: int | None = Field(default=100, ge=1, le=200)
     # v3 W10: the workspace map's per-root facts; the worker block adds the step's write set. Dumped only when present.
     workspace: ShellWorkspace | None = None
@@ -1523,6 +1523,9 @@ def worker_map(sh: ShellRunContext, step: dict[str, Any]) -> list[str]:
         inside = [w for w in writes if w == r.path or w.startswith(r.path.rstrip("/") + "/")]
         if r.files == "read and edit" and inside:
             shell = "limited to: " + ", ".join(r.guestPath + w[len(r.path):] for w in inside)
+        elif r.files == "read, edits ask you first" and inside and vm:
+            # H8: an ask-first folder's shell changes are applied after the run's apply dialog approves them.
+            shell = "limited to: " + ", ".join(r.guestPath + w[len(r.path):] for w in inside) + "; changes are saved after you approve them"
         else:
             shell = "sandbox copy only, nothing is written back" if vm else "read only"
         lines.append(f"{r.guestPath}: files {r.files} | shell {shell}")

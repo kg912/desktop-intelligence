@@ -47,7 +47,7 @@ describe('Y15: the routing block (single chat)', () => {
       'FILES AND THE SHELL',
       'Folders you can use, and what each tool does there:',
       '/work/app: files read and edit | shell changes are saved here',
-      '/work/notes: files read, edits ask you first | shell sandbox copy only, nothing is written back',
+      '/work/notes: files read, edits ask you first | shell changes are saved after you approve them', // H8
       'node_modules is not in the sandbox: npm test, vitest and tsc from node_modules cannot run here; ask the user to use "Run directly on the Mac" or run them yourself',
       'network is off',
       ...RULES.slice(0, 3),

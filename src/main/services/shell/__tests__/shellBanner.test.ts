@@ -152,7 +152,7 @@ describe('Y3 and Y5 through the service and the tool', () => {
       layers: () => ({ blocked: false, trusted: false, bypassAll: false }), dialog: async () => ({ approved: true, userNote: 'careful', alwaysAllow: false }),
     })
     const r = await tools.call('bash', { command: 'write', description: 'Write' }, { chatId: 'c1' })
-    expect(r.text.split('\n').slice(0, 3)).toEqual([`[1 change was NOT saved to your folder: ${w.app}/.env (matches a blocked file name (.env)). Fix the cause or use fs_edit.]`, '[User note: "careful"]', ''])
+    expect(r.text.split('\n').slice(0, 3)).toEqual([`[1 change was NOT saved to your folder: ${w.app}/.env (matches a blocked file name (.env)). Fix the cause or use fs_edit.]`, `[The sandbox copy differs from your folder at: ${w.app}/.env. Those changes exist only in the copy; commands see the copy.]`, '[User note: "careful"]'])
   })
 })
 

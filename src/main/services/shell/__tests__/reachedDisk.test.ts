@@ -95,14 +95,15 @@ describe('Y1: nothing dropped silently', () => {
         if (o!.outcome !== 'saved') expect((o as { why: string }).why, `seed ${seed}: ${p.rel} has no reason`).toBeTruthy()
         const want = {
           created: 'saved', modified: 'saved', deleted: 'saved', oversized: 'refused', blocked: 'refused', control: 'refused',
-          git: 'policy', readonly: 'policy', askfirst: 'policy', outside: 'policy',
+          // H8: an ask-first folder's changes go through the apply dialog (this test answers it with !decline).
+          git: 'policy', readonly: 'policy', askfirst: worker ? 'policy' : decline ? 'declined' : 'saved', outside: 'policy',
         }[p.cat]
         const savedCount = plan.filter((x) => ['created', 'modified', 'deleted'].includes(x.cat)).length
-        const gated = decline && want === 'saved' && savedCount > 1
+        const gated = p.cat !== 'askfirst' && decline && want === 'saved' && savedCount > 1
         expect(o!.outcome, `seed ${seed}: ${p.cat} ${p.rel}`).toBe(gated ? 'declined' : want)
         if (gated) declinedSeen++
         if (p.cat === 'readonly') expect(o).toMatchObject({ why: 'read-only-root' })
-        if (p.cat === 'askfirst') expect(o).toMatchObject({ why: 'ask-before-edit-root' })
+        if (p.cat === 'askfirst' && (worker || decline)) expect(o).toMatchObject({ why: worker ? 'outside-write-set' : 'gate-denied' })
         if (p.cat === 'outside') expect(o).toMatchObject({ why: 'outside-write-set' })
         if (p.cat === 'git') expect(o).toMatchObject({ why: 'git' })
       }
@@ -114,10 +115,10 @@ describe('Y1: nothing dropped silently', () => {
     expect(declinedSeen).toBeGreaterThan(0)
   }, 60_000)
 
-  it('modes: a VM write root is saved, a read root none; Seatbelt write roots are direct, with no paths', async () => {
+  it('modes: a VM write root is saved, a read root none, an ask-first root saved (H8); Seatbelt write roots are direct, with no paths', async () => {
     const w = world(() => undefined)
     const vm = await w.svc.run(w.policy(false), 'true', {})
-    expect(vm.reachedDisk.map((x) => [x.root, x.mode])).toEqual([[w.app, 'saved'], [w.docs, 'none'], [w.notes, 'none']])
+    expect(vm.reachedDisk.map((x) => [x.root, x.mode])).toEqual([[w.app, 'saved'], [w.docs, 'none'], [w.notes, 'saved']])
     const sb = await w.svc.run(w.policy(false, 'seatbelt'), 'true', {})
     expect(sb.reachedDisk).toEqual([{ root: w.app, mode: 'direct', paths: [] }, { root: w.docs, mode: 'none', paths: [] }, { root: w.notes, mode: 'none', paths: [] }])
   })
@@ -145,6 +146,7 @@ describe('Y1: nothing dropped silently', () => {
     expect(first.reachedDisk[0].paths).toEqual([{ path: 'pw', outcome: 'refused', why: 'a symlink that points outside the folder' }])
     writeFileSync(join(w.app, 'user-edit.txt'), 'u\n')
     const second = await w.svc.run(w.policy(false), 'true', {})
-    expect([second.reachedDisk[0].paths, second.banner]).toEqual([[], undefined])
+    // Not reported again; the copy still holds it, so the drift line (H9) says so.
+    expect([second.reachedDisk[0].paths, second.banner]).toEqual([[], [`[The sandbox copy differs from your folder at: ${w.app}/pw. Those changes exist only in the copy; commands see the copy.]`]])
   })
 })

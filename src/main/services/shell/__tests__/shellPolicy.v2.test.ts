@@ -43,7 +43,7 @@ describe('buildShellPolicy (3.2.1)', () => {
       isolation: 'vm',
       roots: [
         { realPath: `${HOME}/projects/app`, access: 'write', guestPath: '/work/app' },
-        { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib', readWhy: 'ask-before-edit-root' },
+        { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib', readWhy: 'ask-before-edit-root', askFirst: true },
         { realPath: `${HOME}/notes`, access: 'read', guestPath: '/work/notes', readWhy: 'read-only-root' },
       ],
       scratch: base().scratch,
@@ -84,7 +84,8 @@ describe('buildShellPolicy (3.2.1)', () => {
     const p = buildShellPolicy(base({ scope: 'run:r1:agent:a1', writeSet }))
     expect(p.roots).toEqual([
       { realPath: `${HOME}/projects/app`, access: 'write', guestPath: '/work/app', writeSet: [`${HOME}/projects/app/src`, `${HOME}/projects/app/test`] },
-      { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib', readWhy: 'ask-before-edit-root' },
+      // H8: an ask-first folder keeps the step's write set inside it (applied after the apply dialog).
+      { realPath: `${HOME}/projects/lib`, access: 'read', guestPath: '/work/lib', writeSet: [`${HOME}/projects/lib/x`], readWhy: 'ask-before-edit-root', askFirst: true },
       { realPath: `${HOME}/notes`, access: 'read', guestPath: '/work/notes', readWhy: 'read-only-root' },
     ])
     expect(p.limits.memoryMb).toBe(1536)

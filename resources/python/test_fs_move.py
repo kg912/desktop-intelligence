@@ -20,3 +20,11 @@ def test_changed_paths_names_both_ends_of_a_move_and_a_deleted_file():
         "c3": {"name": "builtin__fs_delete", "args": json.dumps({"path": "/Users/you/project/kept.md"}), "ok": False},
     }}
     assert s.changed_paths(run, "1.1") == ["/Users/you/project/img/logo-sml.png", "/Users/you/project/img/logo-small.png", "/Users/you/project/old.md"]
+
+
+def test_worker_map_in_an_ask_first_folder_says_changes_are_saved_after_approval():
+    """H8: in the VM copy, a step's write set inside an "edits ask first" folder is applied after the apply dialog."""
+    sh = s.ShellRunContext(workspace=s.ShellWorkspace(roots=[s.ShellWorkspaceRoot(path="/Users/you/project", guestPath="/work/project", files="read, edits ask you first")]))
+    step = {"id": "1.1", "writes": ["/Users/you/project/README.md"], "shell": "write"}
+    assert s.worker_map(sh, step) == ["/work/project: files read, edits ask you first | shell limited to: /work/project/README.md; changes are saved after you approve them"]
+    assert s.worker_map(sh, {**step, "writes": []}) == ["/work/project: files read, edits ask you first | shell sandbox copy only, nothing is written back"]

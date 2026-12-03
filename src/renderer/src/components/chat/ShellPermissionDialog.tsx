@@ -106,18 +106,29 @@ export function ShellPermissionDialog({ request, onRespond, inline = false }: { 
     )
   } else if (kind === 'gate') {
     icon = <FolderSync className="w-4 h-4 text-accent-400" />
-    title = 'Apply these changes to your folder?'
-    deny = 'Discard'
+    // H8 (mockup card 5): an "edits ask first" folder lists every change; a mass change keeps its own wording.
+    const askFirst = a.why === 'ask-first'
+    title = askFirst ? "Apply this command's changes to your folder?" : 'Apply these changes to your folder?'
+    deny = askFirst ? 'Decline' : 'Discard'
     allow = 'Apply'
     const paths = Array.isArray(a.paths) ? (a.paths as string[]) : []
+    const rows = Array.isArray(a.rows) ? (a.rows as Array<{ op?: unknown; path?: unknown; to?: unknown }>) : []
     body = (
       <>
         <p className="text-xs text-content-secondary">{str('message')}</p>
         <div className="flex flex-wrap gap-4 font-mono text-xs">
           <span>{Number(a.created ?? 0)} created</span><span>{Number(a.modified ?? 0)} modified</span><span className="text-red-400">{Number(a.deleted ?? 0)} deleted</span>
         </div>
-        {paths.length > 0 && <div data-testid="shell-gate-paths" className={`${BOX} text-[11.5px] text-content-secondary`} style={HAIR}>{paths.join('\n')}</div>}
-        <p className="text-xs text-content-muted">Discard keeps your folder exactly as it is and resets the agent's copy. Asked even when Bypass all permissions is on.</p>
+        {rows.length > 0 ? (
+          <div data-testid="shell-gate-rows" className={`${BOX} text-[11.5px] text-content-secondary`} style={HAIR}>
+            {rows.map((r, i) => (
+              <div key={i}><span className="text-content-muted">{String(r.op)}</span> {String(r.path)}{r.op === 'rename' ? ` → ${String(r.to)}` : ''}</div>
+            ))}
+          </div>
+        ) : paths.length > 0 && <div data-testid="shell-gate-paths" className={`${BOX} text-[11.5px] text-content-secondary`} style={HAIR}>{paths.join('\n')}</div>}
+        <p className="text-xs text-content-muted">
+          {askFirst ? 'Declining resets these files in the sandbox copy.' : "Discard keeps your folder exactly as it is and resets the agent's copy. Asked even when Bypass all permissions is on."}
+        </p>
       </>
     )
   } else if (kind === 'terminal') {
@@ -185,7 +196,7 @@ export function ShellPermissionDialog({ request, onRespond, inline = false }: { 
             {agent && (
               <p className="flex items-center gap-1.5 text-xs text-content-muted mt-0.5"><Bot className="w-3.5 h-3.5 text-accent-500" />{agent.role} ({agent.agentId})</p>
             )}
-            {remaining !== null && <p className="text-[10px] text-content-muted mt-1">{kind === 'gate' ? 'Discarded' : kind === 'internet' ? 'Stays offline' : 'Denied'} automatically in {remaining}</p>}
+            {remaining !== null && <p className="text-[10px] text-content-muted mt-1">{kind === 'gate' ? (a.why === 'ask-first' ? 'Declined' : 'Discarded') : kind === 'internet' ? 'Stays offline' : 'Denied'} automatically in {remaining}</p>}
           </div>
         </div>
         {body}

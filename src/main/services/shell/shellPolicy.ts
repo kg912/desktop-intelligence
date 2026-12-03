@@ -153,6 +153,9 @@ export interface ShellRoot {
   writeSet?: string[]
   /** access 'read' only: why nothing is applied back (v3 V2; the result names it). */
   readWhy?: 'read-only-root' | 'ask-before-edit-root' | 'outside-write-set'
+  /** H8 (specs/agent-harness-reliability.md 5.7): an "edits ask first" folder. Still access 'read' (the kernel and
+   *  Seatbelt keep it read-only); in the VM copy its changes are applied after the apply dialog approves them. */
+  askFirst?: true
 }
 
 export interface ShellLimits { cpus: number; memoryMb: number; pids: number; diskMb: number; commandTimeoutMs: number; maxJobs: number; maxPty: number }
@@ -219,7 +222,11 @@ export function buildShellPolicy(i: ShellPolicyV2Input): ShellPolicy {
     const entries = worker ? i.writeSet!.filter((p) => isInside(g.path, p)) : []
     const access = writable && (!worker || entries.length > 0) ? 'write' : 'read'
     const readWhy = g.access !== 'write' ? 'read-only-root' as const : g.askBeforeEdit ? 'ask-before-edit-root' as const : 'outside-write-set' as const
-    return { realPath: g.path, access, guestPath: guest[n], ...(worker && access === 'write' ? { writeSet: entries } : {}), ...(access === 'read' ? { readWhy } : {}) }
+    const askFirst = g.access === 'write' && g.askBeforeEdit
+    return {
+      realPath: g.path, access, guestPath: guest[n], ...(worker && (access === 'write' || askFirst) ? { writeSet: entries } : {}), ...(access === 'read' ? { readWhy } : {}),
+      ...(askFirst ? { askFirst: true as const } : {}),
+    }
   })
   const hosts = i.network === 'registries' ? [...REGISTRY_HOSTS] : i.network === 'custom' ? [...new Set(i.customHosts.map((h) => h.toLowerCase()).filter(isBareHostName))] : []
   const lim = i.limits ?? {}

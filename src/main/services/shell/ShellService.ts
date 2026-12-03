@@ -13,7 +13,7 @@ import type { ShellPolicy } from './shellPolicy'
 import { sq } from './shellPolicy'
 import type { ShellBackend, ShellHandle, ShellMount } from './ShellBackend'
 import { pullRoot, stageRoot, type StagedRoot, type StageOptions } from './workspaceStage'
-import { applyBanner, planApply, type ApplyLimits, type PathOutcome, type ReachedDisk } from './workspaceApply'
+import { applyBanner, driftPaths, planApply, type ApplyLimits, type PathOutcome, type ReachedDisk } from './workspaceApply'
 import { gatedApply, type ApplyJournal, type GateSummary } from './applyGate'
 import { JobTable, stripAnsi } from './JobTable'
 import type { PtyHandle } from './ShellBackend'
@@ -29,6 +29,7 @@ const TEMP_LOG = 'temp-files.log'
 /** The worker view store (v3 V13; shellViewStore.ts): kept across launches, unlike scope folders. */
 const VIEWS = 'views'
 const REFUSED_LINES = 20
+const DRIFT_LIST = 10
 
 export interface ShellServiceDeps {
   backends: Partial<Record<ShellIsolation, ShellBackend>>
@@ -315,9 +316,24 @@ export class ShellService {
     return this.withBanner(policy, o, { text, exitCode: r.exitCode, cwd: r.cwd, ...(r.timedOut ? { timedOut: true } : {}), applied: after.applied, refused: after.refused, reachedDisk: after.reachedDisk, ...(after.gate ? { gate: after.gate } : {}) })
   }
 
+  /**
+   * H9 (specs/agent-harness-reliability.md 5.7): while any copy differs from its real folder (apply did not take a
+   * change; guest-only paths and git internals never count), every result says so after the banner, naming up to 10 paths.
+   */
+  private driftLine(policy: ShellPolicy): string | null {
+    const scope = this.scopes.get(policy.scope)
+    if (!scope) return null
+    const paths = [...scope.staged].flatMap(([real, st]) => driftPaths(st).map((p) => join(real, p)))
+    if (!paths.length) return null
+    const more = paths.length > DRIFT_LIST ? `, and ${paths.length - DRIFT_LIST} more` : ''
+    return `[The sandbox copy differs from your folder at: ${paths.slice(0, DRIFT_LIST).join(', ')}${more}. Those changes exist only in the copy; commands see the copy.]`
+  }
+
   /** v3 V1: the banner is the first line of the text whenever something did not reach the folder. */
   private withBanner(policy: ShellPolicy, o: RunOptions, r: ShellRunResult): ShellRunResult {
-    const b = applyBanner(r.reachedDisk, policy.roots, runOf(policy.scope) ? 'worker' : 'chat')
+    const b0 = applyBanner(r.reachedDisk, policy.roots, runOf(policy.scope) ? 'worker' : 'chat')
+    const drift = this.driftLine(policy)
+    const b = drift ? { ...b0, lines: [...b0.lines, drift] } : b0
     // v3 W12: what reached the folder, per path (paths and reasons only, never contents), when anything changed.
     const all = r.reachedDisk.flatMap((x) => x.paths)
     if (all.length) {
@@ -376,7 +392,7 @@ export class ShellService {
       // Seatbelt (no copy): writable roots are written directly, the kernel denies the rest (v3 V15).
       if (!staged) { out.reachedDisk.push({ root: root.realPath, mode: scope.policy.isolation === 'vm' || root.access !== 'write' ? 'none' : 'direct', paths: [] }); continue }
       const paths: PathOutcome[] = []
-      out.reachedDisk.push({ root: root.realPath, mode: root.access === 'write' ? 'saved' : 'none', paths })
+      out.reachedDisk.push({ root: root.realPath, mode: root.access === 'write' || root.askFirst ? 'saved' : 'none', paths })
       const backend = this.d.backends[scope.policy.isolation]
       const plan = await planApply(staged, root, {
         ...this.stageOptions(scope.policy),

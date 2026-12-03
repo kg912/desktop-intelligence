@@ -11,9 +11,14 @@ import { executeApply, journalItems, type ApplyPlan, type ApplyResult, type Exec
 import { copyEntry, statEntry, type StagedRoot } from './workspaceStage'
 const fsp = rawFs.promises
 
+/** H8: one row of the ask-first dialog. A rename is a delete and a create with identical bytes (compared, not guessed). */
+export interface GateRow { op: 'rename' | 'edit' | 'create' | 'delete'; path: string; to?: string }
+
 export interface GateSummary {
   root: string
-  why: 'deletes' | 'changes' | 'undo'
+  why: 'deletes' | 'changes' | 'undo' | 'ask-first'
+  /** ask-first: every change, renames paired. */
+  rows?: GateRow[]
   created: number
   modified: number
   deleted: number
@@ -41,8 +46,34 @@ export function gateCheck(plan: ApplyPlan, staged: StagedRoot, t: ApplyGateThres
 
 const plural = (n: number) => `${n} file${n === 1 ? '' : 's'}`
 
+async function sameBytes(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([fsp.readFile(a).catch(() => null), fsp.readFile(b).catch(() => null)])
+  return !!x && !!y && x.equals(y)
+}
+
+/** H8: the dialog's rows, in path order; a deleted file whose bytes a created file holds is shown as a rename. */
+export async function gateRows(plan: ApplyPlan, staged: StagedRoot): Promise<GateRow[]> {
+  const created = plan.changes.filter((c) => c.kind === 'created' && c.entry?.kind === 'file')
+  const paired = new Set<string>()
+  const rows: GateRow[] = []
+  for (const c of plan.changes) {
+    if (c.kind !== 'deleted') continue
+    const real = staged.real.get(c.path)
+    let to: string | undefined
+    if (real?.kind === 'file') {
+      for (const n of created) {
+        if (!paired.has(n.path) && n.entry!.size === real.size && await sameBytes(join(staged.realPath, c.path), join(staged.copyPath, n.path))) { to = n.path; break }
+      }
+    }
+    if (to) { paired.add(to); rows.push({ op: 'rename', path: c.path, to }) } else rows.push({ op: 'delete', path: c.path })
+  }
+  for (const c of plan.changes) if (c.kind !== 'deleted' && !paired.has(c.path)) rows.push({ op: c.kind === 'created' ? 'create' : 'edit', path: c.path })
+  return rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+}
+
 export function gateMessage(s: GateSummary): string {
   const tail = 'Nothing is applied until you approve.'
+  if (s.why === 'ask-first') return `This command changed ${plural(s.created + s.modified + s.deleted)} in ${s.root}, a folder where edits ask you first. ${tail}`
   if (s.why === 'undo') return `${Math.round(s.undoBytes! / 1024 / 1024)} MB of changes in ${s.root} cannot be undone. ${tail}`
   if (s.why === 'deletes') return `This command would delete ${plural(s.deleted)} in ${s.root}. ${tail}`
   return `This command would change ${plural(s.created + s.modified + s.deleted)} in ${s.root}. ${tail}`
@@ -79,7 +110,12 @@ export async function gatedApply(staged: StagedRoot, plan: ApplyPlan, o: GatedOp
   const deny = async () => { await discardCopy(staged, plan); return { ...none, gate: 'denied' as const } }
   const s = gateCheck(plan, staged, o.thresholds)
   if (s) {
-    if (!(await o.ask(s))) return deny()
+    // A mass change in an ask-first folder: this one dialog, which cannot be bypassed, also lists every change (H8).
+    if (!(await o.ask(plan.askFirst ? { ...s, rows: await gateRows(plan, staged) } : s))) return deny()
+    gate = 'approved'
+  } else if (plan.askFirst && plan.changes.length) {
+    // H8: an "edits ask first" folder: one dialog listing every change (the threshold dialog above already covers it).
+    if (!(await o.ask({ ...summary(plan, 'ask-first'), rows: await gateRows(plan, staged) }))) return deny()
     gate = 'approved'
   }
   let journaled = false

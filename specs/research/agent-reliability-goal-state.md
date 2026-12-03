@@ -19,7 +19,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R7 | done | 3.4.154 | RepeatMemory + no-progress (note at 3, pause/wrap-up at 6) in single chat (agent turns) and workers; shell/job tools exempt; writes clear memory; A9 no-progress half passes |
 | R8 | done | 3.4.155 | limit setting, pause + Continue, Agent limits card, multi-agent 10..200 with one-time 12 migration |
 | R9 | done | 3.4.156 | fs_move / fs_delete through grants, ledger, approvals, journal and revert (case-only rename included) |
-| R10 | todo | | |
+| R10 | done | 3.4.157 | ask-first shell changes through the apply dialog (rows, bypass, decline resets); drift line on every result |
 | R11 | todo | | |
 | R12 | todo | | |
 | R13 | todo | | |

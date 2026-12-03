@@ -81,6 +81,8 @@ export interface ApplyPlan {
   /** The copy's state of every path considered, for the manifest after apply. */
   seen: Map<string, RawEntry | undefined>
   options: StageOptions
+  /** H8: the root's changes need the apply dialog (an "edits ask first" folder). */
+  askFirst?: true
 }
 
 export interface ApplyResult { created: string[]; modified: string[]; deleted: string[]; failed: { path: string; reason: string }[] }
@@ -170,7 +172,7 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
       if (m !== null) now.set(p, { ...e, guest: m })
     }
   }
-  const plan: ApplyPlan = { root, changes: [], refused: [], policy: [], conflicts: [], notApplied: [], notes: [], seen: new Map(), options: o }
+  const plan: ApplyPlan = { root, changes: [], refused: [], policy: [], conflicts: [], notApplied: [], notes: [], seen: new Map(), options: o, ...(root.askFirst ? { askFirst: true as const } : {}) }
   const skipped = { readOnly: 0, writeSet: 0, git: 0 }
   let bytes = 0
   let count = 0
@@ -183,7 +185,7 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
     const reason = await filterReason(path, entry, root, blocked, limits)
     if (reason) { plan.refused.push({ path, reason }); continue }
     const real = join(root.realPath, path)
-    if (root.access !== 'write') { skipped.readOnly++; plan.policy.push({ path, why: root.readWhy ?? 'read-only-root' }); continue }
+    if (root.access !== 'write' && !root.askFirst) { skipped.readOnly++; plan.policy.push({ path, why: root.readWhy ?? 'read-only-root' }); continue }
     if (!inWriteSet(root, real)) { skipped.writeSet++; plan.policy.push({ path, why: 'outside-write-set' }); continue }
     const st = await lexists(real)
     const realNow = st ? rawOf(st, st.isSymbolicLink() ? await fsp.readlink(real) : undefined) : undefined
@@ -204,6 +206,11 @@ export async function planApply(staged: StagedRoot, root: ShellRoot, o: StageOpt
   if (skipped.writeSet) plan.notApplied.push(line(skipped.writeSet, "outside this step's declared writes"))
   if (skipped.git) plan.notApplied.push(line(skipped.git, 'git internals; your repository is unchanged'))
   return plan
+}
+
+/** H9: paths where the copy still differs from the real folder (apply did not take them), git internals aside. */
+export function driftPaths(staged: StagedRoot): string[] {
+  return [...(staged.kept ?? [])].filter((p) => !isGitInternal(p.split('/'))).sort()
 }
 
 export interface JournalItem { path: string; realPath: string; kind: Change['kind']; /** The copy's file (what apply will write); absent for a delete. */ copyPath?: string; symlink?: boolean }

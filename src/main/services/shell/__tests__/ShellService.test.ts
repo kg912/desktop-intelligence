@@ -80,6 +80,8 @@ describe('ShellService: a VM scope', () => {
     expect(r.text).toBe([
       `[1 change was NOT saved to your folder: ${real}/.git/config (git configuration, hooks and Claude Code settings are never applied). Fix the cause or use fs_edit.]`,
       `[Nothing was written to your folder: ${docs} is read-only. 1 file changed in the sandbox copy only. Use fs_edit or fs_write to change files there.]`,
+      // H9: the copy now differs from the read-only folder (git internals never count as drift).
+      `[The sandbox copy differs from your folder at: ${docs}/readme.md. Those changes exist only in the copy; commands see the copy.]`,
       'exit 0 in /work/app',
       'wrote',
       `[applied to ${real}: 1 created, 1 modified, 0 deleted]`,

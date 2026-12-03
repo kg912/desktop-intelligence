@@ -268,7 +268,13 @@ export class ShellTools {
 
   /** The apply gate's dialog for this scope (ShellService calls it; no bypass parameter exists). */
   gateAsker(scope: ShellScope): (g: GateSummary) => Promise<boolean> {
-    return async (g) => (await this.d.dialog({ kind: 'gate', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { ...g, message: gateMessage(g) } })).approved
+    return async (g) => {
+      // H8: an ask-first folder's changes follow fs_edit's rule there: bypass-all or a trusted agent applies them without
+      // the dialog. The mass-change gate (any other why) is asked whatever bypass-all says.
+      const layers = this.d.layers(this.identity(scope).agent)
+      if (g.why === 'ask-first' && (layers.bypassAll || layers.trusted)) return true
+      return (await this.d.dialog({ kind: 'gate', chatId: scope.chatId, ...this.identity(scope), timeoutMs: BOUNDARY_TIMEOUT_MS, args: { ...g, message: gateMessage(g) } })).approved
+    }
   }
 
   async call(name: string, args: Record<string, unknown>, scope: ShellScope, o: { signal?: AbortSignal; onOutput?: (c: string) => void; outputLimit?: number; callId?: string } = {}): Promise<ShellCallResult> {

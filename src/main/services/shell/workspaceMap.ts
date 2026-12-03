@@ -33,8 +33,11 @@ export function describeWorkspace(policy: ShellPolicy, facts: StageFacts, o: { j
   const lines = policy.roots.map((r) => {
     const files = filesLabel(r)
     const at = (p: string) => (vm ? r.guestPath + p.slice(r.realPath.length) : p)
-    const shell = r.access !== 'write' ? (vm ? 'sandbox copy only, nothing is written back' : 'read only')
-      : r.writeSet ? `limited to: ${r.writeSet.map(at).join(', ')}` : 'changes are saved here'
+    // H8: in the VM copy an ask-first folder's changes are applied after the apply dialog approves them.
+    // A worker with nothing declared there keeps the copy-only line.
+    const approved = r.askFirst && vm && (!r.writeSet || r.writeSet.length) ? (r.writeSet ? `limited to: ${r.writeSet.map(at).join(', ')}; ` : '') + 'changes are saved after you approve them' : null
+    const shell = approved ?? (r.access !== 'write' ? (vm ? 'sandbox copy only, nothing is written back' : 'read only')
+      : r.writeSet ? `limited to: ${r.writeSet.map(at).join(', ')}` : 'changes are saved here')
     return `${vm ? r.guestPath : r.realPath}: files ${files} | shell ${shell}`
   })
   return [...lines, ...notesOf(policy, facts, o)]
