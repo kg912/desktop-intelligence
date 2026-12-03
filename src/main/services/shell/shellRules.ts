@@ -79,14 +79,18 @@ const GIT_WRITE = new Set(['add', 'commit', 'checkout', 'switch', 'restore', 're
 /** git's global options that take a value, so the subcommand is the first word after them. */
 const GIT_OPT_ARG = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env', '--super-prefix'])
 
-/** The write subcommand `words` (a git invocation) runs, or null. `branch` writes only with arguments. */
+/** R11 (specs/agent-harness-reliability.md 5.7): `git branch` only lists when every argument is one of these flags. */
+const GIT_BRANCH_READ: FlagSpec = { noArg: ['--show-current', '--list', '-a', '-r', '-v'] }
+const branchReads = (args: string[]): boolean => args.every((a) => a.startsWith('-') && a !== '--') && flagsOk(args, GIT_BRANCH_READ)
+
+/** The write subcommand `words` (a git invocation) runs, or null. `branch` writes unless every argument is a read flag. */
 function gitWrite(words: string[]): string | null {
   if (words[0] !== 'git' && !words[0]?.endsWith('/git')) return null
   let k = 1
   while (k < words.length && words[k].startsWith('-')) k += GIT_OPT_ARG.has(words[k]) ? 2 : 1
   const sub = words[k]
   if (!sub) return null
-  if (sub === 'branch') return words.length > k + 1 ? sub : null
+  if (sub === 'branch') return branchReads(words.slice(k + 1)) ? null : sub
   return GIT_WRITE.has(sub) ? sub : null
 }
 
@@ -108,7 +112,18 @@ export function decide(i: DecideInput): Decision {
   const git = gitWriteHit(parsed, i.command)
   if (git) {
     const where = i.surface === 'worker' ? "The user commits from the run's changes panel." : 'Use the git_commit tool.'
-    return { action: 'deny', source: 'git-write', reason: `git ${git} is not run in the sandbox: it would not reach your repository. ${where}`, ...unparsed }
+    const why = `git ${git} is not run in the sandbox: it would not reach your repository. ${where}`
+    // R11: a refused compound names what was refused and what may still run (nothing ran: the whole line is refused).
+    if (parsed && parsed.length > 1) {
+      const refused = parsed.filter((c) => c.forms.some((f) => gitWrite(f)))
+      const rest = parsed.filter((c) => !refused.includes(c))
+      const q = (cs: SimpleCommand[]) => cs.map((c) => `"${outer(c)}"`)
+      const named = q(refused)
+      const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)} are` : `${named[0]} is`
+      const tail = rest.length ? ` The rest may be run without it: ${q(rest).join(', ')}.` : ''
+      return { action: 'deny', source: 'git-write', reason: `Nothing ran: ${list} refused. ${why}${tail}`, ...unparsed }
+    }
+    return { action: 'deny', source: 'git-write', reason: why, ...unparsed }
   }
   const deny = conservativeHit([...i.rules.deny, ...(i.agentRules?.deny ?? [])], parsed, i.command)
   if (deny) return { action: 'deny', source: 'deny-rule', rule: deny, reason: `Denied by your rule "${deny}".`, ...unparsed }
@@ -198,7 +213,7 @@ export function isSafe(c: SimpleCommand): boolean {
   if (prog === 'git') {
     const [sub, ...rest] = args
     if (!sub || !GIT_SAFE.has(sub)) return false
-    if (sub === 'branch') return rest.length === 0
+    if (sub === 'branch') return branchReads(rest)
     return !rest.some((a) => GIT_FORBIDDEN.some((f) => a === f || a.startsWith(`${f}=`)))
   }
   const spec = SAFE[prog]

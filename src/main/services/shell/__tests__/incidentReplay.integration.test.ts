@@ -102,7 +102,7 @@ for (const profile of ['vm', 'seatbelt'] as const) {
       expect(readFileSync(join(repo(), 'progress.md'), 'utf8').endsWith('x\n')).toBe(false)
       const head = git('rev-parse', 'HEAD')
       const commitInShell = await t.call('bash', { command: 'git add -A && git commit -m "docs: rewrite"', description: 'Commit' }, chat)
-      expect(commitInShell.text).toBe('git add is not run in the sandbox: it would not reach your repository. Use the git_commit tool. Do not retry this command.')
+      expect(commitInShell.text).toBe('Nothing ran: "git add -A" and "git commit -m docs: rewrite" are refused. git add is not run in the sandbox: it would not reach your repository. Use the git_commit tool. Do not retry this command.') // R11
       expect(git('rev-parse', 'HEAD')).toBe(head)
       // The real change (what fs_write does), then the host commit the user approves.
       writeFileSync(join(repo(), 'CLAUDE.md'), 'rewritten\n')

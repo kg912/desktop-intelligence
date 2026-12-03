@@ -66,7 +66,7 @@ describe('W1: the incident of 2026-12-01', () => {
   it('Y6: a guest git commit is refused before it runs, naming git_commit', async () => {
     const { tools, vm } = setup({ askBeforeEdit: false })
     const r = await tools.call('bash', { command: 'git add -A && git commit -m "docs"', description: 'Commit' }, { chatId: 'c1' })
-    expect(r.text).toBe('git add is not run in the sandbox: it would not reach your repository. Use the git_commit tool. Do not retry this command.')
+    expect(r.text).toBe('Nothing ran: "git add -A" and "git commit -m docs" are refused. git add is not run in the sandbox: it would not reach your repository. Use the git_commit tool. Do not retry this command.') // R11
     expect(vm.commands).toEqual([])
   })
 

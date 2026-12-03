@@ -272,7 +272,8 @@ describe('v3 Y6: git writes refused up front', () => {
   it('each write subcommand, alone and in a && b, is denied with the fixed text; bypass, trust, allow rules and modes cannot override', () => {
     for (const sub of WRITES) {
       expect(decide({ ...base, command: `git ${sub} x` })).toMatchObject({ action: 'deny', source: 'git-write', reason: chat(sub) })
-      expect(decide({ ...base, command: `ls && git ${sub} x` })).toMatchObject({ action: 'deny', reason: chat(sub) })
+      // R11: a compound says nothing ran, names the refused part and what may still run.
+      expect(decide({ ...base, command: `ls && git ${sub} x` })).toMatchObject({ action: 'deny', reason: `Nothing ran: "git ${sub} x" is refused. ${chat(sub)} The rest may be run without it: "ls".` })
     }
     expect(decide({ ...base, command: 'git branch new-feature' })).toMatchObject({ action: 'deny', reason: chat('branch') })
   })
@@ -292,5 +293,31 @@ describe('v3 Y6: git writes refused up front', () => {
     for (const c of ['git status', 'git diff HEAD', 'git log -1', 'git show HEAD', 'git rev-parse HEAD', 'git ls-files', 'git branch']) {
       expect(decide({ ...base, bypassAll: false, trusted: false, rules: { deny: [], ask: [], allow: [] }, mode: 'ask-unless-safe', command: c })).toMatchObject({ action: 'allow', source: 'safe-list' })
     }
+  })
+})
+
+// ---- specs/agent-harness-reliability.md 5.7 (R11): git branch read flags; a refused compound says what to do. ----
+describe('R11: git branch reads and the compound refusal', () => {
+  const base = { rules: { deny: [], ask: [], allow: [] }, mode: 'ask-unless-safe' as const, isolation: 'vm' as const, bypassAll: false, trusted: false }
+  const single = (sub: string) => `git ${sub} is not run in the sandbox: it would not reach your repository. Use the git_commit tool.`
+
+  it('every argument a read flag: a read on the safe list; A8 git status && git branch --show-current runs', () => {
+    for (const c of ['git branch --show-current', 'git branch --list', 'git branch -a', 'git branch -r', 'git branch -v', 'git branch -vv', 'git branch -av', 'git branch -a -v']) {
+      expect(decide({ ...base, command: c }), c).toMatchObject({ action: 'allow', source: 'safe-list' })
+    }
+    expect(decide({ ...base, command: 'git status && git branch --show-current' })).toMatchObject({ action: 'allow', source: 'safe-list' })
+  })
+
+  it('anything else stays refused: a name, -D, -m, --list with a pattern, unknown flags', () => {
+    for (const c of ['git branch -D x', 'git branch x', 'git branch -m a b', 'git branch --list "feat*"', 'git branch -d x', 'git branch --set-upstream-to=o/m', 'git branch -f x']) {
+      expect(decide({ ...base, bypassAll: true, command: c }), c).toMatchObject({ action: 'deny', source: 'git-write' })
+    }
+  })
+
+  it('a refused compound says nothing ran, names the refused part, and says the rest may run without it', () => {
+    expect(decide({ ...base, command: 'git status && git branch -D x' }).reason).toBe(`Nothing ran: "git branch -D x" is refused. ${single('branch')} The rest may be run without it: "git status".`)
+    expect(decide({ ...base, command: 'git add -A && git commit -m docs' }).reason).toBe(`Nothing ran: "git add -A" and "git commit -m docs" are refused. ${single('add')}`)
+    // One command alone keeps the plain sentence.
+    expect(decide({ ...base, command: 'git branch -D x' }).reason).toBe(single('branch'))
   })
 })
