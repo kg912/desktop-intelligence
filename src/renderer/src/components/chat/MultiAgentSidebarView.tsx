@@ -9,7 +9,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Maximize2, Network } from 'luci
 import { cn } from '../../lib/utils'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import type { AgentStatus, AgentView, ReflectionView, RunView, TimelineItem } from '../../lib/multiAgentRunState'
-import { CUT_OFF_LABEL, elapsedMs, formatElapsed, isRunActive, linkProvenance } from '../../lib/multiAgentRunState'
+import { CUT_OFF_LABEL, elapsedMs, failedSteps, formatElapsed, isRunActive, linkProvenance } from '../../lib/multiAgentRunState'
 import { answerCounts, linkClaims, refFromHref } from '../../lib/claimsView'
 import { Chip } from './ClaimsDrawer'
 import type { ClaimTarget } from './ClaimsDrawer'
@@ -215,7 +215,7 @@ export function MultiAgentSidebarView(props: Props) {
         <CoverageSection view={view} config={config} readOnly={readOnly} onAssess={props.onAssess} />
         {!readOnly && <RetryFailedSteps view={view} />}
         {view.runId && <FsRunChangesPanel runId={view.runId} live={live} />}
-        {view.runId && props.chatId && <RunCommitSection chatId={props.chatId} runId={view.runId} goal={props.task} live={live} />}
+        {view.runId && props.chatId && <RunCommitSection chatId={props.chatId} runId={view.runId} goal={props.task} live={live} suggested={view.commitMessage} failed={failedSteps(view)} />}
         {view.phase === 'failed' && view.failureReason && view.steps.length > 0 && (
           <p className="rounded-xl border-[0.5px] border-ma-red/35 bg-ma-red/[0.08] p-3 text-[12.5px] text-ma-redtext">Run failed: {view.failureReason}</p>
         )}

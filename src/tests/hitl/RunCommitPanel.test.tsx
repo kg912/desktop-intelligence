@@ -43,3 +43,33 @@ describe('Y25: the run changes panel', () => {
     expect([(screen.getByText('Commit…') as HTMLButtonElement).disabled, (screen.getByText('Commit…') as HTMLButtonElement).title]).toEqual([true, 'Available when the run has ended.'])
   })
 })
+
+// specs/agent-harness-reliability.md 5.8 (R14, H11; mockup card 7): the task asked for a commit, so when the run ends
+// with saved changes the dialog opens by itself, prefilled; a failed step is named; nothing is committed without a click.
+describe('R14: the run-end commit dialog', () => {
+  const api = () => { const runCommit = vi.fn(); (window as any).api = { runCommitPlan: vi.fn(async () => plan()), runCommit, onFsRunChanged: () => () => {} }; return runCommit }
+
+  it('opens when the run ends, prefilled with the planned message, naming the failed step; Cancel closes it for good', async () => {
+    const runCommit = api()
+    const { rerender } = render(<RunCommitSection chatId="chat-1" runId="run-1" goal="g" live suggested="docs: update public documentation" failed={['1.2']} />)
+    await waitFor(() => expect(screen.getAllByTestId('run-reach-row').length).toBe(3))
+    expect(screen.queryByTestId('run-commit-message')).toBeNull()
+    rerender(<RunCommitSection chatId="chat-1" runId="run-1" goal="g" live={false} suggested="docs: update public documentation" failed={['1.2']} />)
+    await waitFor(() => expect(screen.getByTestId('run-commit-message')).toBeTruthy())
+    expect((screen.getByTestId('run-commit-message') as HTMLTextAreaElement).value).toBe('docs: update public documentation')
+    expect(screen.getByTestId('run-commit-failed').textContent).toBe('Step 1.2 failed, so its changes may be missing.')
+    expect(runCommit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Cancel'))
+    rerender(<RunCommitSection chatId="chat-1" runId="run-1" goal="g2" live={false} suggested="docs: update public documentation" failed={['1.2', '2.1']} />)
+    expect(screen.queryByTestId('run-commit-message')).toBeNull()
+    fireEvent.click(screen.getByText('Commit…'))
+    expect(screen.getByTestId('run-commit-failed').textContent).toBe('Steps 1.2 and 2.1 failed, so their changes may be missing.')
+  })
+
+  it('no planned commit: the dialog waits for the button', async () => {
+    api()
+    render(<RunCommitSection chatId="chat-1" runId="run-1" goal="g" live={false} />)
+    await waitFor(() => expect(screen.getAllByTestId('run-reach-row').length).toBe(3))
+    expect(screen.queryByTestId('run-commit-message')).toBeNull()
+  })
+})

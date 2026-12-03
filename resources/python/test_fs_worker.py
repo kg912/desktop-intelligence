@@ -36,7 +36,8 @@ PLANNER_FILE_ACCESS = (
     "cover the work, only inside folders granted read and write. Do not give two steps the same file; do not split one file's edits across steps. "
     "Editing steps that touch the same files must depend on each other. Prefer one editing step per area of the code, and sequential edits over "
     "parallel ones. Reading and analysis steps stay parallel."
-    " Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": the files it makes new."  # R12
+    " Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": the files it makes new."
+    " If the task asks for a commit, do not plan a commit step: add \"commit\": {\"message\": a one-line commit message} to the JSON object, and the app offers that commit to the user when the run ends."  # R12
 )
 
 

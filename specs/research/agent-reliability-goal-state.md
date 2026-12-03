@@ -23,7 +23,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R11 | done | 3.4.158 | git branch read flags (FlagSpec); compound refusal names the refused part and the rest |
 | R12 | done | 3.4.159 | planner read tools (12 rounds), commit/creates rules, cap 16,000, checklist and truncation re-ask, missing-write correction |
 | R13 | done | 3.4.160 | reviewer sees changed files per writes entry; changed nothing and unnamed fails without a model call |
-| R14 | todo | | |
+| R14 | done | 3.4.161 | planner commit message; run-end Commit… dialog opens prefilled, names failed steps; case-only rename commit fixed |
 | R15 | todo | | |
 | R16 | todo | | |
 | R17 | todo | | |

@@ -861,6 +861,8 @@ export interface OrchestratorPlanEvent extends AgentEventBase {
   checklist?: ChecklistItem[]
   /** Spec B 7d: the plan as the user edited it in pre-flight (sent after approval, replacing the planner's). */
   edited?: boolean
+  /** R14 (H11): the task asked for a commit; the run's Commit… dialog opens with this message when the run ends. */
+  commit?: { message: string }
 }
 
 /** Spec B 7d: a steer message for a running agent: queued when sent, delivered as a user turn at its next round. */

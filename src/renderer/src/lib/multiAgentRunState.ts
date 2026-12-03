@@ -206,6 +206,8 @@ export interface RunView {
   runConfig?: RunConfigEvent
   /** Spec B Phase 1: the planner's acceptance checklist and the latest coverage ledger. Absent on runs without a checklist. */
   checklist?: ChecklistItem[]
+  /** R14 (H11): the planner's commit message; the run's Commit… dialog opens with it when the run ends. */
+  commitMessage?: string
   ledger?: Record<string, LedgerEntry>
   ledgerCounts?: Record<LedgerStatus, number>
   /** Spec B Phase 2: the research wave in progress (1 = the plan's steps), each assessment in order, and a pending
@@ -251,6 +253,9 @@ export function emptyRunView(runId: string, startedAt = Date.now()): RunView {
     lastSeq: 0,
   }
 }
+
+/** R14: the ids of the steps that failed, in plan order. */
+export const failedSteps = (view: RunView): string[] => view.steps.filter((s) => view.agents[s.id]?.status === 'failed').map((s) => s.id)
 
 const isFinished = (status: AgentStatus): boolean => status === 'done' || status === 'failed' || status === 'cancelled' || status === 'skipped'
 
@@ -300,7 +305,7 @@ function applyEvent(view: RunView, event: AgentEvent): RunView {
       const planning = { ...next.planning, stage: 'wiring' as const, stageAt: { ...next.planning.stageAt, wiring: next.planning.stageAt.wiring ?? event.ts },
         ...(event.fallback && { fallbackReason: event.fallbackReason ?? 'The planner never returned a usable plan.' }) }
       return { ...next, steps: event.steps, agents, planning, ...(event.modelServed && { served: { ...next.served, orchestrator: event.modelServed } }),
-        ...(event.checklist?.length && { checklist: event.checklist }) }
+        ...(event.checklist?.length && { checklist: event.checklist }), ...(event.commit?.message && { commitMessage: event.commit.message }) }
     }
     case 'ledger_update':
       return { ...next, ledger: event.ledger, ledgerCounts: event.counts }

@@ -1,7 +1,7 @@
 // Multi-agent file access (specs/multi-agent-file-system-access.md 3.11 item 5): the files a run changed, from the
 // change journal (FS_RUN_CHANGES), with each change's diff and a user-initiated revert (FS_REVERT_RUN) that asks first.
 // Shown only when the run changed a file. Refreshes on FS_RUN_CHANGED.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronDown, FilePen, Undo2 } from 'lucide-react'
 import { displayPath, REVERT_CHANGED_AFTER, type FsFileChange } from '../../../../shared/fsAccess'
 import { describeActionError } from '../../lib/actionErrors'
@@ -136,8 +136,15 @@ const NOT_SAVED_WHY: Record<string, string> = {
 }
 
 /** Run changes · reached your folder: applied (journal) and not saved (worker views) rows; the host-side commit. */
-export function RunCommitSection({ chatId, runId, goal, live }: { chatId: string; runId: string; goal: string; live: boolean }) {
+export function RunCommitSection({ chatId, runId, goal, live, suggested, failed = [] }: {
+  chatId: string; runId: string; goal: string; live: boolean
+  /** R14 (H11): the planner's commit message when the task asked for a commit: the dialog opens by itself once the run ends. */
+  suggested?: string
+  /** Steps that failed, named in the dialog. */
+  failed?: string[]
+}) {
   const [plan, setPlan] = useState<RunPlan | null>(null)
+  const offered = useRef(false)
   const [dialog, setDialog] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -145,6 +152,13 @@ export function RunCommitSection({ chatId, runId, goal, live }: { chatId: string
   const api = typeof window === 'undefined' ? undefined : (window.api as Partial<typeof window.api> | undefined)
   const load = useCallback(() => { Promise.resolve(api?.runCommitPlan?.(chatId, runId)).then((p) => setPlan(p ?? null), () => setPlan(null)) }, [api, chatId, runId])
   useEffect(() => { load(); return api?.onFsRunChanged?.((e) => { if (e.runId === runId) load() }) }, [api, runId, load])
+  const ready = !live && !!suggested && !!plan?.saved.length && !!plan.commit.ok
+  useEffect(() => {
+    if (!ready || offered.current) return
+    offered.current = true
+    setMessage(suggested!)
+    setDialog(true)
+  }, [ready, suggested])
   if (!plan || (!plan.saved.length && !plan.notSaved.length)) return null
   const n = plan.saved.length
   const why = live ? 'Available when the run has ended.' : plan.commit.ok ? undefined : plan.commit.text
@@ -172,10 +186,13 @@ export function RunCommitSection({ chatId, runId, goal, live }: { chatId: string
       <div data-testid="run-commit-footer" className="flex items-center gap-3 border-t-[0.5px] border-white/[0.08] px-[14px] py-2 text-[12px] text-[#8a8a8a]">
         <span className="flex-1">{plan.commit.ok ? `Branch ${plan.commit.branch} · ` : ''}{n} changed file{n === 1 ? '' : 's'} · {result?.ok ? 'committed' : 'nothing committed'}</span>
         <button className={BUTTON} disabled={!!why || busy || n === 0} title={why ?? (n === 0 ? 'Nothing reached your folder, so there is nothing to commit.' : undefined)}
-          onClick={() => { setMessage(goal.split('\n')[0].trim()); setDialog(true) }}>Commit…</button>
+          onClick={() => { offered.current = true; setMessage(suggested ?? goal.split('\n')[0].trim()); setDialog(true) }}>Commit…</button>
       </div>
       {dialog && plan.commit.ok && (
         <div className="border-t-[0.5px] border-white/[0.08] px-[14px] py-2.5" role="dialog" aria-label="Commit the run's changes">
+          {failed.length > 0 && <p data-testid="run-commit-failed" className="mb-1.5 text-[12px] text-[#e2a93b]">{failed.length === 1
+            ? `Step ${failed[0]} failed, so its changes may be missing.`
+            : `Steps ${failed.slice(0, -1).join(', ')} and ${failed.at(-1)} failed, so their changes may be missing.`}</p>}
           <p className="mb-1 text-[11px] text-[#8a8a8a]">Commit message</p>
           <textarea data-testid="run-commit-message" value={message} onChange={(e) => setMessage(e.target.value)} rows={2}
             className="w-full resize-none rounded-lg border-[0.5px] border-white/[0.12] bg-black/30 px-2.5 py-1.5 font-mono text-[12px] text-[#e8e8e8] outline-none" />

@@ -7,6 +7,7 @@ import {
   pausedAgents,
   reduceRunEvents,
   formatElapsed,
+  failedSteps,
 } from '../multiAgentRunState'
 import type { AgentEvent } from '../../../../shared/types'
 
@@ -284,5 +285,18 @@ describe('reflection hardening events (Phase 7)', () => {
     ])
     expect(v.agents['1.1'].compacted).toEqual({ events: 2, stubbed: 3, tokensFreed: 5_800 })
     expect(v.agents['1.2'].compacted).toBeUndefined()
+  })
+})
+
+// specs/agent-harness-reliability.md 5.8 (R14): the planner's commit message and the failed steps reach the view.
+describe('R14: planned commit', () => {
+  it('keeps the plan\'s commit message (an edited plan without one keeps it) and lists failed steps', () => {
+    let v = applyAgentEvent(emptyRunView('r'), ev({ type: 'orchestrator_plan', steps, commit: { message: 'docs: update' } }))
+    expect(v.commitMessage).toBe('docs: update')
+    v = applyAgentEvent(v, ev({ type: 'orchestrator_plan', steps, edited: true }))
+    expect(v.commitMessage).toBe('docs: update')
+    v = applyAgentEvent(v, ev({ type: 'agent_failed', agentId: '1.2', reason: 'idle timeout', attempt: 0 }))
+    expect(failedSteps(v)).toEqual(['1.2'])
+    expect(applyAgentEvent(emptyRunView('r'), ev({ type: 'orchestrator_plan', steps })).commitMessage).toBeUndefined()
   })
 })

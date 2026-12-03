@@ -132,3 +132,18 @@ def test_existing_paths_and_listed_creations_pass_without_a_correction():
     assert len(bodies) == 1
     assert steps_of(r)[0]["writes"] == [f"{P}/README.md", f"{P}/docs", f"{P}/docs/new.md", f"{P}/a/b.md"]
     assert "creates" not in steps_of(r)[0]
+
+
+# ---- R14 (5.8, H11): the planner never plans a commit; it records the message and the app offers it after the run. ----
+def test_a_commit_message_in_the_plan_reaches_the_plan_event():
+    reply = json.dumps({**json.loads(plan(step("1.1", [f"{P}/README.md"]))), "commit": {"message": "  docs: update the docs  "}})
+    r, bodies, _ = planned([reply])
+    assert next(e for e in r.events if e["type"] == "orchestrator_plan")["commit"] == {"message": "docs: update the docs"}
+    assert ('If the task asks for a commit, do not plan a commit step: add "commit": {"message": a one-line commit message} '
+            "to the JSON object, and the app offers that commit to the user when the run ends.") in bodies[0]["messages"][0]["content"]
+
+
+def test_no_commit_key_or_an_unusable_one_adds_nothing():
+    for extra in ({}, {"commit": "yes"}, {"commit": {"message": "  "}}):
+        r, _, _ = planned([json.dumps({**json.loads(plan(step("1.1"))), **extra})])
+        assert "commit" not in next(e for e in r.events if e["type"] == "orchestrator_plan")

@@ -136,3 +136,32 @@ describe.skipIf(!process.env.DI_BUDGETS)('budget (DI_BUDGETS=1)', () => {
     expect(median).toBeLessThanOrEqual(400)
   })
 })
+
+// specs/agent-harness-reliability.md 5.8 (R14): fs_move journals both ends and fs_delete the removed path; both commit.
+describe('R14: renames and deletes from fs_move / fs_delete are committable', () => {
+  it('a rename (both ends) and a case-only rename commit as renames; nothing is left behind', async () => {
+    writeFileSync(join(repo, 'Img.png'), 'png\n'); git('add', '-A'); git('commit', '-qm', 'img')
+    execFileSync('mv', [join(repo, 'a.txt'), join(repo, 'moved.txt')])
+    execFileSync('mv', [join(repo, 'Img.png'), join(repo, 'img.png')])
+    const paths = ['a.txt', 'moved.txt', 'Img.png', 'img.png'].map((p) => join(repo, p))
+    const r = await svc.commit({ paths, message: 'Rename', allowed: paths })
+    expect(r.text).toMatch(/^committed /)
+    expect(git('ls-files').split('\n').sort()).toEqual(['b.txt', 'c.txt', 'gone.txt', 'img.png', 'moved.txt'])
+    expect(git('status', '--porcelain')).toBe('')
+  })
+})
+
+// Only a case-insensitive disk (the macOS default) resolves the old spelling to the new file.
+const CASE_INSENSITIVE = existsSync(tmpdir().toUpperCase())
+describe('R14: a case-only rename never commits another staged file', () => {
+  it.skipIf(!CASE_INSENSITIVE)('another staged file: refused, nothing committed, the user\'s staged file stays staged', async () => {
+    writeFileSync(join(repo, 'Img.png'), 'png\n'); git('add', '-A'); git('commit', '-qm', 'img')
+    const head = git('rev-parse', 'HEAD')
+    writeFileSync(join(repo, 'c.txt'), 'staged by the user\n'); git('add', 'c.txt')
+    execFileSync('mv', [join(repo, 'Img.png'), join(repo, 'img.png')])
+    const paths = ['Img.png', 'img.png'].map((p) => join(repo, p))
+    expect(await svc.commit({ paths, message: 'Rename', allowed: paths })).toEqual({ ok: false, text: `${join(repo, 'c.txt')} is staged too. Commit or unstage it first, then try again.` })
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(git('diff', '--cached', '--name-only')).toBe('c.txt')
+  })
+})

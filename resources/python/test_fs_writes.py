@@ -143,7 +143,8 @@ def test_planner_text_for_writes_only_when_a_folder_is_writable():
         "that cover the work, only inside folders granted read and write. Do not give two steps the same file; do not split one file's edits "
         "across steps. Editing steps that touch the same files must depend on each other. Prefer one editing step per area of the code, and "
         "sequential edits over parallel ones. Reading and analysis steps stay parallel."
-        " Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": the files it makes new.\n\nCurrent date and time: x.")  # R12
+        " Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": the files it makes new."
+        " If the task asks for a commit, do not plan a commit step: add \"commit\": {\"message\": a one-line commit message} to the JSON object, and the app offers that commit to the user when the run ends.\n\nCurrent date and time: x.")  # R12
     req = s.RunRequest(runId="r", chatId="c", task="t", config=s.Config(**CONFIG), openRouterApiKey="k", currentDateTime="d",
                        fs={"roots": [{"path": "/Users/you/notes", "access": "read"}]})
     assert s.planner_file_access(s.Run("r", req)).endswith(

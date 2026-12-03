@@ -391,6 +391,8 @@ class Run:
     # Spec B Phase 1: the planner's acceptance checklist ([] = ledger disabled), each ended step's final claims and
     # statuses ({"claims", "statuses"}; a failed step has none), and the coverage ledger computed from them.
     checklist: list[dict[str, Any]] = field(default_factory=list)
+    # R14 (H11): the planner's commit message when the task asks for a commit; Electron offers it when the run ends.
+    commit_message: str = ""
     step_results: dict[str, dict[str, Any]] = field(default_factory=dict)
     ledger: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Spec B Phase 2: the research wave in progress (1 = the planner's steps), the open-requirement count the last
@@ -1139,6 +1141,16 @@ def has_checklist(text: str) -> bool:
     return isinstance(value.get("checklist"), list)
 
 
+def plan_commit(text: str) -> str:
+    """R14: the plan object's "commit": {"message"}, stripped, or "" when there is none."""
+    try:
+        value, _ = plan_json_object(text)
+    except ValueError:
+        return ""
+    commit = value.get("commit")
+    return str(commit.get("message") or "").strip()[:200] if isinstance(commit, dict) else ""
+
+
 def plan_json_object(text: str) -> tuple[dict[str, Any], int]:
     """(the first JSON object in a reply, its offset); ValueError when there is none."""
     decoder = json.JSONDecoder()
@@ -1513,6 +1525,9 @@ def planner_file_access(run: Run) -> str:
     if any(r.access == "write" for r in fs.roots):
         writes += (" Every \"writes\" entry is an existing path in its on-disk spelling, or is also listed in that step's \"creates\": "
                    "the files it makes new.")
+    if any(r.access == "write" for r in fs.roots):
+        writes += (" If the task asks for a commit, do not plan a commit step: add \"commit\": {\"message\": a one-line commit message} "
+                   "to the JSON object, and the app offers that commit to the user when the run ends.")
     own = ("You may call builtin__fs_list, builtin__fs_glob, builtin__fs_grep and builtin__fs_read yourself, at most "
            f"{PLANNER_TOOL_ROUNDS} rounds, to look at the folders before you plan; no other tool.\n" if planner_tools(run) else "")
     return ("\n\nFILE ACCESS\nGranted folders: " + granted_folders(fs) + "\nWorkers can list, search and read files in these folders with "
@@ -1786,6 +1801,7 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
             print(f"[plan] run {run.run_id}: chain correction → {outcome}", file=sys.stderr, flush=True)
         steps = candidate
         run.checklist = parse_checklist(text, steps)
+        run.commit_message = plan_commit(text) if run.request.fs is not None else ""
         break
     if steps is None and not fallback_reason:
         fallback_reason = "The orchestrator did not return a usable plan after 4 attempts."
@@ -1808,6 +1824,7 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
         run.checklist = []
     await run.emit("orchestrator_plan", steps=steps, **({"fallback": True, "fallbackReason": fallback_reason} if fallback else {}),
                    **({"checklist": run.checklist} if run.checklist else {}),
+                   **({"commit": {"message": run.commit_message}} if run.commit_message and not fallback else {}),
                    **({"modelServed": served} if served else {}))
     await run.emit("run_config", models=config.models,
                    sources={role: run.request.modelSources.get(role, "saved") for role in config.models},
@@ -1866,7 +1883,8 @@ async def approve_node(state: dict[str, Any]) -> dict[str, Any]:
             return {**state, "approved": False}
         if edited is not None:
             state = {**state, "steps": edited}
-            await run.emit("orchestrator_plan", steps=edited, edited=True, **({"checklist": run.checklist} if run.checklist else {}))
+            await run.emit("orchestrator_plan", steps=edited, edited=True, **({"checklist": run.checklist} if run.checklist else {}),
+                           **({"commit": {"message": run.commit_message}} if run.commit_message else {}))
     if not approved:
         await run.emit("task_failed", reason=f"Plan not approved{': ' + reason if reason else ''}", partialOutputs={})
     elif STATE:
