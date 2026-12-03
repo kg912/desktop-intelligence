@@ -233,4 +233,4 @@ export interface FsRevertResult {
 }
 
 /** The built-in file tool names (main's fsToolSchemas is the source; a test keeps them equal). */
-export const FS_TOOL_NAME_LIST: readonly string[] = ['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write']
+export const FS_TOOL_NAME_LIST: readonly string[] = ['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write', 'fs_move', 'fs_delete']

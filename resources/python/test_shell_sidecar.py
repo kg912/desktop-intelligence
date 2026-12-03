@@ -181,7 +181,7 @@ SHELL_WS = {**SHELL, "workspace": WORKSPACE}
 
 WORKER_RULES = [
     "- Read or search: builtin__fs_read, builtin__fs_grep, builtin__fs_list, or the shell when one command replaces several reads (rg, wc, jq, sed -n).",
-    "- Change a file: builtin__fs_edit or builtin__fs_write for paths in your write set. Change files with the shell only in a folder whose line says shell changes are saved, and check that the result says they were.",
+    "- Change a file: builtin__fs_edit or builtin__fs_write; rename or delete one: builtin__fs_move or builtin__fs_delete; only paths in your write set. Change files with the shell only in a folder whose line says shell changes are saved, and check that the result says they were.",
     "- Run something (tests, typecheck, build, scripts, git status, git diff, git log): the shell. It works on a private copy; its output describes that copy.",
     "- A change exists only when a result says it was saved, or builtin__fs_read shows it. Never say something was committed or saved because a shell command printed it. You cannot commit; the user commits from the run's changes panel.",
     "- Write the file you were asked for before about two thirds of your tool rounds are gone; do not read for the whole budget.",

@@ -39,7 +39,7 @@ export interface FsAccessBrokerDeps {
 
 const NO_ANSWER = 'No answer from the user.'
 const READ_TOOLS = 'fs_list, fs_glob, fs_grep and fs_read'
-const ALL_TOOLS = 'fs_list, fs_glob, fs_grep, fs_read, fs_edit and fs_write'
+const ALL_TOOLS = 'fs_list, fs_glob, fs_grep, fs_read, fs_edit, fs_write, fs_move and fs_delete'
 
 interface Pending {
   chatId: string

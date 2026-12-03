@@ -662,3 +662,63 @@ export async function fsRestore(
   await atomicWrite(real, Buffer.from(args.contentBase64, 'base64'), mode)
   return { text: `Restored ${real}.`, outcome: 'restored' }
 }
+
+// ── move and delete (H10, specs/agent-harness-reliability.md 5.7) ────────────────────────────────────────────────
+
+/**
+ * Where a move lands. A case-only rename on a case-insensitive volume resolves `to` to the source itself (realpath
+ * returns the on-disk spelling); the destination is then the source's folder with the spelling asked for.
+ */
+export function moveDestination(fromReal: string, toInput: unknown, to: { real: string; exists: boolean }): { real: string; exists: boolean; caseOnly: boolean } {
+  const asked = basename(String(toInput).replace(/\/+$/, ''))
+  if (to.exists && to.real === fromReal && asked !== basename(fromReal) && asked.toLowerCase() === basename(fromReal).toLowerCase()) {
+    return { real: join(dirname(fromReal), asked), exists: false, caseOnly: true }
+  }
+  return { ...to, caseOnly: false }
+}
+
+/** Move (rename) one file inside the write grants. Never overwrites; any file type, binary included. */
+export async function fsMove(
+  ctx: FsOpsContext,
+  args: { from: unknown; to: unknown; dryRun?: boolean; capturePre?: unknown; expectedPreSha256?: unknown }
+): Promise<FsOpResult> {
+  const src = target(ctx, args.from, 'write')
+  const dst = moveDestination(src.real, args.to, target(ctx, args.to, 'write'))
+  if (!src.exists) throw new FsOpError(`${src.real} does not exist.`)
+  const st = await fsp.stat(src.real)
+  regularOnly(src.real, st)
+  if (st.isDirectory()) throw new FsOpError(`${src.real} is a folder; fs_move moves files.`)
+  if (dst.exists) throw new FsOpError(`${dst.real} already exists; fs_move does not overwrite. Delete it first with fs_delete if it should go.`)
+  const buf = await fsp.readFile(src.real)
+  checkPre(args, buf)
+  const text = `Moved ${src.real} to ${dst.real}.`
+  const diff = `rename from ${src.real}\nrename to ${dst.real}`
+  if (args.dryRun) return { text, diff, added: 0, removed: 0, ...captured(args, buf, buf) }
+  await fsp.mkdir(dirname(dst.real), { recursive: true })
+  await fsp.rename(src.real, dst.real)
+  const after = await fsp.stat(dst.real)
+  return { text, diff, added: 0, removed: 0, ledger: { sha256: sha256(buf), mtimeMs: after.mtimeMs, size: buf.length } }
+}
+
+/** Delete one file inside the write grants. A file read since (ledger hash given) must still be what was read. */
+export async function fsDelete(
+  ctx: FsOpsContext,
+  args: { path: unknown; expectedSha256?: unknown; dryRun?: boolean; capturePre?: unknown; expectedPreSha256?: unknown }
+): Promise<FsOpResult> {
+  const { real, exists } = target(ctx, args.path, 'write')
+  if (!exists) throw new FsOpError(`${real} does not exist.`)
+  const st = await fsp.stat(real)
+  regularOnly(real, st)
+  if (st.isDirectory()) throw new FsOpError(`${real} is a folder; fs_delete deletes files.`)
+  const buf = await fsp.readFile(real)
+  if (typeof args.expectedSha256 === 'string') checkLedger(args.expectedSha256, buf)
+  checkPre(args, buf)
+  const text = `Deleted ${real}.`
+  const lines = displayLines(stripBom(buf).text).length
+  if (args.dryRun) {
+    const cap = captured(args, buf, Buffer.alloc(0))
+    return { text, diff: `deleted file ${real}`, added: 0, removed: lines, ...(cap.pre ? { pre: cap.pre } : {}) }
+  }
+  await fsp.rm(real)
+  return { text, diff: `deleted file ${real}`, added: 0, removed: lines }
+}

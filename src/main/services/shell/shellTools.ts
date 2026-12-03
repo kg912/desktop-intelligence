@@ -5,6 +5,7 @@
 // ShellService. Surfaces differ only in how they reach it (ChatService; workerShellTools for the coordinator).
 
 import type { FsGrant } from '../fs/pathPolicy'
+import { FS_WRITE_TOOL_NAMES } from '../fs/fsToolSchemas'
 import type { LMStudioTool } from '../McpServerManager'
 import { buildDeniedToolMessage } from '../McpServerManager'
 import { isBareHostName, type ShellIsolation, type ShellToolingSettings } from '../../../shared/agentTools'
@@ -125,18 +126,18 @@ export const PTY_TOOLS: LMStudioTool[] = [
 
 export { stripAnsi } from './JobTable'
 
-/** v3 V7: with the shell offered, fs_edit and fs_write say they are the way to change files (the shell has a copy). */
+/** v3 V7, H10: with the shell offered, the file-changing tools say they are the way to change files (the shell has a copy). */
 export function fsSchemasWithShell(fs: LMStudioTool[], surface: 'chat' | 'worker' = 'chat'): LMStudioTool[] {
   const tail = surface === 'chat'
     ? ' The bash shell works on a private copy, so change files with this tool; commit them with git_commit.'
     : " The builtin__bash shell works on a private copy, so change files with this tool; the user commits from the run's changes panel."
-  return fs.map((t) => (['fs_edit', 'fs_write', 'builtin__fs_edit', 'builtin__fs_write'].includes(t.function.name) ? { ...t, function: { ...t.function, description: `${t.function.description}${tail}` } } : t))
+  return fs.map((t) => (FS_WRITE_TOOL_NAMES.has(t.function.name.replace(/^builtin__/, '')) ? { ...t, function: { ...t.function, description: `${t.function.description}${tail}` } } : t))
 }
 
 /** v3 3.4: the rule lines of FILES AND THE SHELL (single chat), after the workspace map. */
 const routingRules = (vm: boolean): string[] => [
   '- Read or search: fs_read, fs_grep, fs_list, or the shell when one command replaces several reads (rg, wc, jq, sed -n).',
-  '- Change a file: fs_edit or fs_write. Change files with the shell only in a folder whose line says shell changes are saved, and check that the result says they were.',
+  '- Change a file: fs_edit or fs_write; rename or delete one: fs_move or fs_delete. Change files with the shell only in a folder whose line says shell changes are saved, and check that the result says they were.',
   `- Run something (tests, typecheck, build, scripts, git status, git diff, git log): the shell. ${vm ? 'It works on a private copy; its output describes that copy.' : 'It runs on the granted folders directly.'}`,
   '- A change or a commit exists only when a result says it was saved, or fs_read shows it. Never say something was committed or saved because a shell command printed it. Commit with git_commit; the shell cannot commit.',
   '- Write the file you were asked for before about two thirds of your tool rounds are gone; do not read for the whole budget.',

@@ -20,14 +20,17 @@ import type { FsAccessAgent, FsAccessSettings } from '../../../shared/fsAccess'
 import { resolveTarget, checkAccess, mergeGrants, isInside, type FsGrant, type FsPolicyDeps } from './pathPolicy'
 import type { FsGrantStore } from './FsGrantStore'
 import type { FsReadLedger } from './FsReadLedger'
-import type { FsOpResult } from './fsOps'
+import { moveDestination, type FsOpResult } from './fsOps'
 import { FS_TOOLS, FS_REQUEST_TOOL } from './fsToolSchemas'
 import type { LMStudioTool, ToolApproval } from '../McpServerManager'
 import type { FsChangeJournal } from './FsChangeJournal'
 
 const fmtBytes = (n: number): string => (n < 1024 * 1024 ? `${n} B` : `${Math.round(n / 1024 / 1024)} MB`)
 
-export type FsOp = 'read' | 'list' | 'glob' | 'grep' | 'edit' | 'write' | 'restore'
+export type FsOp = 'read' | 'list' | 'glob' | 'grep' | 'edit' | 'write' | 'move' | 'delete' | 'restore'
+const WRITE_OPS: ReadonlySet<FsOp> = new Set(['edit', 'write', 'move', 'delete'])
+/** The argument(s) naming the file(s) an op touches: a move checks and journals both ends (H10). */
+const pathKeys = (op: FsOp): string[] => (op === 'move' ? ['from', 'to'] : ['path'])
 
 export const FS_UNAVAILABLE = 'File access is unavailable: the tool sandbox is not running.'
 const FS_DISABLED = 'File access is turned off in Settings → File System Access.'
@@ -49,6 +52,8 @@ const TOOL_OPS: Record<string, FsOp> = {
   fs_read: 'read',
   fs_edit: 'edit',
   fs_write: 'write',
+  fs_move: 'move',
+  fs_delete: 'delete',
 }
 
 /** A failure whose message is plain and safe to show the model and the user. */
@@ -235,15 +240,17 @@ export class FsToolService {
     this.active.set(ac, { chatId: opts.chatId, ...(opts.actor ? { runId: opts.actor.runId } : {}) })
     const run = { ...opts, signal: ac.signal, dryRun: false }
     let approval: ToolApproval | void = undefined
-    const writes = op === 'edit' || op === 'write'
+    const writes = WRITE_OPS.has(op)
     // A worker's writes are journaled (spec 3.9): dry run → approval (if asked) → intent → guarded write → commit.
     const journal = writes && opts.actor ? this.o.journal : undefined
-    const asks = writes && !!this.o.requestEditApproval && this.asksBeforeEdit(opts.chatId, args.path)
+    // H10: a single-chat delete always asks; otherwise the root's ask-before-edit setting decides (either end of a move).
+    const asks = writes && !!this.o.requestEditApproval &&
+      ((op === 'delete' && !opts.actor) || pathKeys(op).some((k) => this.asksBeforeEdit(opts.chatId, args[k])))
     try {
       let dry: FsOpResult | undefined
       if (asks || journal) dry = await this.run(op, args, { ...run, dryRun: true, ...(journal ? { capturePre: journal.maxFileBytes } : {}) })
-      const real = resolveTarget(args.path as string, this.o.policyDeps)
-      const realPath = real.ok ? real.real : String(args.path)
+      const reals = this.realPaths(op, args)
+      const realPath = reals.join(' → ')
       if (asks && dry) {
         const lines = (dry.diff ?? '').split('\n')
         const diff =
@@ -258,27 +265,34 @@ export class FsToolService {
         if (pre.sha256 !== null && pre.base64 === undefined) {
           throw new FsToolError(`${realPath} is too large to change in a multi-agent run (the undo journal keeps at most ${fmtBytes(journal.maxFileBytes)} per file). Nothing was changed.`)
         }
-        let seq: number
+        const preBuf = pre.base64 === undefined ? null : Buffer.from(pre.base64, 'base64')
+        const common = { chatId: opts.chatId, runId: opts.actor.runId, agentId: opts.actor.agentId, tool: toolName, diff: dry.diff ?? '', added: dry.added ?? 0, removed: dry.removed ?? 0 }
+        // One entry per path, each revertible on its own (H10). A move: the destination (created) first, then the source
+        // (deleted), so a revert removes the new name before putting the old one back; on a case-insensitive volume a
+        // case-only rename is one file under two spellings, and the other order would find it "changed".
+        const plan: Array<{ path: string; pre: Buffer | null; post: string | null }> =
+          op === 'move' ? [{ path: reals[1], pre: null, post: dry.postSha256 ?? '' }, { path: reals[0], pre: preBuf, post: null }]
+          : op === 'delete' ? [{ path: reals[0], pre: preBuf, post: null }]
+          : [{ path: reals[0], pre: preBuf, post: dry.postSha256 ?? '' }]
+        const seqs: number[] = []
         try {
-          seq = journal.intent({
-            chatId: opts.chatId, runId: opts.actor.runId, agentId: opts.actor.agentId, tool: toolName, path: realPath,
-            pre: pre.base64 === undefined ? null : Buffer.from(pre.base64, 'base64'), postSha256: dry.postSha256 ?? '', diff: dry.diff ?? '', added: dry.added ?? 0, removed: dry.removed ?? 0,
-          })
+          for (const e of plan) seqs.push(journal.intent({ ...common, path: e.path, pre: e.pre, postSha256: e.post }))
         } catch (err) {
+          for (const seq of seqs) journal.abort(opts.chatId, opts.actor.runId, seq)
           throw new FsToolError((err as Error).message)
         }
         try {
           result = await this.run(op, args, { ...run, expectedPre: pre.sha256 })
         } catch (err) {
-          journal.abort(opts.chatId, opts.actor.runId, seq)
+          for (const seq of seqs) journal.abort(opts.chatId, opts.actor.runId, seq)
           throw err
         }
-        journal.commit(opts.chatId, opts.actor.runId, seq, result.ledger?.sha256 ?? dry.postSha256 ?? '')
+        seqs.forEach((seq, i) => journal.commit(opts.chatId, opts.actor!.runId, seq, plan[i].post === null ? null : result.ledger?.sha256 ?? dry!.postSha256 ?? ''))
         this.o.onJournal?.(opts.actor.runId)
       } else {
         result = await this.run(op, args, run)
         // v3 W8: what a single chat wrote, by path (git_commit commits only these); no pre-image, no undo (V16).
-        if (writes && !opts.actor) this.written.set(opts.chatId, new Set([...(this.written.get(opts.chatId) ?? []), realPath]))
+        if (writes && !opts.actor) this.written.set(opts.chatId, new Set([...(this.written.get(opts.chatId) ?? []), ...reals]))
       }
       return approval ? { ...result, approval } : result
     } finally {
@@ -301,6 +315,16 @@ export class FsToolService {
       ...(unchangedSha256 !== undefined ? { unchangedSha256 } : {}),
     }, undefined, chatId)
     return (out as FsOpResult & { outcome?: 'restored' | 'unchanged' }).outcome ?? 'restored'
+  }
+
+  /** The real path(s) a call names, for the dialog, the journal and git_commit; a move's destination as moveDestination spells it. */
+  private realPaths(op: FsOp, args: Record<string, unknown>): string[] {
+    const one = (v: unknown) => resolveTarget(v as string, this.o.policyDeps)
+    if (op !== 'move') { const r = one(args.path); return [r.ok ? r.real : String(args.path)] }
+    const from = one(args.from)
+    const to = one(args.to)
+    if (!from.ok || !to.ok) return [from.ok ? from.real : String(args.from), to.ok ? to.real : String(args.to)]
+    return [from.real, moveDestination(from.real, args.to, to).real]
   }
 
   private asksBeforeEdit(chatId: string, path: unknown): boolean {
@@ -365,31 +389,37 @@ export class FsToolService {
   async run(op: FsOp, args: Record<string, unknown>, opts: FsCallOptions): Promise<FsOpResult> {
     this.assertAvailable()
     if (opts.signal?.aborted) throw new FsToolError(CANCELLED)
-    const level = op === 'edit' || op === 'write' ? 'write' : 'read'
+    const level = WRITE_OPS.has(op) ? 'write' : 'read'
     const deps = this.o.policyDeps
-    const r = resolveTarget(args.path as string, deps)
-    if (!r.ok) throw new FsToolError(r.reason)
-    // A worker step may modify only its declared write set (spec 3.5); checked first, so a read-only step is not
-    // sent to ask for folder access it could never use.
-    if (level === 'write' && opts.actor && !opts.actor.writes.some((w) => isInside(w, r.real))) {
-      const list = opts.actor.writes.length ? opts.actor.writes.join(', ') : 'nothing (read-only step)'
-      throw new FsToolError(`This step may modify only: ${list}. Describe the change you need in your answer instead of making it.`)
+    const resolved: Record<string, string> = {}
+    for (const key of pathKeys(op)) {
+      const r = resolveTarget(args[key] as string, deps)
+      if (!r.ok) throw new FsToolError(r.reason)
+      // A worker step may modify only its declared write set (spec 3.5); checked first, so a read-only step is not
+      // sent to ask for folder access it could never use. A move: both ends.
+      if (level === 'write' && opts.actor && !opts.actor.writes.some((w) => isInside(w, r.real))) {
+        const list = opts.actor.writes.length ? opts.actor.writes.join(', ') : 'nothing (read-only step)'
+        throw new FsToolError(`This step may modify only: ${list}. Describe the change you need in your answer instead of making it.`)
+      }
+      const c = checkAccess(r.real, level, this.effectiveGrants(opts.chatId), this.o.getSettings().blockedNames, deps, String(args[key]))
+      if (!c.ok) throw new FsToolError(c.reason)
+      resolved[key] = r.real
     }
-    const c = checkAccess(r.real, level, this.effectiveGrants(opts.chatId), this.o.getSettings().blockedNames, deps, String(args.path))
-    if (!c.ok) throw new FsToolError(c.reason)
+    const real = op === 'move' ? this.realPaths(op, args)[1] : resolved.path
 
     // Only known model arguments pass; ledger hash, dryRun, maxChars and the journal's fields are ours.
     const { expectedSha256: _h, dryRun: _d, maxChars: _m, capturePre: _c, expectedPreSha256: _p, ...clean } = args
-    const wargs: Record<string, unknown> = { ...clean, path: r.real }
+    // A move keeps the destination as asked (its spelling is moveDestination's input); the source is resolved.
+    const wargs: Record<string, unknown> = op === 'move' ? { ...clean, from: resolved.from } : { ...clean, path: resolved.path }
     const scope = scopeOf(opts.chatId, opts.actor)
-    if (level === 'write') wargs.expectedSha256 = this.o.ledger.get(scope, r.real)?.sha256
+    if (level === 'write' && op !== 'move') wargs.expectedSha256 = this.o.ledger.get(scope, real)?.sha256
     if (opts.dryRun) wargs.dryRun = true
     if (opts.dryRun && opts.capturePre !== undefined) wargs.capturePre = opts.capturePre
     if (!opts.dryRun && opts.expectedPre !== undefined) wargs.expectedPreSha256 = opts.expectedPre
     if (op === 'read' && opts.maxChars) wargs.maxChars = opts.maxChars
 
     const result = await this.request(op, wargs, opts.signal, scope)
-    if (result.ledger && !opts.dryRun) this.o.ledger.record(scope, r.real, result.ledger)
+    if (result.ledger && !opts.dryRun) this.o.ledger.record(scope, real, result.ledger)
     return result
   }
 

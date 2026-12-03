@@ -99,12 +99,12 @@ describe('ChatService — file tools offered', () => {
     expect(sys.indexOf('FILE ACCESS\nGranted folders')).toBeGreaterThan(sys.indexOf('Current date'))
   })
 
-  it('with a grant: all seven tools, and the section lists the roots exactly', async () => {
+  it('with a grant: all nine tools, and the section lists the roots exactly', async () => {
     fsMock.schemas = () => FS_TOOLS
     fsMock.grants = [{ path: '/Users/u/p', access: 'write', askBeforeEdit: true }]
     queue.push(sse(answer('ok')))
     await chatService.send(payload(), 'qwen', wc as any)
-    expect(fsNames(bodies()[0])).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write'])
+    expect(fsNames(bodies()[0])).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write', 'fs_move', 'fs_delete'])
     expect(bodies()[0].messages[0].content).toContain('Granted folders: /Users/u/p (read and write)\n')
   })
 })
@@ -180,7 +180,7 @@ describe('ChatService — fs dispatch', () => {
     expect(fsMock.call.mock.calls.map((c) => c[1])).toEqual([{ path: '/p/a.ts' }, { path: '/p/b.ts' }])
   })
 
-  it('after an approval mid-turn, the next iteration carries the six file tools', async () => {
+  it('after an approval mid-turn, the next iteration carries the file tools', async () => {
     let granted = false
     fsMock.schemas = () => (granted ? FS_TOOLS : [FS_REQUEST_TOOL])
     fsMock.call.mockImplementation(async () => {
@@ -190,7 +190,7 @@ describe('ChatService — fs dispatch', () => {
     queue.push(sse(toolCalls([{ id: 'r', name: 'fs_request_access', args: { path: '/p', access: 'write', reason: 'fix typo' } }])), sse(answer('done')))
     await chatService.send(payload(), 'qwen', wc as any)
     expect(fsNames(bodies()[0])).toEqual(['fs_request_access'])
-    expect(fsNames(bodies()[1])).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write'])
+    expect(fsNames(bodies()[1])).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write', 'fs_move', 'fs_delete'])
   })
 
   it(`caps file tool calls at ${60} per turn and forces the final answer`, async () => {

@@ -75,3 +75,10 @@ describe('web_fetch label (agent parity part 2, 3.4)', () => {
     expect(workerFsLabel({ tool: 'web_fetch', server: 'builtin', argsPreview: '{"url": "https://example.com/a/b"}' })).toEqual({ icon: 'web', text: 'Read example.com/a/b' })
   })
 })
+
+describe('fs_move and fs_delete (H10)', () => {
+  it('name the file moved and where, and the file deleted, for a chat and for a worker', () => {
+    expect(fsToolLabel('fs_move', { from: '/Users/you/project/img/logo-sml.png', to: '/Users/you/project/img/logo-small.png' }).text).toBe('Moved logo-sml.png to logo-small.png')
+    expect(fsToolLabel('builtin__fs_delete', { path: '/Users/you/project/old.md' })).toEqual({ icon: 'edit', text: 'Deleted old.md' })
+  })
+})

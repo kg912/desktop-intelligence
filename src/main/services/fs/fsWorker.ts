@@ -13,7 +13,7 @@
 //   {id, ok: true, result} | {id, ok: false, error, kind: 'op' | 'system', code?}
 
 import { createInterface } from 'readline'
-import { fsRead, fsList, fsGlob, fsGrep, fsEdit, fsWrite, fsRestore, FsOpError, type FsOpsContext } from './fsOps'
+import { fsRead, fsList, fsGlob, fsGrep, fsEdit, fsWrite, fsMove, fsDelete, fsRestore, FsOpError, type FsOpsContext } from './fsOps'
 import { realFsDeps, type FsGrant } from './pathPolicy'
 
 interface Policy {
@@ -32,7 +32,7 @@ const ctx: FsOpsContext = policy.testDisableOwnCheck
   : { grants: policy.grants ?? [], blockedNames: policy.blockedNames ?? [], deps }
 
 // restore is internal (the change journal's revert): FsToolService.restore sends it; no tool name maps to it.
-const OPS = { read: fsRead, list: fsList, glob: fsGlob, grep: fsGrep, edit: fsEdit, write: fsWrite, restore: fsRestore } as const
+const OPS = { read: fsRead, list: fsList, glob: fsGlob, grep: fsGrep, edit: fsEdit, write: fsWrite, move: fsMove, delete: fsDelete, restore: fsRestore } as const
 
 const reply = (msg: unknown): void => {
   process.stdout.write(JSON.stringify(msg) + '\n')

@@ -272,6 +272,43 @@
       }
     },
     {
+      "name": "builtin__fs_move",
+      "description": "Move or rename one file (any type, images included) inside folders you may write. Never overwrites: the destination must not exist. Missing folders on the way are created.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Absolute path of the file to move (for example /Users/you/project/src/app.ts)."
+          },
+          "to": {
+            "type": "string",
+            "description": "Absolute path of the new location, including the file name (for example /Users/you/project/src/app.ts)."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      }
+    },
+    {
+      "name": "builtin__fs_delete",
+      "description": "Delete one file inside a folder you may write. If you read it, it must not have changed since. Folders are not deleted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path of the file (for example /Users/you/project/src/app.ts)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
       "name": "notes__search",
       "description": "Search notes",
       "parameters": {

@@ -95,6 +95,11 @@ export function fsToolLabel(
       const { added, removed } = counts
       return { icon: 'edit', text: `${verb} ${base(args.path, 'file')} · +${added} −${removed}`, added, removed }
     }
+    // H10: a rename and a delete.
+    case 'fs_move':
+      return { icon: 'edit', text: `Moved ${base(args.from, 'file')} to ${base(args.to, 'file')}` }
+    case 'fs_delete':
+      return { icon: 'edit', text: `Deleted ${base(args.path, 'file')}` }
     case 'fs_grep':
       return { icon: 'search', text: `Searched "${str(args.pattern)}" in ${base(args.path, 'folder')}/` }
     case 'fs_glob':

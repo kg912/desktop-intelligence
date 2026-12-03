@@ -122,7 +122,7 @@ describe('FsAccessBroker — dialog', () => {
     expect(requests).toEqual([{ requestId: 'r1', chatId: 'c1', path: foo(), access: 'write', reason: 'x'.repeat(300), timeoutMs: 120_000 }])
     broker.respond({ requestId: 'r1', decision: 'chat', access: 'write', path: foo() })
     expect(await p).toBe(
-      `Access granted: ${foo()} (read and write, this chat only). You can now use fs_list, fs_glob, fs_grep, fs_read, fs_edit and fs_write inside it.`
+      `Access granted: ${foo()} (read and write, this chat only). You can now use fs_list, fs_glob, fs_grep, fs_read, fs_edit, fs_write, fs_move and fs_delete inside it.`
     )
     expect(grants.getGrants('c1')).toEqual([{ path: foo(), access: 'write', askBeforeEdit: true }])
     expect(persistent).toEqual([])

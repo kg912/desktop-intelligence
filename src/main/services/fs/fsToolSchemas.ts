@@ -86,6 +86,18 @@ export const FS_FILE_TOOLS: LMStudioTool[] = [
     },
     ['path', 'content']
   ),
+  tool(
+    'fs_move',
+    'Move or rename one file (any type, images included) inside folders you may write. Never overwrites: the destination must not exist. Missing folders on the way are created.',
+    { from: path('file to move'), to: path('new location, including the file name') },
+    ['from', 'to']
+  ),
+  tool(
+    'fs_delete',
+    'Delete one file inside a folder you may write. If you read it, it must not have changed since. Folders are not deleted.',
+    { path: path('file') },
+    ['path']
+  ),
 ]
 
 export const FS_TOOLS: LMStudioTool[] = [FS_REQUEST_TOOL, ...FS_FILE_TOOLS]
@@ -105,4 +117,4 @@ export function fileAccessSystemPart(grants: FsGrant[]): string {
 }
 
 /** File tools that change a file when they succeed (the repeat memory is cleared by one: specs/agent-harness-reliability.md 5.5). */
-export const FS_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(['fs_edit', 'fs_write'])
+export const FS_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(['fs_edit', 'fs_write', 'fs_move', 'fs_delete'])

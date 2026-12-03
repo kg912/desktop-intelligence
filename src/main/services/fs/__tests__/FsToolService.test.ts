@@ -323,12 +323,12 @@ describe('FsToolService — tools offered and call()', () => {
     expect(names(svc)).toEqual([])
   })
 
-  it('offers only fs_request_access without grants, all seven with one', () => {
+  it('offers only fs_request_access without grants, all nine with one (H10: fs_move, fs_delete)', () => {
     settings.roots = []
     makeFull()
     expect(names(svc)).toEqual(['fs_request_access'])
     grants.addGrant('c1', root, 'read')
-    expect(names(svc)).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write'])
+    expect(names(svc)).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write', 'fs_move', 'fs_delete'])
     expect(names(svc, 'c2')).toEqual(['fs_request_access'])
   })
 
@@ -347,7 +347,7 @@ describe('FsToolService — tools offered and call()', () => {
 
   it('refuses an unknown fs_ name', async () => {
     makeFull()
-    expect(await failMessage(svc.call('fs_delete', { path: root }, ctx))).toBe('Unknown file tool fs_delete.')
+    expect(await failMessage(svc.call('fs_chmod', { path: root }, ctx))).toBe('Unknown file tool fs_chmod.')
   })
 
   it('returns the text, diff and counts of an edit; no approval when the root does not ask', async () => {
@@ -447,7 +447,7 @@ describe('fileAccessSystemPart', () => {
 describe('fs tool schemas', () => {
   it('have fs_ names without "__", absolute-path arguments and the required fields of spec 2.4', () => {
     const byName = Object.fromEntries(FS_TOOLS.map((t) => [t.function.name, t.function.parameters]))
-    expect([...FS_TOOL_NAMES]).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write'])
+    expect([...FS_TOOL_NAMES]).toEqual(['fs_request_access', 'fs_list', 'fs_glob', 'fs_grep', 'fs_read', 'fs_edit', 'fs_write', 'fs_move', 'fs_delete'])
     for (const n of FS_TOOL_NAMES) expect(n.includes('__')).toBe(false)
     expect(byName.fs_request_access.required).toEqual(['path', 'access', 'reason'])
     expect(byName.fs_list.required).toEqual(['path'])
@@ -456,6 +456,8 @@ describe('fs tool schemas', () => {
     expect(byName.fs_read.required).toEqual(['path'])
     expect(byName.fs_edit.required).toEqual(['path', 'old_string', 'new_string'])
     expect(byName.fs_write.required).toEqual(['path', 'content'])
+    expect(byName.fs_move.required).toEqual(['from', 'to'])
+    expect(byName.fs_delete.required).toEqual(['path'])
     expect(byName.fs_grep.properties?.output_mode).toMatchObject({ enum: ['files', 'content', 'count'] })
   })
 })

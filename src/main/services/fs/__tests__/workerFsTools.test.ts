@@ -13,10 +13,11 @@ const ctx: MultiAgentToolContext & { writes: string[] } = {
 }
 
 describe('worker file tool schemas', () => {
-  it('all seven, prefixed builtin__, in the single-chat order, schemas identical apart from the name', () => {
+  it('all nine (H10: fs_move, fs_delete), prefixed builtin__, in the single-chat order, schemas identical apart from the name', () => {
     const tools = getWorkerFsToolSchemas()
     expect(tools.map((t) => t.function.name)).toEqual([
       'builtin__fs_request_access', 'builtin__fs_list', 'builtin__fs_glob', 'builtin__fs_grep', 'builtin__fs_read', 'builtin__fs_edit', 'builtin__fs_write',
+      'builtin__fs_move', 'builtin__fs_delete',
     ])
     tools.forEach((t, i) => expect({ ...t.function, name: FS_TOOLS[i].function.name }).toEqual(FS_TOOLS[i].function))
     expect([...WORKER_FS_TOOL_NAMES]).toEqual(FS_TOOLS.map((t) => t.function.name))

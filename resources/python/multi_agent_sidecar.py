@@ -1411,7 +1411,7 @@ def fallback_plan(config: Config) -> list[dict[str, Any]]:
             for i in range(min(config.maxAgents, len(labels)))]
 
 
-FS_WORKER_TOOLS = ("fs_list", "fs_glob", "fs_grep", "fs_read", "fs_request_access", "fs_edit", "fs_write")
+FS_WORKER_TOOLS = ("fs_list", "fs_glob", "fs_grep", "fs_read", "fs_request_access", "fs_edit", "fs_write", "fs_move", "fs_delete")
 
 
 def granted_folders(fs: FsRunContext) -> str:
@@ -1453,7 +1453,7 @@ def worker_file_access(run: Run, step: dict[str, Any]) -> str:
             "changed files: read the current content first; if the change you were asked to make is already there, say so and make no edit.\n"
             "- A file tool error (not found, not unique, changed since read, outside your write scope) is recoverable: fix the call, or report it. "
             "A denial is final.\n"
-            f"- State only changes you made with a successful fs_edit or fs_write result. {evidence}")
+            f"- State only changes you made with a successful fs_edit, fs_write, fs_move or fs_delete result. {evidence}")
 
 
 SHELL_ACCESS = ("none", "read", "write")
@@ -1504,7 +1504,7 @@ def worker_rules(vm: bool) -> list[str]:
     """The worker variant of the FILES AND THE SHELL rules (specs/agent-shell-v3.md 3.4): its write set, no commits."""
     return [
         "- Read or search: builtin__fs_read, builtin__fs_grep, builtin__fs_list, or the shell when one command replaces several reads (rg, wc, jq, sed -n).",
-        "- Change a file: builtin__fs_edit or builtin__fs_write for paths in your write set. Change files with the shell only in a folder whose line says shell changes are saved, and check that the result says they were.",
+        "- Change a file: builtin__fs_edit or builtin__fs_write; rename or delete one: builtin__fs_move or builtin__fs_delete; only paths in your write set. Change files with the shell only in a folder whose line says shell changes are saved, and check that the result says they were.",
         "- Run something (tests, typecheck, build, scripts, git status, git diff, git log): the shell. "
         + ("It works on a private copy; its output describes that copy." if vm else "It runs on the granted folders directly."),
         "- A change exists only when a result says it was saved, or builtin__fs_read shows it. Never say something was committed or saved because a shell command printed it. You cannot commit; the user commits from the run's changes panel.",
@@ -3067,7 +3067,7 @@ def remaining_budget(run: Run) -> float:
     return run.config.budgetCapUsd - run.total_cost - run.synthesis_reserve()
 
 
-FS_WRITE_TOOLS = {"builtin__fs_edit", "builtin__fs_write"}
+FS_WRITE_TOOLS = {"builtin__fs_edit", "builtin__fs_write", "builtin__fs_move", "builtin__fs_delete"}
 # Follow-ups never run commands either (3.4: removed by the same filter as the edit tools).
 FOLLOW_UP_EXCLUDED = FS_WRITE_TOOLS | SHELL_WORKER_TOOLS
 
@@ -3318,7 +3318,7 @@ async def synthesize_node(state: dict[str, Any]) -> dict[str, Any]:
     return state
 
 
-WRITE_TOOL_LOCAL = {"fs_edit", "fs_write"}
+WRITE_TOOL_LOCAL = {"fs_edit", "fs_write", "fs_move", "fs_delete"}
 
 
 def changed_paths(run: Run, agent_id: str) -> list[str]:
