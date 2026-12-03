@@ -98,3 +98,28 @@ export function StepControls({ view, agentId, readOnly }: { view: RunView; agent
     </div>
   )
 }
+
+/** H4 (specs/agent-harness-reliability.md 5.3): a finished run's failed steps, and one button that re-runs them all
+ *  (with what was built on them) through the run's re-run action. */
+export function RetryFailedSteps({ view }: { view: RunView }) {
+  const actions = useContext(RunActionsContext)
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const failed = Object.values(view.agents).filter((a) => a.status === 'failed')
+  if (!actions || isRunActive(view) || failed.length === 0) return null
+  const blocked = actions.rerunUnavailable ?? refused
+  const retry = (): void => {
+    setBusy(true)
+    actions.rerun('failed', { withDependents: true })
+      .then((r) => { if (!r.ok) setRefused(describeActionError(r.reason)) })
+      .catch((e: unknown) => setRefused(describeActionError(e)))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div className="mt-3 rounded-xl border-[0.5px] border-ma-red/35 bg-ma-red/[0.08] p-3 text-[12.5px]" data-testid="failed-steps">
+      {failed.map((a) => <p key={a.step.id} className="text-ma-redtext">{a.step.id} failed: {a.failure}</p>)}
+      {blocked && <p className="mt-1 text-ma-mute">{blocked}</p>}
+      <button type="button" className={cn(PRIMARY, 'mt-2')} disabled={busy || !!blocked} onClick={retry}>Retry failed steps</button>
+    </div>
+  )
+}

@@ -16,6 +16,7 @@ import json
 import posixpath
 import math
 import os
+import random
 import re
 import sqlite3
 import sys
@@ -24,7 +25,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Literal
-from urllib.error import HTTPError
+from http.client import HTTPException as HttpClientError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -257,9 +259,42 @@ class ContextExceeded(AgentFailed):
     """The model's context window cannot hold the request: a clear agent failure, never a generic error."""
 
 
-def provider_error(model: str, detail: str, prefix: str) -> Exception:
+class TransientModelError(RuntimeError):
+    """A model call that may succeed if sent again (H4): transport errors, timeouts, in-band stream errors, HTTP 408,
+    429 and 5xx, a stream that ends without a finish reason. Its tool calls never ran, so a replay is safe."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+MODEL_RETRIES = 3  # after the first try
+RETRY_BASE_S = 1.0
+
+
+def is_transient_status(code: int) -> bool:
+    return code in (408, 429) or 500 <= code < 600
+
+
+def retry_delay(n: int, retry_after: float | None, rand: Callable[[], float] = random.random) -> float:
+    """Exponential backoff with jitter (1 s, 2 s, 4 s, plus up to a quarter), or the server's Retry-After."""
+    if retry_after is not None:
+        return retry_after
+    return RETRY_BASE_S * (2 ** n) + rand() * 0.25 * RETRY_BASE_S
+
+
+def parse_retry_after(value: str | None) -> float | None:
+    try:
+        return min(60.0, max(0.0, float(value))) if value else None
+    except ValueError:
+        return None
+
+
+def provider_error(model: str, detail: str, prefix: str, transient: bool = False, retry_after: float | None = None) -> Exception:
     if CONTEXT_ERROR_RE.search(detail):
         return ContextExceeded(f"Context window exceeded for {model}: {detail[:300]}")
+    if transient:
+        return TransientModelError(f"{prefix}: {detail[:300]}", retry_after)
     return RuntimeError(f"{prefix}: {detail[:300]}")
 
 
@@ -612,8 +647,8 @@ def _stream_openrouter(
                 if data == "[DONE]":
                     break
                 chunk = json.loads(data)
-                if chunk.get("error"):
-                    raise provider_error(model, str(chunk["error"].get("message", chunk["error"])), "OpenRouter error")
+                if chunk.get("error"):  # in-band (e.g. "upstream idle timeout"): transient unless it is a context overflow
+                    raise provider_error(model, str(chunk["error"].get("message", chunk["error"])), "OpenRouter error", transient=True)
                 if chunk.get("usage"):
                     usage = chunk["usage"]
                 served = served or str(chunk.get("model") or "")
@@ -667,10 +702,15 @@ def _stream_openrouter(
             detail = error_body
         if capture is not None:
             capture["httpStatus"] = err.code
-        raise provider_error(model, str(detail), f"OpenRouter HTTP {err.code}") from None
+        raise provider_error(model, str(detail), f"OpenRouter HTTP {err.code}", transient=is_transient_status(err.code),
+                             retry_after=parse_retry_after(err.headers.get("Retry-After") if err.headers else None)) from None
+    except (URLError, TimeoutError, ConnectionError, HttpClientError, OSError) as err:  # transport: nothing was answered
+        raise TransientModelError(f"OpenRouter connection: {err}") from None
     finally:
         if capture is not None:
             capture["endedAt"] = now_ms()
+    if not finish_reason and not looped and not cancelled():
+        raise TransientModelError("OpenRouter: the stream ended without a finish reason")
     message: dict[str, Any] = {"role": "assistant", "content": EOS_RE.sub("", "".join(content))}
     if tool_calls:
         message["tool_calls"] = [tool_calls[i] for i in sorted(tool_calls)]
@@ -871,21 +911,43 @@ async def ask(
         finally:
             push("done")
 
-    try:
-        future = loop.run_in_executor(run.executor, work)
-        while (item := await queue.get())[0] != "done":
-            kind, text = item
-            if kind == "content" and on_token:
-                await on_token(text)
-            elif kind == "reasoning" and on_reasoning:
-                await on_reasoning(text)
-        message, usage = await future
-    except BaseException as exc:
-        if capture is not None:
-            run.record(call_record(model, obs, capture, error=exc))
-        async with run.budget_changed:
-            run.release(worst_case)
-        raise
+    tries = 0
+    while True:  # H4: a transient failure is sent again (same request: its tool calls never ran), at most MODEL_RETRIES times
+        streamed = 0
+        try:
+            future = loop.run_in_executor(run.executor, work)
+            while (item := await queue.get())[0] != "done":
+                kind, text = item
+                streamed += len(text)
+                if kind == "content" and on_token:
+                    await on_token(text)
+                elif kind == "reasoning" and on_reasoning:
+                    await on_reasoning(text)
+            message, usage = await future
+            break
+        except TransientModelError as exc:
+            if capture is not None:
+                run.record(call_record(model, obs, capture, error=exc))
+                capture = {}
+            if run.cancelled or tries >= MODEL_RETRIES:
+                async with run.budget_changed:
+                    run.release(worst_case)
+                raise
+            tries += 1
+            # The failed try's estimated cost (prompt plus what streamed) is charged; its partial text is cleared.
+            prompt_tokens, completion_tokens = estimate_tokens(json.dumps(messages)), math.ceil(streamed / 4)
+            async with run.budget_changed:
+                _, charged = run.account(model, {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
+                                                 "total_tokens": prompt_tokens + completion_tokens})
+            await run.emit("model_retry", agentId=agent_id or (obs or {}).get("role", ""), role=role, attempt=(obs or {}).get("attempt", 0),
+                           toolRound=(obs or {}).get("toolRound", 0), reason=str(exc), chargedUsd=round(charged, 8), **{"try": tries})
+            await asyncio.sleep(retry_delay(tries - 1, exc.retry_after))
+        except BaseException as exc:
+            if capture is not None:
+                run.record(call_record(model, obs, capture, error=exc))
+            async with run.budget_changed:
+                run.release(worst_case)
+            raise
     async with run.budget_changed:
         tokens, cost = run.account(model, usage)  # charge actual cost before releasing the reservation
         run.release(worst_case)
@@ -2848,20 +2910,22 @@ async def workers_node(state: dict[str, Any]) -> dict[str, Any]:
     try:
         while pending or running:
             changed = True
-            while changed:  # dependency failures cascade down the graph
+            while changed:  # H4: a step fails with its dependencies only when every one of them failed
                 changed = False
                 for step_id, step in list(pending.items()):
-                    failed_dep = next((d for d in step["dependsOn"] if d in failures), None)
-                    if failed_dep:
-                        await fail(step_id, f"dependency {failed_dep} failed")
+                    deps = step["dependsOn"]
+                    failed_deps = [d for d in deps if d in failures]
+                    if deps and len(failed_deps) == len(deps):
+                        await fail(step_id, f"dependency {failed_deps[0]} failed" if len(deps) == 1 else f"dependencies {', '.join(failed_deps)} failed")
                         changed = True
                     elif run.budget_reached:
                         await fail(step_id, "not started — budget cap reached")
                         changed = True
-            ready = [s for s in pending.values() if all(d in outputs for d in s["dependsOn"])]
+            ready = [s for s in pending.values() if all(d in outputs or d in failures for d in s["dependsOn"])]
             for step in ready[: max(0, run.config.maxAgents - len(running))]:
                 del pending[step["id"]]
-                prior = {d: outputs[d] for d in step["dependsOn"]}
+                # A failed dependency is named, so the step knows what is missing (at least one other succeeded).
+                prior = {d: outputs[d] if d in outputs else f"[{d} FAILED: {failures[d]}]" for d in step["dependsOn"]}
                 running[asyncio.create_task(run_step(run, step, prior))] = step
                 run.active_workers = len(running)
             if not running:
@@ -3144,11 +3208,14 @@ async def synthesize_node(state: dict[str, Any]) -> dict[str, Any]:
     sources = "\n\n".join(f"[{agent_id}] ({steps[agent_id]['role']}: {steps[agent_id]['label']})\n"
                         + (f"[{agent_id} STALE: {run.stale[agent_id]}]\n" if agent_id in run.stale else "") + text for agent_id, text in outputs.items())
     missing = "".join(f"\n- [{agent_id}] failed: {reason}" for agent_id, reason in failures.items())
+    unchanged = unchanged_planned_files(run, state["steps"])
     prompt = [
         {"role": "system", "content": with_date(run, SYNTHESIS_SYSTEM)},
         {"role": "user", "content": f"Task: {run.request.task}\n\nAgent outputs:\n\n{sources}" + (f"\n\nFailed agents:{missing}" if missing else "")
          + ("\n\nOpen requirements (state each as a caveat in the answer; do not fill them from memory):\n" + "\n".join(f"- {c}" for c in run.caveats) if run.caveats else "")
-         + (f"\n\n{run.user_answer}" if run.user_answer else "")},
+         + (f"\n\n{run.user_answer}" if run.user_answer else "")
+         + ("\n\nPlanned files no step changed (name each in the answer, with the reason if a step gave one):\n"
+            + "\n".join(f"- {f}" for f in unchanged) if unchanged else "")},
     ]
 
     async def on_token(text: str) -> None:
@@ -3167,9 +3234,39 @@ async def synthesize_node(state: dict[str, Any]) -> dict[str, Any]:
         # partial outputs verbatim, provenance intact, with zero extra spend.
         final = "Budget cap reached — partial results from the agents that finished:\n\n" + "\n\n".join(f"[{k}] {v}" for k, v in outputs.items())
         await run.emit("synthesis_token", token=final)
+    if unchanged:  # H4: always stated, whatever the synthesizer wrote
+        line = "\n\nNot changed: " + ", ".join(unchanged)
+        final += line
+        await run.emit("synthesis_token", token=line)
     await run.emit("task_complete", finalOutput=final, totalCostUsd=round(run.total_cost, 8), totalTokens=run.total_tokens,
                    **({"truncated": truncated} if truncated else {}), **({"modelServed": served} if served else {}))
     return state
+
+
+WRITE_TOOL_LOCAL = {"fs_edit", "fs_write"}
+
+
+def changed_paths(run: Run, agent_id: str) -> list[str]:
+    """Files a step changed, from its successful write results (evidence store), in call order."""
+    paths: list[str] = []
+    for entry in (run.evidence.get(agent_id) or {}).values():
+        if not entry.get("ok") or str(entry.get("name", "")).rpartition("__")[2] not in WRITE_TOOL_LOCAL:
+            continue
+        try:
+            args = json.loads(entry.get("args") or "{}")
+        except ValueError:
+            continue
+        for key in ("path", "from", "to"):
+            if isinstance(args.get(key), str) and args[key] not in paths:
+                paths.append(args[key])
+    return paths
+
+
+def unchanged_planned_files(run: Run, steps: list[dict[str, Any]]) -> list[str]:
+    """Every `writes` entry of the plan that no step changed (a folder counts as changed when a file under it did)."""
+    changed = [p for st in steps for p in changed_paths(run, st["id"])]
+    planned = list(dict.fromkeys(w for st in steps for w in st.get("writes") or []))
+    return [w for w in planned if not any(c == w or c.startswith(w.rstrip("/") + "/") for c in changed)]
 
 
 def build_graph(entry: str = "plan") -> Any:
@@ -3337,12 +3434,17 @@ def prepare_rerun(run_id: str, step_id: str, *, api_key: str, model: str | None 
     if step_id in run.locked:
         raise RerunRefused(f"Step {step_id} is locked: unlock it to re-run it.")
     by_id = {st["id"]: st for st in run.steps}
-    if step_id not in by_id:
+    # "failed" (H4, Retry failed steps): every failed step that is not locked, through the same path.
+    firsts = [st["id"] for st in run.steps if st["id"] in run.failures and st["id"] not in run.locked] if step_id == "failed" else [step_id]
+    if step_id == "failed" and not firsts:
+        raise RerunRefused("No step failed in this run.")
+    if step_id != "failed" and step_id not in by_id:
         raise RerunRefused(f"No step {step_id} in this run.")
-    downstream = dependents_of(run.steps, step_id, run.locked)
-    targets = [step_id] + (downstream if with_dependents else [])
+    downstream = [d for d in dict.fromkeys(d for f in firsts for d in dependents_of(run.steps, f, run.locked)) if d not in firsts]
+    targets = firsts + (downstream if with_dependents else [])
     if model:
-        by_id[step_id]["model"] = model
+        for first in firsts:
+            by_id[first]["model"] = model
     for agent_id in targets:
         STATE.drop_agent(run_id, agent_id)  # an interrupted re-run must not look finished
         run.outputs.pop(agent_id, None)

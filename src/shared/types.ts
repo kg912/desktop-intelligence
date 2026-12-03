@@ -1202,6 +1202,21 @@ export interface ContextCompactedEvent extends AgentEventBase {
   tokensFreed: number
 }
 
+/** H4 (specs/agent-harness-reliability.md 5.3): a model call failed transiently and is being sent again. The failed
+ *  try's partial text is cleared from the card; its estimated cost was charged. agentId is the step id, or the role
+ *  ("planner", "synthesis", …) for calls that belong to no step. */
+export interface ModelRetryEvent extends AgentEventBase {
+  type:       'model_retry'
+  agentId:    string
+  role:       string
+  attempt:    number
+  toolRound:  number
+  /** 1 for the first retry, up to 3. */
+  try:        number
+  reason:     string
+  chargedUsd: number
+}
+
 export interface HitlPauseEvent extends AgentEventBase, AgentAttempt {
   type:       'hitl_pause'
   agentId:    string
@@ -1325,6 +1340,7 @@ export type AgentEvent =
   | ReflectionResultEvent
   | RetryEvent
   | ContextCompactedEvent
+  | ModelRetryEvent
   | AgentDegradedEvent
   | HitlPauseEvent
   | HitlResumeEvent

@@ -13,7 +13,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R1 | done | 3.4.148 | contextPolicy.ts + plan_compaction, shared 10-case fixture; stub_consumed removed; read_evidence of unstubbed text answers in one line; single chat compacts on agent turns; A1 and A2 (sidecar) pass |
 | R2 | done | 3.4.150 | transcript on stream end (agent turns), messages.transcript column, replay without legacy rewrites, whole-turn budget, OpenRouter catalogue window; A3 passes |
 | R3 | done | 3.4.149 | handler adds the saved prompt only when the payload has none; A11 at handler and body (4 providers) |
-| R4 | todo | | |
+| R4 | done | 3.4.151 | sidecar retry ×3 with backoff, model_retry event + cost charged, degrade instead of cascade, "Not changed:" line, Retry failed steps (rerun "failed"); A4, A5 pass at sidecar level |
 | R5 | todo | | |
 | R6 | todo | | |
 | R7 | todo | | |

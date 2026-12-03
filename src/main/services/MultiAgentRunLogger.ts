@@ -51,7 +51,7 @@ export interface RunSummary {
 
 export interface Anomaly {
   kind: 'length' | 'served_model_differs' | 'fallback_plan' | 'repetition' | 'retry' | 'error' | 'cancelled' | 'tool_denied' | 'tool_rejected' | 'reconciliation' | 'capped' | 'tool_limit'
-    | 'degraded' | 'context_compacted' | 'plan_step_removed' | 'approval_wait'
+    | 'degraded' | 'context_compacted' | 'model_retry' | 'plan_step_removed' | 'approval_wait'
     | 'search_depth_capped' | 'search_retry_429' | 'search_empty' | 'search_notices' | 'search_error'
   message: string
   /** Link target inside the run directory, e.g. "agent-1.1.md#call-7". */
@@ -826,6 +826,7 @@ export function findAnomalies(_meta: RunLogMeta, events: AgentEvent[], records: 
       out.push({ kind: 'degraded', message: `agent ${e.agentId} ${what}`, ref: `agent-${safeId(e.agentId)}.md` })
     }
     if (e.type === 'plan_step_removed') out.push({ kind: 'plan_step_removed', message: `plan step ${e.stepId} ("${e.label}") removed: ${e.reason}`, ref: 'planner.md' })
+    if (e.type === 'model_retry') out.push({ kind: 'model_retry', message: `${e.agentId} (${e.role}) model call sent again, try ${e.try}: ${e.reason}`, ref: e.role === 'worker' ? `agent-${safeId(e.agentId)}.md` : 'run.md' })
     if (e.type === 'context_compacted') {
       out.push({ kind: 'context_compacted', message: `agent ${e.agentId} (attempt ${e.attempt}): ${e.stubbed} tool result(s) compacted to fit the context window, ~${e.tokensFreed} tokens freed`, ref: `agent-${safeId(e.agentId)}.md` })
     }

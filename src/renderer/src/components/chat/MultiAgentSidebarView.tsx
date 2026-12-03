@@ -32,6 +32,7 @@ import type { AgentStep, AssessAction, McpToolPermissionRequest, McpToolPermissi
 import { ProviderChip } from './ToolCallNotification'
 import { isWebSearchToolName, webSearchLabel } from '../../../../shared/webSearch'
 import type { RunWebSearch, WorkerSearchInfo } from '../../../../shared/webSearch'
+import { RetryFailedSteps } from './StepControls'
 
 const PLAN_COLUMN_WIDTH = 248
 
@@ -212,6 +213,7 @@ export function MultiAgentSidebarView(props: Props) {
           <AgentCards view={view} now={now} config={config} requestsByAgent={requestsByAgent} onRespondPermission={onRespondPermission} focusAgentId={focusAgentId} onOpenAgent={props.onOpenAgent} />
         )}
         <CoverageSection view={view} config={config} readOnly={readOnly} onAssess={props.onAssess} />
+        {!readOnly && <RetryFailedSteps view={view} />}
         {view.runId && <FsRunChangesPanel runId={view.runId} live={live} />}
         {view.runId && props.chatId && <RunCommitSection chatId={props.chatId} runId={view.runId} goal={props.task} live={live} />}
         {view.phase === 'failed' && view.failureReason && view.steps.length > 0 && (

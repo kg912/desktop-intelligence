@@ -55,6 +55,7 @@ const SAMPLES: Record<AgentEvent['type'], Record<string, unknown>> = {
   hitl_resume: { agentId: 'orchestrator', approved: true },
   agent_degraded: { agentId: '1.1', attempt: 1, score: 2, issues: ['Back the figures'], claimStatuses: { c1: 'verified' } },
   context_compacted: { agentId: '1.1', attempt: 0, stubbed: 2, tokensFreed: 5_000 },
+  model_retry: { agentId: '1.1', role: 'worker', attempt: 0, toolRound: 0, try: 1, reason: 'OpenRouter error: upstream idle timeout', chargedUsd: 0.001 },
   agent_start: { agentId: '1.1', role: 'Researcher', model: 'm/w', attempt: 0 },
   agent_reasoning: { agentId: '1.1', attempt: 0, token: 'think' },
   agent_token: { agentId: '1.1', attempt: 0, token: 'answer' },
@@ -165,7 +166,7 @@ describe('Phase 0 audit — the old multi-agent logger', () => {
       orchestrator_plan: 'orchestrator', run_config: 'orchestrator',
       hitl_pause: 'orchestrator', hitl_resume: 'orchestrator', // agentId "orchestrator" in SAMPLES
       agent_start: 'worker', agent_reasoning: 'worker', agent_token: 'worker', tool_start: 'worker', tool_done: 'worker',
-      agent_complete: 'worker', retry: 'worker', agent_failed: 'worker', context_compacted: 'worker', agent_degraded: 'worker',
+      agent_complete: 'worker', retry: 'worker', agent_failed: 'worker', context_compacted: 'worker', model_retry: 'worker', agent_degraded: 'worker',
       reflection_start: 'reflection', reflection_result: 'reflection',
       synthesis_start: 'synthesizer', synthesis_token: 'synthesizer',
       task_complete: 'run', task_failed: 'run', ledger_update: 'run', assess_start: 'run', assess_decision: 'run', wave_start: 'run', agent_skipped: 'worker', run_resumed: 'run', rerun_start: 'run', agent_stale: 'worker', steer: 'worker', step_locked: 'run',

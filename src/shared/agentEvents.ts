@@ -37,6 +37,7 @@ const KNOWN_TYPES = new Set<string>([
   'reflection_result',
   'retry',
   'context_compacted',
+  'model_retry',
   'agent_degraded',
   'hitl_pause',
   'hitl_resume',
@@ -159,6 +160,9 @@ function validateVariant(obj: Record<string, unknown>): string | null {
 
     case 'context_compacted':
       return checkFields(obj, [['agentId', 'string'], ['attempt', 'number'], ['stubbed', 'number'], ['tokensFreed', 'number']])
+
+    case 'model_retry':
+      return checkFields(obj, [['agentId', 'string'], ['role', 'string'], ['try', 'number'], ['reason', 'string'], ['chargedUsd', 'number']])
 
     case 'plan_step_removed':
       return checkFields(obj, [['stepId', 'string'], ['label', 'string'], ['reason', 'string']])
@@ -327,6 +331,8 @@ export function agentEventStepType(event: AgentEvent): AgentTraceStepType {
     case 'hitl_pause':
     case 'hitl_resume':
       return event.agentId === 'orchestrator' ? 'orchestrator' : 'worker'
+    case 'model_retry':
+      return event.role === 'planner' ? 'orchestrator' : event.role === 'judge' ? 'reflection' : event.role === 'synthesizer' ? 'synthesizer' : 'worker'
     default:
       return 'worker'
   }

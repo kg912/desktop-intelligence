@@ -81,6 +81,8 @@ export interface AgentView {
   answerClaims?: Record<number, { claims: ClaimView[]; claimStatuses?: Record<string, string> }>
   /** History compacted to fit the context window: events and tool results stubbed in total. */
   compacted?: { events: number; stubbed: number; tokensFreed: number }
+  /** H4: model calls of this step sent again after a transient failure. */
+  modelRetries?: { count: number; lastReason: string }
   startedAt?: number
   endedAt?: number
 }
@@ -450,6 +452,20 @@ function applyEvent(view: RunView, event: AgentEvent): RunView {
           tokensFreed: (a.compacted?.tokensFreed ?? 0) + event.tokensFreed,
         },
       }))
+    case 'model_retry': {
+      if (event.role === 'synthesizer') return { ...next, synthesis: '' }
+      // The failed try streamed the trailing text items (earlier rounds end at a tool item): drop them.
+      return updateAgent(next, event.agentId, (a) => {
+        let cut = a.timeline.length
+        while (cut > 0 && (a.timeline[cut - 1].kind === 'output' || a.timeline[cut - 1].kind === 'reasoning')) cut--
+        const dropped = a.timeline.slice(cut).reduce((n, t) => n + (t.kind === 'output' ? t.text.length : 0), 0)
+        return {
+          timeline: a.timeline.slice(0, cut),
+          liveText: a.liveText.slice(0, Math.max(0, a.liveText.length - dropped)),
+          modelRetries: { count: (a.modelRetries?.count ?? 0) + 1, lastReason: event.reason },
+        }
+      })
+    }
     case 'synthesis_start':
       return { ...next, phase: 'synthesizing' }
     case 'synthesis_token':
