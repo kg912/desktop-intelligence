@@ -2,6 +2,8 @@
 
 A native macOS chat application for local and cloud language models. It connects to LM Studio, Ollama, MTPLX, or OpenRouter, and can run entirely offline when privacy matters more than raw capability.
 
+Beyond a single chat with tools, Desktop Intelligence runs **multi-agent orchestration** (a planner builds a dependency graph and workers run in parallel), gives the model **sandboxed file-system access** and a **sandboxed shell**, loads **skills**, renders **charts, diagrams, math and SVG** natively, and retrieves from a local **RAG** index — all behind a typed IPC boundary with human-in-the-loop approval for anything that can act on the real world.
+
 ---
 
 ## Local inference: hardware requirements and disclaimer
@@ -33,12 +35,14 @@ This project was built for personal use and learning on the author's own hardwar
 
 Built for Apple Silicon. Four inference backends are supported and can be switched from Settings at any time.
 
-| Backend       | Description                                                                     |
-| ------------- | ------------------------------------------------------------------------------- |
-| LM Studio     | Local inference via MLX. Fully offline, maximum privacy. Requires the `lms` CLI. |
-| Ollama        | Local inference via Ollama. Point it at any running Ollama instance.             |
-| OpenRouter    | Cloud inference via OpenRouter. Hundreds of models behind one API key.           |
-| MTPLX         | Local inference via an MTPLX server at its configured address.                  |
+| Backend    | Description                                                                     |
+| ---------- | ------------------------------------------------------------------------------- |
+| LM Studio  | Local inference via MLX. Fully offline, maximum privacy. Requires the `lms` CLI. |
+| Ollama     | Local inference via Ollama. Point it at any running Ollama instance.             |
+| OpenRouter | Cloud inference via OpenRouter. Hundreds of models behind one API key.           |
+| MTPLX      | Local inference via an MTPLX server at its configured address.                  |
+
+A fifth provider, **NVIDIA** (`integrate.api.nvidia.com`), ships in the codebase but is disabled and not selectable. All endpoint, base-URL and header logic lives in one shared helper (`providerEndpoint.ts`) so every caller — chat and skills — resolves the same URL. A saved MTPLX base URL with a trailing `/v1` is normalised, since every caller appends `/v1` itself.
 
 ![Inference backend selector](app_images/inference_backends.png)
 
@@ -47,6 +51,89 @@ Tested with `mlx-community/Qwen3.5-35B-A3B-6bit` via LM Studio, sustaining rough
 - [Full feature list](FEATURES.md): chat, RAG, visualizations, diagrams, math rendering, thinking mode, web search
 - [Installation guide](INSTALLATION.md): install LM Studio, download a model, and get running
 - [Changelog](CHANGELOG.md): what changed in each release
+
+---
+
+## Multi-agent orchestration
+
+Desktop Intelligence can plan and run a task as a **dependency graph of agents** instead of a single chat turn. A planner model decomposes the request into steps with explicit `dependsOn` edges; a step starts as soon as its dependencies pass, up to the configured agent cap, so independent steps run in parallel. The planner gets one correction if it returns a pure chain.
+
+Model roles are configurable: **orchestrator**, **worker**, **reflection**, and **synthesizer** (config keys `planner`, `worker`, `judge`, `synthesizer`). Reflection is a real gate — the reviewer sees tool evidence and a rubric, and empty, very short or refusal-only answers fail without a model call; an unusable verdict is treated as "gate unavailable" (a failure, never a pass).
+
+The run is driven by a Python sidecar that plans and emits `AgentEvent`s, while Electron remains the sole authority for tools, permissions, persistence and UI. Every run ends with exactly one terminal event (`task_complete` / `task_failed`), synthesised in the coordinator if the sidecar dies.
+
+Two views present a run: a **graph view** showing the dependency DAG and per-node status, and a **list view** showing steps in order with their evidence.
+
+![Multi-agent run shown as a dependency graph](app_images/multi_agent_sample_graph_view.png)
+
+![Multi-agent run shown as a step list](app_images/multi_agent_sample_list_view.png)
+
+---
+
+## File system access
+
+The model can read and edit files through a set of sandboxed file tools, but only inside folders you explicitly grant. Access is requested per folder with `fs_request_access`; a denial is final for that chat.
+
+- **Read side:** `fs_list`, `fs_glob`, `fs_grep`, `fs_read` (numbered lines).
+- **Write side:** `fs_edit` (exact-string replace, must match once unless `replace_all`) and `fs_write` (create, or overwrite a file already read).
+- **Read-before-edit:** `fs_edit` on a file that has not been read is refused.
+- **Path confinement:** every path is resolved and confined to the granted roots; control files (git config, git hooks, Claude Code project settings) are never written by an agent.
+- **Change journal:** pre-image blobs and a `journal.jsonl` are written per run, with 14-day retention and a per-run size cap. The journal fails closed — if it cannot be written, the edit is refused before the file is touched.
+- **Isolation:** all file operations run in a forked, sandboxed worker; it is the only thing that touches your files.
+
+![Built-in file system access with per-folder grants](app_images/built_in_file_system_access.png)
+
+> Note: in a single chat, `fs_edit` / `fs_write` are not journaled (no undo). Shell changes are journaled and revertible. This asymmetry is a known limitation.
+
+---
+
+## Sandboxed shell
+
+The agent shell is **off by default**. When enabled, the model can run commands in an isolated environment rather than on your machine directly.
+
+- **Backends:** a libkrun **microVM** (the default), a **Seatbelt** sandbox (this Mac), and a fake backend for tests.
+- **Isolation & approval:** `shellIsolation` (`vm` / `seatbelt`), `shellApproval` (`ask`, `ask-unless-safe`, `auto-in-sandbox`), and `shellNetwork` (`none`, `registries`, `custom`, `public`). `auto-in-sandbox` is refused outside the VM and falls back to asking — it never silently runs.
+- **Resources:** configurable CPUs, memory, timeout, max background jobs, and optional PTY.
+- **Staging & apply-back:** each granted root is copied into the guest, commands run against the copy, and changes are applied back through an apply gate (limits on files deleted, percent changed, and total changed). Every result reports `reachedDisk` per changed path; anything not saved surfaces a banner, and a refused or failed change is a tool error.
+- **Git safety:** git writes (`commit`, `add`, `checkout`, …) are refused before they run; the VM mounts each copy's `.git` read-only and apply never writes inside any `.git`. Commits are made on the host by a dedicated service — hooks, fsmonitor and filters off, exact paths only, never push.
+
+![Sandboxed shell settings: isolation, approval and network](app_images/sandboxed_shell_settings.png)
+
+![A sandboxed shell tool call shown inline in chat](app_images/sandboxed_shell_access_tool_call.png)
+
+---
+
+## Skills
+
+Skills extend the model with reusable, packaged instructions in the `SKILL.md` format: YAML frontmatter plus a Markdown body. A skill can be triggered by a slash command (`/name`), automatically, or by the model.
+
+Every skill is screened before it can run. The screener has three layers (`rules`, `jev`, `llm`) and assigns a risk tier (`builtin`, `low`, `moderate`, `elevated`, `high`, `review`, `unscanned`) and a trust state (`quarantined`, `ready`, `override`). Serious checks force review. Only skills whose required tools are offered this turn are included in the prompt's skills index.
+
+![Skills settings with trust and risk tiers](app_images/skills_settings.png)
+
+---
+
+## Renderers
+
+Assistant responses render richly, natively, and styled to match the dark interface:
+
+- **Markdown** via `react-markdown` + `remark-gfm` + `remark-math` + `rehype-katex`, with syntax-highlighted code.
+- **Math** through KaTeX.
+- **Diagrams** through Mermaid 11 (native SVG).
+- **Charts** through ECharts 6 and through `matplotlib` in a sandboxed Python worker.
+- **SVG** rendered inline.
+
+Ask the model to plot anything: distributions, decision boundaries, neural network activations, time series.
+
+![Charts and visualizations](app_images/charts-demo-1.png)
+
+![Charts and visualizations, second example](app_images/charts-demo-2.png)
+
+---
+
+## RAG (retrieval-augmented generation)
+
+Documents you add are chunked, embedded with MiniLM (`@xenova/transformers`), and stored in a **sqlite-vec** virtual table in the same SQLite database. Retrieval runs a vector search, then a reranker, and the top passages are injected into the model's context. Full document text is also stored, so retrieval still works even if the vector table is unavailable. Ingestion and vector search run off the main thread.
 
 ---
 
@@ -76,14 +163,6 @@ Full Markdown rendering with syntax-highlighted code blocks, tables, and task li
 
 ![Math demo](app_images/math_demo.png)
 
-### Native data visualizations
-
-![Charts and visualizations](app_images/charts-demo-1.png)
-
-Ask the model to plot anything: distributions, decision boundaries, neural network activations, time series. Charts render natively through a `python3` subprocess running `matplotlib`, styled to match the dark interface.
-
-![Charts and visualizations, second example](app_images/charts-demo-2.png)
-
 ### Settings: model and generation parameters
 
 ![Model settings with model selection, context length, and generation parameters](app_images/settings_screen_model_selection_and_context_length.png)
@@ -98,7 +177,9 @@ Each chat can carry its own instructions, separate from the global system prompt
 
 Instructions stack on top of the global system prompt in this order: the application base prompt, your global settings prompt, then the chat instructions. Chat instructions come last, so they take priority on any conflict. This lets you scope a chat to a specific task without touching your global configuration. Instructions persist until the chat is deleted.
 
-### Settings: MCP (Model Context Protocol)
+---
+
+## MCP (Model Context Protocol)
 
 Desktop Intelligence supports the [Model Context Protocol](https://modelcontextprotocol.io/), an open standard that lets the application call external tools and services on demand. MCP servers are configured from the Settings panel and invoked by the model during chat.
 
@@ -119,6 +200,8 @@ Each registered server appears as a card in the settings list with its name and 
 If a server exposes extra tools, individual tools can be disabled:
 
 ![Selective MCP tool use](app_images/mcp_selective_tool_use.png)
+
+**Tool deferral:** above a token threshold, MCP tool schemas are not sent to the model up front. Instead the system prompt carries a name-only index, and the model calls `load_tools` to make the tools it needs callable. This keeps large MCP surfaces from flooding the context window.
 
 ### Built-in Brave Search MCP
 
@@ -188,7 +271,7 @@ A toast confirms how many tokens were freed. The context bar resets and the conv
 
 ![Observability logs in debug settings](app_images/observability_logs.png)
 
-Desktop Intelligence includes a session-tracing observability system, enabled from the Settings panel under the Debug tab. It compiles detailed traces for each conversation. Every log records the raw system prompt, RAG retrieved context, model thinking blocks, tool calls and their results, messages sent, and the final answer.
+Desktop Intelligence includes a session-tracing observability system, enabled from the Settings panel under the Debug tab. It compiles detailed traces for each conversation. Every log records the raw system prompt, RAG retrieved context, model thinking blocks, tool calls and their results, messages sent, and the final answer. For multi-agent runs, each run gets a folder with the exact request and raw response of every model call, every tool call with arguments and result, and a `run.md` summary. Keys and MCP credentials are stripped.
 
 With the optional image capture setting enabled, rendered charts and base64 images from the chat are saved as individual files alongside a linked Markdown log of the session. Logs are stored locally on your machine, which keeps session data private while making the model's internal behaviour inspectable.
 
@@ -222,13 +305,17 @@ The packaged app is written to `dist/Desktop Intelligence-<version>-arm64.dmg`.
 | ------------------- | ----------------------------------------------------------------- |
 | Shell               | Electron 44                                                       |
 | Frontend            | React 18, Vite, TypeScript (strict)                               |
-| Styling             | Tailwind CSS v3, shadcn/ui                                        |
+| Styling             | Tailwind CSS v3, hand-rolled form controls (no shadcn/ui)         |
+| State               | React Context + `@preact/signals-react`                           |
 | Markdown            | react-markdown, remark-gfm, remark-math, rehype-katex             |
 | Diagrams            | Mermaid 11 (native SVG)                                           |
+| Charts              | ECharts 6, matplotlib via a sandboxed Python worker               |
 | Syntax highlighting | highlight.js                                                      |
-| Database            | better-sqlite3 (SQLite)                                           |
+| Database            | better-sqlite3 (SQLite) + sqlite-vec                              |
+| Embeddings          | @xenova/transformers (MiniLM)                                     |
 | AI backends         | LM Studio, Ollama, MTPLX, OpenRouter                              |
-| Visualizations      | matplotlib via a persistent python3 worker                        |
+| Multi-agent         | Python sidecar planner + Electron coordinator                     |
+| Sandboxing          | libkrun microVM, Seatbelt (`@anthropic-ai/sandbox-runtime`)       |
 | MCP                 | Model Context Protocol server manager, form and JSON config       |
 | Web search          | Brave Search API (optional MCP tool)                              |
 | PDF parsing         | pdf-parse                                                         |
@@ -243,15 +330,16 @@ The packaged app is written to `dist/Desktop Intelligence-<version>-arm64.dmg`.
 | -------------------- | ------------------------------------------------------ |
 | Layout, ChatArea     | IPC handlers                                           |
 | MessageBubble        | FileProcessorService, PDF to SQLite                    |
-| MarkdownRenderer     | RAGService, SQLite full-text retrieval                 |
+| MarkdownRenderer     | RAGService, sqlite-vec retrieval + reranker            |
 | MermaidBlock         | ChatService, SSE streaming to the renderer             |
 | MatplotlibBlock      | SystemPromptService, base prompt plus user prompt      |
+| EChartsBlock         | MultiAgentRunCoordinator, plans and runs workers       |
 | InputBar             | DatabaseService, chat history                          |
 | ModelStore (context) | SettingsStore, settings persistence                    |
-|                      | ModelConnectionManager, health polling                 |
+| AgentGraphCanvas     | ModelConnectionManager, health polling                 |
 |                      | LMSDaemonManager, `lms` CLI lifecycle                  |
 
-All heavy work runs in the Electron main process: PDF parsing, database writes, Python rendering, and LM Studio API calls. The renderer is presentational and communicates exclusively through typed IPC channels exposed via `contextBridge`.
+All heavy work runs in the Electron main process or a forked worker/sidecar: PDF parsing, database writes, Python rendering, embeddings, sandbox calls, and provider API calls. The renderer is presentational and communicates exclusively through typed IPC channels exposed via `contextBridge`. The Python sidecar never gets a shell or an MCP transport — Electron is the sole authority for tools, permissions and persistence.
 
 ---
 
@@ -277,4 +365,4 @@ Sentinel log lines to watch for:
 
 ---
 
-Version 3.2.91. Built with [Claude Code](https://claude.ai/claude-code).
+Version 3.4.145. Built with [Claude Code](https://claude.ai/claude-code).

@@ -20,11 +20,16 @@ Desktop Intelligence uses **LM Studio** as its AI backend.
 
 ### Software
 - **macOS 13 Ventura** or later
-- **Python 3** (for chart rendering) — check with `python3 --version`. Install via [python.org](https://www.python.org/downloads/macos/) or Homebrew if missing
-- **matplotlib + numpy + scipy** Python packages (for visualizations):
-  ```bash
-  pip3 install matplotlib numpy scipy
-  ```
+- **Node.js 20+** — only if you build from source (Step 4, Option B)
+
+**Python is optional.** The app has two chart paths: **ECharts**, which is built in and needs nothing installed, and **`matplotlib`**, which renders through a sandboxed Python worker. Install Python only if you want the `matplotlib` path:
+
+```bash
+python3 --version    # check
+pip3 install matplotlib numpy scipy
+```
+
+Charts, diagrams, math and SVG all render without Python. No other feature requires it.
 
 ---
 
@@ -69,6 +74,8 @@ You'll choose which model to use on first launch. Download it in LM Studio befor
 **Good options for 32 GB Macs:**
 - Any Qwen3 14B MLX model
 - Any DeepSeek-R1 distilled 7B–14B
+
+> **Running multi-agent runs?** Every role in an orchestrated run can use a different model — see the **Multi-Agent** tab in Step 6. A single 35B model is enough to start; separate models per role are an optimisation, not a requirement.
 
 **Download via UI:**
 
@@ -124,6 +131,8 @@ npm run dev
 npm run package
 ```
 
+After any native-module install, run `npx electron-builder install-app-deps` to rebuild the native dependencies against the Electron ABI. Test the packaged `.dmg`, not just `npm run dev` — native modules, asar paths and the VM SDK all behave differently in a packaged build.
+
 ---
 
 ## Step 5 — First Launch
@@ -151,6 +160,21 @@ Click **⚙️** in the bottom-left of the sidebar to open the full-screen Setti
 
 ![Model settings](app_images/settings_screen_model_selection_and_context_length.png)
 
+The panel has **ten tabs**. Everything after **Provider** is optional, and the two that can act on your machine — **File System Access** and **Shell Tooling** — are off until you enable them.
+
+| Tab | What it controls |
+|-----|------------------|
+| **Provider** | Backend, model, context length, generation parameters, system prompt |
+| **Web Search** | Brave Search or Exa: API keys, toggles, Exa spend tracking |
+| **MCP Servers** | External Model Context Protocol servers, added by form or JSON |
+| **File System Access** | Folders the model may read or edit, and what it may do there |
+| **Shell Tooling** | Sandboxed shell: isolation, approval mode, network, resources |
+| **Skills** | Installed `SKILL.md` packages, their risk tier and trust state |
+| **RAG** | Document ingestion, chunking and retrieval settings |
+| **Multi-Agent** | Which model plays each role in an orchestrated run |
+| **Debug** | Observability tracing and log capture |
+| **About** | Version and build information |
+
 ### Context Length
 
 Controls how much conversation history the model can see. The default is 32K tokens, comfortable for most use.
@@ -172,7 +196,7 @@ Fine-tune how the model generates text:
 | **Temperature** | 0.7 | Higher = more creative, lower = more deterministic |
 | **Top P** | 0.95 | Nucleus sampling — lower focuses on most likely tokens |
 | **Max Output Tokens** | 16 384 | Cap on response length per message |
-| **Repeat Penalty** | 1.1 | Penalises repetitive output |
+| **Repeat Penalty** | 1.1 | Penalises repetitive output (LM Studio only) |
 
 ### System Prompt
 
@@ -180,13 +204,17 @@ Enter a custom system prompt to give the model persistent instructions — a per
 
 ### Applying Changes
 
-Click **Reload Model** after making any changes. This takes 30–60 seconds. All settings are saved automatically and applied on every future launch.
+Most settings apply **instantly** — sampling parameters, keys and URLs take effect on the next message, with no reload. Only context length, GPU offload and the LM Studio model itself require a **Reload Model**, which takes 30–60 seconds. Provider changes need an app restart. Settings are saved automatically and applied on every future launch.
 
 ---
 
 ## Step 7 — Enable Web Search (Optional)
 
-Real-time web search is powered by the **Brave Search API** (free tier: 2 000 queries/month).
+Real-time web search runs as a built-in MCP tool, configured from the **Web Search** tab. Two providers are supported.
+
+### Brave Search
+
+Free tier: 2 000 queries/month.
 
 1. Sign up at [brave.com/search/api](https://brave.com/search/api/) and copy your API key
 2. Click **⚙️** in the sidebar → **Web Search** tab
@@ -195,7 +223,54 @@ Real-time web search is powered by the **Brave Search API** (free tier: 2 000 qu
 
    ![Brave Search MCP settings](app_images/settings_screen_brave_search_mcp_api_key_and_toggle.png)
 
-Once enabled, the app will automatically perform a search before answering time-sensitive questions (current prices, recent news, live data). For knowledge questions and coding help, search is skipped.
+### Exa
+
+An alternative provider with semantic search. Paste an Exa API key in the same tab. Exa has no balance API for a normal key, so the **Usage** section shows spend recorded locally by the app on this machine, plus an optional estimate derived from a starting credit you enter yourself — always labelled as an estimate. The dashboard link in that section opens Exa's own billing page.
+
+Once either provider is enabled, the app performs a targeted search before answering time-sensitive questions (current prices, recent news, live data). For knowledge questions and coding help, search is skipped.
+
+---
+
+## Step 8 — Optional Capabilities
+
+The features below are what separate Desktop Intelligence from a plain chat client. Each is off by default and configured from the tab named.
+
+### File System Access — **File System Access** tab
+
+The model can read and edit files, but only inside folders you explicitly grant, one request per folder. A denial is final for that chat. Edits require a prior read of the file, every path is confined to the granted roots, and control files (git config, git hooks, Claude Code project settings) are never written by an agent.
+
+![Built-in file system access with per-folder grants](app_images/built_in_file_system_access.png)
+
+> **No undo in single chat.** In a single conversation, file edits are not journaled — there is no revert. Multi-agent worker edits *are* journaled. Shell changes are journaled and revertible either way.
+
+### Shell Tooling — **Shell Tooling** tab
+
+Off by default. When enabled, the model runs commands inside an isolated environment rather than directly on your Mac.
+
+- **Isolation** — a libkrun microVM (default) or Seatbelt (runs directly on the Mac, weaker boundary).
+- **Approval** — ask every command, ask unless safe, or run without asking in the VM. The last option is refused outside the VM and falls back to asking; it never silently runs.
+- **Network** — none by default. Registries, custom hosts, or public internet must be granted explicitly.
+- **Apply gate** — changes are staged in the guest and applied back only if they stay under the configured limits on files deleted, percentage changed and total changed. Anything refused surfaces a banner, and the result reports per-path whether it reached disk.
+
+![Sandboxed shell settings: isolation, approval and network](app_images/sandboxed_shell_settings.png)
+
+Git writes (`commit`, `add`, `checkout`, …) are refused inside the sandbox whatever the mode; `.git` is mounted read-only. Commits are made on the host by a separate service — exact paths only, never push.
+
+### Skills — **Skills** tab
+
+Skills are reusable instruction packages in the `SKILL.md` format: YAML frontmatter plus a Markdown body. A skill can trigger from a slash command (`/name`), automatically, or at the model's discretion. Every skill is screened before it runs, and is assigned a risk tier and a trust state; serious checks force review. Only skills whose required tools are offered in the current turn appear in the prompt's skill index.
+
+![Skills settings with trust and risk tiers](app_images/skills_settings.png)
+
+### Multi-Agent — **Multi-Agent** tab
+
+A planner decomposes the request into a dependency graph, workers run in parallel as dependencies pass, a reflection gate scores each output, and a synthesizer writes the final answer. Each role — orchestrator, worker, reflection, synthesizer — can be pinned to a different model, or left following the active model.
+
+![Multi-agent run shown as a dependency graph](app_images/multi_agent_sample_graph_view.png)
+
+### Observability — **Debug** tab
+
+Off by default. When enabled, every conversation gets a trace containing the raw system prompt, retrieved RAG context, thinking blocks, tool calls and results, and the final answer. Multi-agent runs get a folder with the exact request and raw response of every model call plus a `run.md` summary. API keys and MCP credentials are stripped.
 
 ---
 
@@ -218,15 +293,30 @@ Once enabled, the app will automatically perform a search before answering time-
 
 ### Charts don't render
 
+ECharts charts need nothing installed. Only `matplotlib` charts need Python:
+
 - Verify Python 3 is installed: `python3 --version`
 - Install required packages: `pip3 install matplotlib numpy scipy`
 - Charts require `python3` to be on your system PATH
+
+If Python is missing, ask for an ECharts chart instead — it renders natively.
+
+### The shell won't start
+
+- The shell is **off by default** — enable it in **Shell Tooling**
+- The VM backend needs a first-run setup that takes a minute; the status panel in that tab reports progress
+- The dev build and the installed app share `~/.di-vm` but use different data folders, so whichever initialises second is refused. Use one or the other, or remove `~/.di-vm` and re-initialise
+- `Run without asking in the VM` is unavailable when isolation is set to `Run directly on the Mac` — that is deliberate
 
 ### "Context window exceeded" error in chat
 
 - Use the **Compact** button in the top bar to summarise the conversation and free context space without losing the thread — the button activates once 5 000+ tokens are in use
 - Alternatively, open settings (⚙️) and increase the context length, or start a new chat
 - Long conversations accumulate history — the sliding window trims the oldest messages but very long thinking-mode sessions can still overflow
+
+### A tool call is waiting for approval
+
+The human-in-the-loop popup appears inline in the chat. Approve, deny, or allow that server for the rest of the session. Per-server defaults live under **MCP Servers**; a chat-level toggle in the toolbar can require approval for every call in the current conversation, or bypass it entirely.
 
 ### PDF attachment doesn't seem to work
 
@@ -241,4 +331,4 @@ To update to a new version, simply replace the app in your Applications folder w
 
 ---
 
-*Last updated: 2026-04-14 — v2.0.0-beta-7*
+*Last updated: 2026-12-03 — v3.4.145*

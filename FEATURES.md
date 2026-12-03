@@ -178,9 +178,9 @@ LASSO regression paths, K-Nearest Neighbours decision boundaries, SGD convergenc
 
 ## Settings Panel
 
-Click ⚙️ in the sidebar to open the full-screen settings panel. Two tabs:
+Click ⚙️ in the sidebar to open the full-screen settings panel. Tabs: **Provider**, **Web Search**, **MCP Servers**, **File System Access**, **Shell Tooling**, **Skills**, **RAG**, **Multi-Agent**, **Debug**, **About**.
 
-### Model Tab
+### Provider Tab
 
 **Active Model**
 
@@ -308,9 +308,9 @@ Multi-agent workers can use the same seven file tools when file access is on and
 
 ---
 
-## Web Search (Brave Search MCP)
+## Web Search (Brave Search or Exa)
 
-Requires a free [Brave Search API key](https://brave.com/search/api/) configured in Settings → Web Search.
+Requires a free [Brave Search API key](https://brave.com/search/api/) or an [Exa](https://exa.ai/) key, configured in Settings → Web Search. The provider is selectable; the model-facing tool is `web_search` for both.
 
 - Real-time web search via the **Brave Search API** — fetches live results for time-sensitive queries
 - A **smart trigger heuristic** limits search to queries that genuinely need live data: explicit keywords (`search`, `latest`, `current`, `today`), time-sensitive domains (stock prices, weather, scores, crypto), and proper nouns paired with a recency signal. Knowledge questions, coding help, and PDF chats skip search entirely.
@@ -340,15 +340,90 @@ Requires a free [Brave Search API key](https://brave.com/search/api/) configured
 
 ---
 
+## Multi-Agent Orchestration
+
+Instead of a single chat turn, a task can be planned and run as a **dependency graph of agents**. Settings → **Multi-Agent**.
+
+- **Dependency-graph plans.** A planner model decomposes the request into steps with explicit `dependsOn` edges. A step starts as soon as its dependencies pass, up to the agent cap (**Max agents**, 1–8, default 4), so independent steps run in parallel. The planner gets one correction if it returns a pure chain.
+- **Four model roles:** orchestrator, worker, reflection and synthesizer (config keys `planner`, `worker`, `judge`, `synthesizer`). Each can be a different model; Settings shows "Models the next run will use".
+- **Reflection is a real gate.** The reviewer sees tool evidence (excerpts around each cited quote, or full results) and a rubric, and returns specific issues that feed the retry. Empty, very short or refusal-only answers fail without a model call. An unusable verdict is "gate unavailable" — a failure, never a pass.
+- **Budget.** A USD budget cap per run, plus an auto follow-up threshold.
+- **Sidecar/coordinator split.** A sandboxed Python sidecar plans and emits `AgentEvent`s; Electron remains the sole authority for tools, permissions, persistence and UI. Every run ends with exactly one terminal event (`task_complete` / `task_failed`), synthesised in the coordinator if the sidecar dies.
+- **Views.** A dependency **graph** with per-node status, a **list** view with evidence, a **Gantt** timeline, a **plan editor**, and a **claims drawer**. Keyboard navigation (`j` / `k`) between agents.
+- **File access in runs.** Workers use the same file tools; each step may edit only the files its plan step declared, with per-agent read records so no update is lost. Every change is journaled and revertible from the run's **Files changed** panel.
+
+![Multi-agent run shown as a dependency graph](app_images/multi_agent_sample_graph_view.png)
+
+![Multi-agent run shown as a step list](app_images/multi_agent_sample_list_view.png)
+
+---
+
+## Sandboxed Shell
+
+Off by default. Settings → **Shell Tooling**. When enabled, the model runs commands in an isolated environment rather than directly on your Mac.
+
+- **Backends:** a libkrun **microVM** (the default) or a **Seatbelt** sandbox (run directly on this Mac).
+- **Approval:** *Ask every command*, *Ask unless safe*, or *Run without asking in the VM* — the last is refused outside the VM and falls back to asking, so it never silently runs.
+- **Network:** `none`, `registries`, `custom` host allow-list, or `public`.
+- **Resources:** CPUs, memory, timeout, max background jobs, and optional interactive terminals (PTY).
+- **Staging and apply-back:** each granted root is copied into the guest, commands run against the copy, and changes are applied back through an apply gate (limits on files deleted, percent changed, total changed). Every result reports `reachedDisk` per changed path; anything not saved puts a banner on the first line, and a refused or failed change is a tool error.
+- **Git safety:** git writes are refused before they run, the VM mounts each copy's `.git` read-only, and apply never writes inside a `.git`. Commits are made on the host by a dedicated service — hooks, fsmonitor and filters off, exact paths only, never push.
+- **Revert.** Shell changes are journaled and revertible ("Changes made by commands"). Single-chat `fs_edit` / `fs_write` are not journaled — a known limitation.
+
+![Sandboxed shell settings: isolation, approval and network](app_images/sandboxed_shell_settings.png)
+
+![A sandboxed shell tool call shown inline in chat](app_images/sandboxed_shell_access_tool_call.png)
+
+---
+
+## Skills
+
+Reusable, packaged instructions in the `SKILL.md` format: YAML frontmatter plus a Markdown body. Settings → **Skills**.
+
+- **Triggers:** a slash command (`/name`), automatic, or model-selected.
+- **Screening before use.** A three-layer screener (`rules`, `jev`, `llm`) assigns a risk tier (`builtin`, `low`, `moderate`, `elevated`, `high`, `review`, `unscanned`) and a trust state (`quarantined`, `ready`, `override`). Serious checks — overriding instructions, exfiltration, credential access, remote code, concealment, remote rendering, trigger-dependent behaviour — force review.
+- **Scoped to the turn.** Only skills whose required tools are offered in the current turn appear in the prompt's skills index.
+- **Build and import.** Skills can be authored in-app or imported; the builder runs the same screener before a skill becomes ready.
+
+![Skills settings with trust and risk tiers](app_images/skills_settings.png)
+
+---
+
+## Built-in File System Access
+
+The model can read and edit files, but only in folders you allow. Settings → **File System Access**.
+
+- **Explicit grants only.** Add a folder in Settings (read-only or read & write), or let the model call `fs_request_access` with one folder and a reason. A denial is remembered for the chat. The home folder, `/`, system folders, credential paths and DI's own data folder are never allowed.
+- **Tools:** `fs_list`, `fs_glob`, `fs_grep`, `fs_read` (numbered lines), `fs_edit` (exact-string replace, must read first), `fs_write`.
+- **Read-before-edit and path confinement.** An edit on a file that was not read is refused; every path is resolved and confined to the granted roots; control files (git config, git hooks, Claude Code project settings) are never written by an agent.
+- **Sandboxed worker.** All file operations run in a forked worker under the tool sandbox (macOS Seatbelt). If the sandbox is not running, no file tools are offered.
+- **In the chat:** each call is a row (Read app.ts · lines 1–200, Edited app.ts · +3 −1); edits expand to their diff.
+
+![Built-in file system access with per-folder grants](app_images/built_in_file_system_access.png)
+
+---
+
+## Web Search Providers
+
+Two providers, selected in Settings → **Web Search**: **Brave Search** and **Exa** (with search type, content mode, freshness, result count and a per-device spend estimate). The model-facing tool is `web_search` for both.
+
+---
+
+## Stock Tools
+
+`get_ticker_price` and `get_stock_chart` are built-in tools, available to single chat and to multi-agent workers. `get_ticker_price` returns price, open/high/low, volume, % change and market cap as readable text; `get_stock_chart` renders an interactive chart.
+
+---
+
 ## Planned / Roadmap
 
 Features that are designed but not yet implemented:
 
 - [ ] Multi-document RAG (multiple PDFs in the same chat)
-- [ ] Conversation export (PDF / Markdown)
+- [ ] Conversation export to Markdown (PDF export is implemented)
 - [ ] Web search results with inline source citations
-- [ ] Keyboard shortcuts (Cmd+K for new chat, etc.)
+- [ ] Global keyboard shortcuts (Cmd+K for new chat, etc.)
 
 ---
 
-_Last updated: 2026-05-29_
+_Last updated: 2026-12-03 — v3.4.145_

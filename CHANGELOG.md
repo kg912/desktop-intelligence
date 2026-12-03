@@ -4,6 +4,93 @@ All notable changes to Desktop Intelligence are documented here.
 
 ---
 
+## [3.4.145] — 2026-12-03
+
+Documentation release. No runtime changes.
+
+- **INSTALLATION.md rewritten** for the 3.4 feature set: the Settings panel is now
+  documented as the ten tabs it actually has (Provider, Web Search, MCP Servers, File
+  System Access, Shell Tooling, Skills, RAG, Multi-Agent, Debug, About) instead of the
+  two-tab layout of 2.0. New Step 8 covers file system access, shell tooling, skills,
+  multi-agent and observability — each off by default and pointed at the tab that
+  enables it. Prerequisites now mark Python as optional (ECharts is built in;
+  `matplotlib` is the only path that needs it), the stale "Reload Model after any
+  change" instruction is replaced with the actual instant/reload/restart split, and
+  Exa is documented alongside Brave. Troubleshooting gains shell-startup and
+  tool-approval entries.
+- **README.md** version footer bumped.
+- **FEATURES.md** version footer bumped.
+- Screenshot `sanboxed_shell_settings.png` renamed to
+  `sandboxed_shell_settings.png`; all doc references updated.
+
+---
+
+## [3.4.144] — 2026-12-03
+
+Consolidated release covering the 3.1 → 3.4 line (2026-10-03 → 2026-12-03). The
+`3.0.0-beta-81` entry below is the last per-build record; this section summarises the
+feature work shipped since then.
+
+### Multi-agent orchestration
+- Plans are a dependency graph (`dependsOn`): a step starts as soon as its
+  dependencies pass, up to the agent cap. The planner gets one correction if it
+  returns a pure chain.
+- Reflection is a real gate. The reviewer sees tool evidence and a rubric; empty,
+  very short or refusal-only answers fail without a model call, and an unusable
+  verdict is "gate unavailable" — a failure, never a pass.
+- Per-run views: graph, list, Gantt, plan editor and claims drawer.
+
+![Multi-agent graph view](app_images/multi_agent_sample_graph_view.png)
+![Multi-agent list view](app_images/multi_agent_sample_list_view.png)
+
+### Agent shell (sandboxed)
+- Off by default. Two backends: a libkrun microVM (default) and Seatbelt on this Mac.
+- Approval modes (`ask`, `ask-unless-safe`, `auto-in-sandbox`), a network policy,
+  CPU/memory limits, timeouts, background jobs and interactive terminals (PTY).
+- Git writes are refused inside the sandbox; commits are made on the host by
+  `GitCommitService` (never push). Changes are applied back through an apply gate and
+  every result reports `reachedDisk`.
+
+![Sandboxed shell settings](app_images/sandboxed_shell_settings.png)
+![Sandboxed shell tool call](app_images/sandboxed_shell_access_tool_call.png)
+
+### Built-in file system access
+- Seven file tools (`fs_request_access`, `fs_list`, `fs_glob`, `fs_grep`, `fs_read`,
+  `fs_edit`, `fs_write`) confined to granted folders.
+- Read-before-edit ledger, a path policy that never writes control files, and a change
+  journal with pre-image blobs (14-day retention).
+
+![Built-in file system access](app_images/built_in_file_system_access.png)
+
+### Skills framework
+- `SKILL.md` format (YAML frontmatter + markdown body), a three-layer screener
+  (`rules` / `jev` / `llm`), risk tiers and trust states, and slash / auto / model
+  triggers.
+
+![Skills settings](app_images/skills_settings.png)
+
+### RAG v2
+- Vectors moved to a `chunks_vec` sqlite-vec virtual table in the same better-sqlite3
+  database. The old hnswlib `VectorStoreService` is dead code and is not used.
+
+### Provider settings
+- One Provider tab. Saves take one path per field class (instant / reload / restart)
+  via `shared/restartRequirements.ts`; `samplingPayload` builds every sampling field
+  of the request body.
+
+### Chat renderer
+- Flat, windowed chat rows with a per-chat height cache and a single scroll writer;
+  collapsed bodies are not in the DOM; motion runs through WAAPI.
+
+### Search & tools
+- Exa added as a web-search provider alongside Brave; `get_ticker_price` and
+  `get_stock_chart` are available to workers.
+
+### Other
+- Matplotlib charts render in a dark style that matches the app palette.
+
+---
+
 ## [3.0.0-beta-81] — 2026-10-03
 
 ### Multi-agent observability (specs/multi-agent-observability.md)

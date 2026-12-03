@@ -523,4 +523,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-02 | Version: 3.4.144 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-03 | Version: 3.4.145 | Maintained by: the agent — update this on every session*
