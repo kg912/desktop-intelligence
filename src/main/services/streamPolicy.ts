@@ -30,11 +30,15 @@ export type StreamAction =
   | { kind: 'tools' }
   | { kind: 'continue' }
   | { kind: 'retry' }
+  /** H4: an agent turn's stream failed after content started; send the same request again, partial text cleared. */
+  | { kind: 'retry_mid' }
   | { kind: 'stopped' }
   | { kind: 'surface'; reason: EndReason; notice: string }
 
 /** Pre-first-byte failures are retried this many times (so at most MAX_RETRIES + 1 attempts). */
 export const MAX_RETRIES = 2
+/** Mid-stream failures retried per agent turn (specs/agent-harness-reliability.md 5.3). */
+export const MAX_MID_STREAM_RETRIES = 2
 /** Automatic continuations after finish_reason "length" per turn. */
 export const MAX_CONTINUATIONS = 1
 /** No data frame for this long before the first one → the request has stalled (local prefill can be slow). */
@@ -59,7 +63,7 @@ export function emptyOutcome(): StreamOutcome {
   return { finishReason: null, sawTerminator: false, error: null, transportError: null, abortSource: null, contentStarted: false, hasContent: false, toolCalls: 0 }
 }
 
-export function decideStreamEnd(o: StreamOutcome, ctx: { retries: number; continuations: number }): StreamAction {
+export function decideStreamEnd(o: StreamOutcome, ctx: { retries: number; continuations: number; agentTurn?: boolean; midRetries?: number }): StreamAction {
   if (o.abortSource === 'user') return { kind: 'stopped' }
   if (o.abortSource === 'tool') return { kind: 'tools' }
   if (o.abortSource === 'repetition')
@@ -69,6 +73,8 @@ export function decideStreamEnd(o: StreamOutcome, ctx: { retries: number; contin
   const dropped = !o.sawTerminator && !failure
   if (failure || dropped) {
     if (!o.contentStarted && ctx.retries < MAX_RETRIES) return { kind: 'retry' }
+    // A failed request's tool calls never ran (tools run after the stream ends), so replaying it is safe.
+    if (o.contentStarted && ctx.agentTurn && (ctx.midRetries ?? 0) < MAX_MID_STREAM_RETRIES && !(o.error && CONTEXT_RE.test(o.error))) return { kind: 'retry_mid' }
     if (o.abortSource === 'stall')
       return { kind: 'surface', reason: 'stall', notice: o.contentStarted ? 'The model stopped responding mid-answer. The partial answer is kept; you can retry.' : 'The model did not respond. You can retry.' }
     if (o.error) return { kind: 'surface', reason: 'error', notice: `The provider reported an error: ${o.error}` }

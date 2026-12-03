@@ -1659,6 +1659,7 @@ export class ChatService {
     let notice: string | undefined;
     let retries = 0;
     let continuations = 0;
+    let midRetries = 0;
     let toolRounds = 0;          // tool-executing iterations, all tools together (MAX_TOOL_ROUNDS)
     let blockedRepeats = 0;      // identical calls refused (MAX_IDENTICAL_CALLS)
     let capHit = false;          // the step cap or repeat guard forced the final answer
@@ -2685,9 +2686,17 @@ export class ChatService {
         outcome.toolCalls = pendingToolCalls.size;
         // Tools were stripped for the final answer: a model that still says "tool_calls" has given its last reply.
         if (forceFinalAnswer && outcome.finishReason === "tool_calls") outcome.finishReason = "stop";
-        const action = decideStreamEnd(outcome, { retries, continuations });
+        const action = decideStreamEnd(outcome, { retries, continuations, agentTurn, midRetries });
         if (DEBUG) console.log(`[Debug][ChatService][Policy] outcome=${JSON.stringify(outcome)} action=${JSON.stringify(action)}`);
         if (action.kind === "retry" && await retryBeforeFirstByte()) continue;
+        if (action.kind === "retry_mid") {
+          midRetries++;
+          console.warn(`[ChatService] ${label}: stream failed mid-answer, sending the request again (${midRetries}/2)`);
+          send(IPC_CHANNELS.CHAT_STREAM_CHUNK, "\x00RESET\x00"); // the renderer drops this request's partial text
+          await new Promise((r) => setTimeout(r, backoffMs(midRetries - 1)));
+          if (signal.aborted) throw abortError();
+          continue;
+        }
         if (action.kind === "surface" || action.kind === "retry") {
           endReason = action.kind === "surface" ? action.reason : "error";
           notice = action.kind === "surface" ? action.notice : `${label}: the request failed. You can retry.`;

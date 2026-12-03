@@ -60,4 +60,20 @@ describe('useChat transcript', () => {
     expect(completedMessages.value.filter((m) => m.role === 'assistant')).toHaveLength(1)
     expect(completedMessages.value.at(-1)!.transcript).toEqual(T)
   })
+
+  it('the reset sentinel drops only the text streamed since the last tool started (H4 mid-stream retry)', async () => {
+    const hook = renderHook(() => useChat({ chatId: 'chat-1' }))
+    await act(async () => { await hook.result.current.sendMessage('read a.md') })
+    act(() => handlers.chunk('Reading it. '))
+    act(() => handlers.toolStart({ query: 'a.md', toolName: 'fs_read' }))
+    act(() => handlers.toolDone({ toolName: 'fs_read', results: [], formattedContent: 'A' }))
+    act(() => handlers.chunk('Half an ans'))
+    act(() => handlers.chunk('\x00RESET\x00'))
+    act(() => handlers.chunk('The file says A.'))
+    act(() => handlers.end({ ...STATS, transcript: T }))
+    const msg = completedMessages.value.at(-1)!
+    expect(api.saveMessage.mock.calls.at(-1)![3]).toBe('Reading it. The file says A.')
+    expect(msg.blocks!.map((b) => b.type)).toEqual(['answer', 'search', 'answer'])
+    expect(JSON.stringify(msg.blocks)).not.toContain('Half an ans')
+  })
 })

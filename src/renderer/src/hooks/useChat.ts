@@ -115,6 +115,8 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
 
   // Accumulates raw streamed answer text for DB persistence at stream-end.
   const streamingContentRef = useRef<string>("");
+  /** Content length when the turn's last non-text block (a tool row) was appended: the reset sentinel cuts back to it. */
+  const contentMarkRef = useRef<{ id: string | null; len: number }>({ id: null, len: 0 });
 
   // Mirrors the current assistant message's blocks array — updated in sync with
   // every block mutation so stream-end can read it without a setMessages round-trip.
@@ -165,6 +167,7 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
 
   /** Append a new block to the current assistant turn. */
   const appendBlock = useCallback((block: MessageBlock) => {
+    contentMarkRef.current = { id: assistantIdRef.current, len: streamingContentRef.current.length };
     currentBlocksRef.current = [...currentBlocksRef.current, block];
     streamingBlocks.value = currentBlocksRef.current;
     const cur = streamingMessage.value;
@@ -343,15 +346,20 @@ export function useChat({ chatId = null, onChatCreated }: UseChatOptions = {}) {
       // sentence ("Now let me pull the data...") already reached us before hasOpenToolCallTag
       // could suppress it. Reset both buffers so that stub is erased before the
       // real answer starts streaming on the next loop iteration.
+      // Also sent before a mid-stream retry on an agent turn (specs/agent-harness-reliability.md 5.3). Either way only
+      // the text since the last tool row is dropped: earlier rounds' text and tool rows stay.
       if (chunk === '\x00RESET\x00') {
-        streamingContentRef.current = '';
+        const mark = contentMarkRef.current.id === assistantIdRef.current ? contentMarkRef.current.len : 0;
+        streamingContentRef.current = streamingContentRef.current.slice(0, mark);
         chunkBufferRef.current = '';
-        currentBlocksRef.current = [];
+        let keep = currentBlocksRef.current.length;
+        while (keep > 0 && (currentBlocksRef.current[keep - 1].type === 'answer' || currentBlocksRef.current[keep - 1].type === 'thinking')) keep--;
+        currentBlocksRef.current = currentBlocksRef.current.slice(0, keep);
         activeBlockIdRef.current = null;
         inThinkBlockRef.current = false;
         hasSeenOpenThinkRef.current = false;
         hasSeenCloseThinkRef.current = false;
-        streamingBlocks.value = [];
+        commitBlocksToState();
         if (DEBUG) console.log('[Debug][useChat][StreamReset] received DSML strip reset sentinel — clearing streaming buffers');
         return;
       }

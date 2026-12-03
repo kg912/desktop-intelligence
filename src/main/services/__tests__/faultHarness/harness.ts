@@ -176,10 +176,12 @@ async function createHarness() {
     let text = ''
     let answer = ''
     let inThink = false
+    // The renderer's reset drops what streamed since the last tool start (that request's partial text).
+    let mark = { text: 0, answer: 0 }
     for (const e of wc.events) {
-      if (e.channel === 'chat:streamToolStart') inThink = false
+      if (e.channel === 'chat:streamToolStart') { inThink = false; mark = { text: text.length, answer: answer.length } }
       if (e.channel !== 'chat:streamChunk') continue
-      if (e.data === '\x00RESET\x00') { text = ''; answer = ''; inThink = false; continue }
+      if (e.data === '\x00RESET\x00') { text = text.slice(0, mark.text); answer = answer.slice(0, mark.answer); inThink = false; continue }
       text += String(e.data)
       for (const part of String(e.data).split(/(<think>|<\/think>)/)) {
         if (part === '<think>') inThink = true
