@@ -55,12 +55,13 @@ import { fsToolService, projectContextFiles } from "./fs/fsAccessInstance";
 import { projectContextPart } from "./fs/ProjectContextService";
 import { sanitizeAgentToolsSettings } from "../../shared/agentTools";
 import type { AppSettings } from "./SettingsStore";
-import { FS_TOOL_NAMES, fileAccessSystemPart } from "./fs/fsToolSchemas";
+import { FS_TOOL_NAMES, FS_WRITE_TOOL_NAMES, fileAccessSystemPart } from "./fs/fsToolSchemas";
 import { FsToolError, MAX_FETCH_CALLS_PER_AGENT } from "./fs/FsToolService";
 import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_NAME, WebFetchError, webFetch } from "./web/WebFetchService";
 import { randomUUID } from "crypto";
 import { shellTools } from "./shell/shellInstance";
-import { compactMessages, contextWindowFor } from "./contextPolicy";
+import { compactMessages, contextWindowFor, isChatStub } from "./contextPolicy";
+import { NO_PROGRESS_LINE, RepeatMemory, nextIdle, roundIsNew } from "./progressGuard";
 import { turnTranscript } from "./turnTranscript";
 import { SHELL_TOOL_NAMES, fsSchemasWithShell } from "./shell/shellTools";
 
@@ -1664,6 +1665,10 @@ export class ChatService {
     let blockedRepeats = 0;      // identical calls refused (MAX_IDENTICAL_CALLS)
     let capHit = false;          // the step cap or repeat guard forced the final answer
     const callCounts = new Map<string, number>();
+    // H7 (5.5): agent turns' repeat memory (cleared by a successful write) and no-progress count.
+    const repeatMemory = new RepeatMemory();
+    let idleRounds = 0;
+    let noProgressPause = false;
     let dropStreamOptions = false;
     let promptReported = false;
     let generationMs = 0;        // request time, without tool execution (I9 tokens/s)
@@ -2785,6 +2790,9 @@ export class ChatService {
               type: "function" as const,
               function: { name: q.name, arguments: q.invalid ? "{}" : q.argsRaw },
             }));
+            const roundStart = currentMessages.length;
+            const staleIds = new Set<string>(); // refused repeats: never new
+            let roundWrote = false;
             currentMessages = [
               ...currentMessages,
               {
@@ -2831,11 +2839,20 @@ export class ChatService {
                 currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: `The arguments for ${toolName} were not valid JSON, so the tool was not run. Call it again with a JSON object.` } as { role: string; content: string }];
                 continue;
               }
+              // H7: on agent turns an identical call runs at most twice until a write clears the memory; shell and job
+              // tools are never refused, and refusals do not cap the turn (the no-progress detector bounds it).
+              if (agentTurn) {
+                if (repeatMemory.refuse(toolName, argsRaw)) {
+                  staleIds.add(id);
+                  currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: `You already called ${toolName} with these exact arguments twice since the last change. Use the earlier result, or change approach.` } as { role: string; content: string }];
+                  continue;
+                }
+              }
               // The same call with the same arguments runs at most MAX_IDENTICAL_CALLS times per turn (T08, I8).
               const signature = `${toolName}:${argsRaw}`;
               const seen = (callCounts.get(signature) ?? 0) + 1;
               callCounts.set(signature, seen);
-              if (seen > MAX_IDENTICAL_CALLS) {
+              if (!agentTurn && seen > MAX_IDENTICAL_CALLS) {
                 blockedRepeats++;
                 currentMessages = [...currentMessages, { role: "tool", tool_call_id: id, content: `You already called ${toolName} with these exact arguments ${seen - 1} times this turn. Use the earlier result and write your answer.` } as { role: string; content: string }];
                 continue;
@@ -3024,6 +3041,7 @@ export class ChatService {
                   }
                   const fsOut = await executeFsTool(toolName, fsArgs, payload.chatId ?? "", getToolResultLimit(), fsTurn);
                   if (fsOut.capped) searchLoopCount = MAX_SEARCH_LOOPS;
+                  else if (FS_WRITE_TOOL_NAMES.has(toolName)) roundWrote = true; // it did not throw: the write was made
                   toolResult = fsOut.text;
                   send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, {
                     query: uiLabel,
@@ -3043,6 +3061,7 @@ export class ChatService {
                   }
                   const shellOut = await this.runShellTool(toolName, shellArgs, payload.chatId ?? "", id, getToolResultLimit(), send);
                   toolResult = shellOut.text;
+                  if ((toolName === "git_commit" && shellOut.ok && !shellOut.isError) || shellOut.run?.reachedDisk.some((r) => r.paths.some((x) => x.outcome === "saved"))) roundWrote = true;
                   send(IPC_CHANNELS.CHAT_STREAM_TOOL_DONE, { query: uiLabel, toolName, results: [], formattedContent: toolResult, toolArgs: shellArgs, callId: id, shellIsolation: shellTools.isolationOf(payload.chatId ?? ""), ...(shellOut.isError ? { isError: true } : {}), ...(shellOut.run?.reachedDisk.length ? { reachedDisk: shellOut.run.reachedDisk } : {}) });
                 } else if (isFetch) {
                   // ── web_fetch (SSRF-checked, main process) ────────────────
@@ -3146,8 +3165,30 @@ export class ChatService {
               }
             }
 
+            if (agentTurn) {
+              if (roundWrote) repeatMemory.clear();
+              // H7: exact comparison against the results the request already shows in full (stubs do not count).
+              const shown = currentMessages.slice(0, roundStart).filter((m) => m.role === "tool" && typeof m.content === "string" && !isChatStub(m.content)).map((m) => m.content as string);
+              const results = currentMessages.slice(roundStart + 1).filter((m) => m.role === "tool")
+                .map((m) => ({ text: String(m.content), stale: staleIds.has(String((m as { tool_call_id?: string }).tool_call_id)) }));
+              const step = nextIdle(idleRounds, roundIsNew(shown, results, roundWrote));
+              idleRounds = step.idle;
+              if (step.action === "note" && currentMessages.at(-1)?.role === "tool") {
+                const last = currentMessages.at(-1)!;
+                currentMessages = [...currentMessages.slice(0, -1), { ...last, content: `${String(last.content)}\n${NO_PROGRESS_LINE}` }];
+              }
+              if (step.action === "pause") noProgressPause = true;
+            }
             toolRounds++;
             if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds);
+            if (noProgressPause) {
+              // H6: a pause, not a forced answer: the turn ends here and Continue picks it up.
+              this._obsCapture({ type: "no_progress", payload: { rounds: idleRounds, round: toolRounds }, ts: Date.now() });
+              endReason = "no_progress";
+              notice = `Paused: the last ${idleRounds} rounds returned nothing new.`;
+              lastStreamBuffer = streamBuffer;
+              break;
+            }
             // Only web search counts toward MAX_SEARCH_LOOPS; MAX_TOOL_ROUNDS bounds every tool together.
             const hadBraveCall = queries.some(
               (q) => isWebSearchToolName(q.name),

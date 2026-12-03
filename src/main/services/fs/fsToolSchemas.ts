@@ -103,3 +103,6 @@ export function fileAccessSystemPart(grants: FsGrant[]): string {
     '- A file tool error (not found, not unique, changed since read) is recoverable: fix the call and retry. A denial is final for this chat.',
   ].join('\n')
 }
+
+/** File tools that change a file when they succeed (the repeat memory is cleared by one: specs/agent-harness-reliability.md 5.5). */
+export const FS_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(['fs_edit', 'fs_write'])

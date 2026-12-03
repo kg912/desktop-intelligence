@@ -26,7 +26,7 @@ export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 's
   return {
     schemas: (): LMStudioTool[] => toWorkerShellSchemas(d.tools.schemas('worker')),
     /** v3 V14: only a denial is "not approved"; a refusal, a failure or changes not saved go back as a tool error. */
-    async call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string; isError?: true }> {
+    async call(toolName: string, args: Record<string, unknown>, ctx: WorkerShellCallContext): Promise<{ approved: boolean; text: string; isError?: true; wrote?: true }> {
       try {
         d.authorize(ctx)
       } catch (e) {
@@ -43,7 +43,9 @@ export function createWorkerShellBridge(d: { tools: Pick<ShellTools, 'call' | 's
         reachedDisk: r.run?.reachedDisk ?? [], ...(r.isError || !r.ok ? { isError: true } : {}),
       })
       if (r.denied) return { approved: false, text: r.text }
-      return !r.ok || r.isError ? { approved: true, text: r.text, isError: true } : { approved: true, text: r.text }
+      // H7: changes that reached the folder count as progress for the sidecar's no-progress detector.
+      const wrote = r.run?.reachedDisk.some((root) => root.paths.some((p) => p.outcome === 'saved')) ? { wrote: true as const } : {}
+      return !r.ok || r.isError ? { approved: true, text: r.text, isError: true, ...wrote } : { approved: true, text: r.text, ...wrote }
     },
   }
 }

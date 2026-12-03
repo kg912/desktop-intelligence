@@ -53,6 +53,54 @@ OPENROUTER_BASE_URL = os.environ.get("DI_OPENROUTER_BASE_URL", "https://openrout
 # Sent as the last message of a finite run's forced wrap-up round (tools disabled).
 TOOL_BUDGET_USED = "Tool budget used. Write your findings from the results above. No more tool calls."
 NO_ANSWER_NUDGE = "Your last reply contained no answer. Write your findings as plain text, not as a tool call."
+NO_PROGRESS_WRAP = "No progress in the last 6 rounds. Write your findings from the results above, and say what is still missing. No more tool calls."
+
+# H7 (specs/agent-harness-reliability.md 5.5): the repeat guard and no-progress detector; twin of progressGuard.ts.
+MAX_IDENTICAL = 2
+NO_PROGRESS_NOTE_AFTER = 3
+NO_PROGRESS_STOP_AFTER = 6
+NO_PROGRESS_LINE = ("[no progress: the last 3 rounds returned only results already shown above and changed nothing; "
+                    "try a different approach, or write your answer]")
+REPEAT_EXEMPT = {"bash", "bash_output", "bash_kill", "pty_start", "pty_write", "pty_read", "pty_close"}
+
+
+class RepeatMemory:
+    """A call runs at most MAX_IDENTICAL times until a successful write clears the memory; shell and job tools never refused."""
+
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+
+    def refuse(self, tool: str, args: str) -> bool:
+        if tool in REPEAT_EXEMPT:
+            return False
+        key = f"{tool}:{args}"
+        self.counts[key] = self.counts.get(key, 0) + 1
+        return self.counts[key] > MAX_IDENTICAL
+
+    def clear(self) -> None:
+        self.counts.clear()
+
+
+def round_is_new(shown: list[str], results: list[tuple[str, bool]], wrote: bool) -> bool:
+    """results: (text, stale). Stale: a refused repeat or a re-read of text still shown. Exact comparison only."""
+    if wrote:
+        return True
+    seen = set(shown)
+    return any(not stale and text not in seen for text, stale in results)
+
+
+def next_idle(idle: int, is_new: bool) -> tuple[int, str]:
+    if is_new:
+        return 0, "none"
+    n = idle + 1
+    return n, "note" if n == NO_PROGRESS_NOTE_AFTER else "pause" if n >= NO_PROGRESS_STOP_AFTER else "none"
+
+
+def tool_body(content: Any) -> str:
+    """A worker tool message without its [callId: …] header (the header differs on every call)."""
+    text = str(content or "")
+    header = CALL_HEADER_RE.match(text)
+    return text[header.end():].lstrip("\n") if header else text
 # A reply that is only tool-call-shaped text (the model "calling" a tool in prose) is no answer.
 # ponytail: covers the common text formats (<tool_call>, <function=…>, [TOOL_CALLS], bare {"name": …} JSON); add a format when a model leaks a new one.
 TOOL_TEXT_RE = re.compile(r"<tool_call>.*?(?:</tool_call>|$)|<function[=\s].*?(?:</function>|$)|\[TOOL_CALLS\].*"
@@ -241,6 +289,8 @@ class HitlResponse(BaseModel):
     toolMs: int | None = Field(default=None, ge=0)
     # The tool ran and failed recoverably (a file tool error): `result` is its plain message, not evidence, not a denial.
     toolError: bool = False
+    # H7: a shell command's changes reached the folder: progress for the no-progress detector.
+    wrote: bool = False
 
 
 class BudgetReached(Exception):
@@ -2643,12 +2693,14 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
         no_answer_retried = False
         limit = tool_round_limit(run)
         _round = 0
+        repeats, idle, no_progress = RepeatMemory(), 0, False
+        raw: dict[str, str] = {}  # tool_call_id → the result as the tool returned it (the view adds per-call ids)
         try:
             while True:
                 # Spec B 7d: a step's own budget, once spent, forces its wrap-up round like the tool-round limit.
-                last_round = (limit is not None and _round >= limit - 1) or ("budgetUsd" in step and agent_cost >= step["budgetUsd"])
-                if last_round and messages[-1].get("content") not in (TOOL_BUDGET_USED, NO_ANSWER_NUDGE):
-                    messages.append({"role": "user", "content": TOOL_BUDGET_USED})
+                last_round = (limit is not None and _round >= limit - 1) or ("budgetUsd" in step and agent_cost >= step["budgetUsd"]) or no_progress
+                if last_round and messages[-1].get("content") not in (TOOL_BUDGET_USED, NO_ANSWER_NUDGE, NO_PROGRESS_WRAP):
+                    messages.append({"role": "user", "content": NO_PROGRESS_WRAP if no_progress else TOOL_BUDGET_USED})
                 steering = run.steers.pop(agent_id, [])
                 for message in steering:  # spec B 7d: the user's steer, at this round
                     messages.append({"role": "user", "content": f"Steering from the user: {message}"})
@@ -2692,6 +2744,7 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                 if reply.get("reasoning_details"):  # OpenRouter requires these back for tool-using reasoning models
                     assistant["reasoning_details"] = reply["reasoning_details"]
                 messages.append(assistant)
+                round_start, stale_ids, wrote = len(messages), set(), False
                 for index, call in enumerate(calls):
                     fn = call.get("function") or {}
                     name = str(fn.get("name") or "")
@@ -2708,7 +2761,10 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                     if name in EVIDENCE_TOOL_NAMES:  # answered here from the store: no approval, not new evidence
                         content = shared_evidence_tool(run, step, name, raw_args, store)
                         if name == "read_evidence":
-                            content = already_in_full(content, messages, compacted) or content
+                            shown = already_in_full(content, messages, compacted)
+                            if shown:
+                                stale_ids.add(call.get("id") or name)  # a re-read of unstubbed text is not progress
+                            content = shown or content
                         run.record({"kind": "tool", "role": "worker", "agentId": agent_id, "attempt": attempt, "toolRound": _round,
                                     "callId": call_id, "name": name, "args": raw_args, "result": content, "approved": True, "denied": False, "error": None,
                                     "timing": {"startedAt": started_at, "endedAt": now_ms(), "ms": int((time.monotonic() - began) * 1000)}})
@@ -2718,6 +2774,13 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                         continue
 
                     approval: dict[str, Any] = {}
+                    if repeats.refuse(local or name, raw_args):  # H7: refused before it runs; never new
+                        content = f"You already called {name} with these exact arguments twice since the last change. Use the earlier result, or change approach."
+                        stale_ids.add(call.get("id") or name)
+                        await run.emit("tool_done", agentId=agent_id, attempt=attempt, callId=call_id, ok=False, durationMs=0,
+                                       resultPreview=preview(content, RESULT_PREVIEW_CHARS), resultChars=len(content))
+                        messages.append({"role": "tool", "tool_call_id": call.get("id") or name, "content": content})
+                        continue
 
                     def record_tool(result: str | None, approved: bool, denied: bool, error: str | None) -> None:
                         run.record({"kind": "tool", "role": "worker", "agentId": agent_id, "attempt": attempt, "toolRound": _round,
@@ -2746,6 +2809,8 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                         approval = run.approval_meta.pop(agent_id, {})
                         tool_error = approval.pop("toolError", False)  # a recoverable failure (file tools): plain text, not evidence
                         ok = approved and not tool_error
+                        # H7: a successful file write, or a command whose changes reached the folder (Electron says so)
+                        wrote = wrote or approval.pop("wrote", False) or (ok and name in FS_WRITE_TOOLS)
                         content = result if approved else f"Tool request denied: {result or 'denied by user'}"
                         record_tool(content, approved, not approved, content if tool_error else None)
                     await run.emit("tool_done", agentId=agent_id, attempt=attempt, callId=call_id, ok=ok,
@@ -2755,8 +2820,18 @@ async def run_worker(run: Run, step: dict[str, Any], prior: dict[str, str]) -> s
                     store[call_id] = {"name": name, "args": raw_args, "ok": ok, "attempt": attempt, "result": store_result(content), "snippets": snippets}
                     # A result that can back a claim carries its id (and, in snippet mode, each snippet its id) in the text;
                     # search results are trimmed in this view only (the store above keeps them in full).
+                    raw[str(call.get("id") or name)] = store[call_id]["result"]
                     content = view
                     messages.append({"role": "tool", "tool_call_id": call.get("id") or name, "content": f"[callId: {call_id}]\n{content}" if ok else content})
+                if wrote:
+                    repeats.clear()
+                text_of = lambda m: raw.get(str(m.get("tool_call_id")), tool_body(m.get("content")))  # noqa: E731
+                shown_before = [text_of(m) for i, m in enumerate(messages[:round_start - 1]) if m.get("role") == "tool" and i not in compacted]
+                round_results = [(text_of(m), m.get("tool_call_id") in stale_ids) for m in messages[round_start:] if m.get("role") == "tool"]
+                idle, action = next_idle(idle, round_is_new(shown_before, round_results, wrote))
+                if action == "note" and messages[-1].get("role") == "tool":
+                    messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n{NO_PROGRESS_LINE}"}
+                no_progress = action == "pause"
                 # v3 V8: with the shell offered, the round's last tool result shows the budget at 70 % and limit - 2.
                 notice = round_notice(_round + 1, limit) if run.request.fs is not None and run.request.fs.shell is not None else None
                 if notice and messages[-1].get("role") == "tool" and isinstance(messages[-1].get("content"), str):
@@ -3540,7 +3615,7 @@ async def hitl(run_id: str, response: HitlResponse) -> dict[str, bool]:
     if not future or future.done():
         raise HTTPException(409, "agent is not waiting for approval")
     meta = {k: v for k, v in {"approvalMode": response.approvalMode, "waitMs": response.waitMs, "toolMs": response.toolMs}.items() if v is not None}
-    run.approval_meta[response.agentId] = {**meta, **({"toolError": True} if response.toolError else {})}
+    run.approval_meta[response.agentId] = {**meta, **({"toolError": True} if response.toolError else {}), **({"wrote": True} if response.wrote else {})}
     future.set_result((response.approved, response.result or ""))
     await run.emit("hitl_resume", agentId=response.agentId, approved=response.approved, **run.attempt_of(response.agentId), **meta)
     return {"ok": True}

@@ -327,7 +327,7 @@ export interface GenerationStats {
   answerTokens?: number   // completion tokens excluding the think block (what goes into context next turn)
   aborted?:      boolean
   /** How the turn ended (specs/agent-loop-fault-harness.md §7). Absent on old payloads = a normal end. */
-  endReason?:    'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'context'
+  endReason?:    'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'no_progress' | 'context'
   /** One line for the user when the turn did not end normally. */
   notice?:       string
   /** promptTokens is the local estimate: the backend reported no usage. */
@@ -1375,6 +1375,8 @@ export interface HitlResponse {
   toolMs?: number
   /** Multi-agent file access: the tool ran and failed recoverably; `result` is its plain message (not a denial). */
   toolError?: boolean
+  /** H7: a shell command's changes reached the folder (the sidecar's no-progress detector counts it as progress). */
+  wrote?: boolean
 }
 
 export type SidecarStatus = 'stopped' | 'starting' | 'running' | 'error'

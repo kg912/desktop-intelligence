@@ -8,6 +8,7 @@ TOOLS = [{"name": "fs__read_file", "description": "", "parameters": {"type": "ob
 ANSWER = "Findings: the notes say the meeting moved to Thursday at 10."
 NO_CLAIMS = "\n\n```claims\n[]\n```"
 CALL = {"tool_calls": [{"id": "c", "function": {"name": "fs__read_file", "arguments": "{}"}}], "content": ""}
+PAGED = lambda i: {"tool_calls": [{"id": f"c{i}", "function": {"name": "fs__read_file", "arguments": f'{{"page": {i}}}'}}], "content": ""}  # noqa: E731
 
 
 def make_run(max_tool_rounds):
@@ -15,8 +16,11 @@ def make_run(max_tool_rounds):
                       maxRetriesPerAgent=0, hitlTimeoutMs=60_000, maxToolRounds=max_tool_rounds)
     run = s.Run(run_id="r", request=s.RunRequest(runId="r", chatId="c", task="t", config=config, tools=TOOLS, openRouterApiKey="k", currentDateTime="Current date and time: x."))
 
-    async def approve(*_a, **_k):
-        return True, "notes"
+    seen = [0]
+
+    async def approve(*_a, **_k):  # a new result each call: H7's no-progress detector ends identical rounds (test_progress_guard.py)
+        seen[0] += 1
+        return True, f"notes, page {seen[0]}"
 
     run.wait_for_approval = approve
     return run
@@ -70,7 +74,7 @@ if __name__ == "__main__":
 
     # Unlimited: 30 tool rounds, every call offered tools, the wrap-up never sent.
     run = make_run(None)
-    out, calls = worker(run, lambda i, tools: CALL if i < 30 else {"content": ANSWER})
+    out, calls = worker(run, lambda i, tools: PAGED(i) if i < 30 else {"content": ANSWER})
     assert out == ANSWER and len(calls) == 31 and all(c["tools"] for c in calls)
     assert not any(m["content"] in (s.TOOL_BUDGET_USED, s.NO_ANSWER_NUDGE) for c in calls for m in c["messages"])
     assert "stoppedAtToolLimit" not in complete(run)
