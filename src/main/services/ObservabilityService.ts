@@ -64,6 +64,14 @@ export type ObsEventType =
   | 'usage_mismatch'
   /** specs/agent-harness-reliability.md H1: older tool results stubbed to fit the context window. */
   | 'compaction' | 'no_progress' | 'round_limit'
+  /** R15 (5.11): a request's usage and end reason (after its messages_sent), and a resent request. */
+  | 'request_end' | 'model_retry'
+
+function requestLine(r: RequestRecord): string {
+  const u = r.usage ?? {}
+  const usage = u.promptTokens != null || u.completionTokens != null ? `${u.promptTokens ?? '?'} in / ${u.completionTokens ?? '?'} out` : 'not reported'
+  return `Request ${r.index} · tools: ${r.tools.join(', ') || 'none'} · usage: ${usage} · end: ${r.endReason || 'unknown'} · ${r.added.length} message${r.added.length === 1 ? '' : 's'} added`
+}
 
 export interface ObsEvent {
   type: ObsEventType
@@ -78,8 +86,17 @@ type TraceEvent =
   | { kind: 'text';           text: string }
   | { kind: 'tool_call';      toolName: string; args: Record<string, unknown>; result?: string; truncated?: { originalChars: number } }
   | { kind: 'search_call';    record: Record<string, unknown> }
+  | { kind: 'event';          type: string; payload: Record<string, unknown> }
   | { kind: 'chart_image';    label: string; base64: string; pySource?: string }
   | { kind: 'image_artifact'; label: string; ext: string; base64: string }
+
+interface RequestRecord {
+  index: number
+  added: unknown[]
+  tools: string[]
+  usage?: Record<string, unknown>
+  endReason?: string
+}
 
 interface SessionBuffer {
   chatId:       string
@@ -93,6 +110,8 @@ interface SessionBuffer {
   promptBreakdown?: Record<string, number>
   ragChunks:    Array<{ source: string; content: string }>
   messagesSent: unknown[]
+  /** R15: every request of the turn: the messages added since the previous request, the tool set, usage, end reason. */
+  requests: RequestRecord[]
 
   trace: TraceEvent[]
 
@@ -228,6 +247,7 @@ export class ObservabilityService {
       systemPrompt: '',
       ragChunks:    [],
       messagesSent: [],
+      requests:     [],
       trace:        [],
     })
     this.activeSessionId = sessionId
@@ -253,8 +273,25 @@ export class ObservabilityService {
         buf.ragChunks = (event.payload.chunks as Array<{ source: string; content: string }>) ?? []
         break
 
-      case 'messages_sent':
-        buf.messagesSent = (event.payload.messages as unknown[]) ?? []
+      case 'messages_sent': {
+        const messages = (event.payload.messages as unknown[]) ?? []
+        buf.requests.push({ index: buf.requests.length + 1, added: messages.slice(buf.requests.length ? buf.messagesSent.length : 0),
+          tools: (event.payload.tools as string[] | undefined) ?? [] })
+        buf.messagesSent = messages
+        break
+      }
+
+      case 'request_end': {
+        const last = buf.requests.at(-1)
+        if (last) Object.assign(last, { usage: event.payload.usage as Record<string, unknown>, endReason: String(event.payload.endReason ?? '') })
+        break
+      }
+
+      case 'compaction':
+      case 'no_progress':
+      case 'round_limit':
+      case 'model_retry':
+        buf.trace.push({ kind: 'event', type: event.type, payload: event.payload })
         break
 
       case 'thinking_delta': {
@@ -661,6 +698,15 @@ export class ObservabilityService {
       }
     }
 
+    if (buf.requests.length > 1) {
+      lines.push(section(`REQUESTS (${buf.requests.length})`))
+      for (const r of buf.requests) {
+        lines.push(requestLine(r))
+        lines.push(JSON.stringify(r.added, null, 2))
+      }
+      lines.push('')
+    }
+
     if (buf.messagesSent.length > 0) {
       lines.push(section(`MESSAGES SENT (${buf.messagesSent.length})`))
       lines.push(JSON.stringify(this.truncateMessages(buf.messagesSent), null, 2))
@@ -694,6 +740,10 @@ export class ObservabilityService {
             }
             break
           }
+
+          case 'event':
+            lines.push(`▶ EVENT  ${event.type} ${JSON.stringify(event.payload)}`)
+            break
 
           case 'search_call': {
             const r = event.record
@@ -787,6 +837,11 @@ export class ObservabilityService {
       }
     }
 
+    if (buf.requests.length > 1) {
+      mdLines.push(`## Requests (${buf.requests.length})`, '')
+      for (const r of buf.requests) mdLines.push(`### ${requestLine(r)}`, '', '```json', JSON.stringify(r.added, null, 2), '```', '')
+    }
+
     if (buf.messagesSent.length > 0) {
       mdLines.push('## Messages Sent')
       mdLines.push('')
@@ -838,6 +893,10 @@ export class ObservabilityService {
             }
             break
           }
+
+          case 'event':
+            mdLines.push(`**Event ${event.type}** \`${JSON.stringify(event.payload)}\``)
+            break
 
           case 'search_call': {
             const r = event.record

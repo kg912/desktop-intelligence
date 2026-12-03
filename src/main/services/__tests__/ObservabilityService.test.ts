@@ -431,3 +431,34 @@ describe('emitFsAccess (built-in file access, spec 2.11)', () => {
     expect(mockAppendFile).not.toHaveBeenCalled()
   })
 })
+
+// specs/agent-harness-reliability.md 5.11 (R15): every request of a turn is kept (messages added since the previous one,
+// tool set, usage, end reason), and round_limit, no_progress, model_retry and compaction reach the log.
+describe('R15: every request of a turn, and the agent-loop events', () => {
+  it('buffers each request with what it added, and writes them and the events', async () => {
+    mockReadSettings.mockReturnValue({ observabilityEnabled: true })
+    const obs = new ObservabilityService()
+    const sId = obs.startSession('chat-1', 'm', 'openrouter')
+    const u = { role: 'user', content: 'hi' }, a = { role: 'assistant', content: '', tool_calls: [{ id: 't1' }] }, t = { role: 'tool', content: 'r' }
+    obs.capture(sId, { type: 'messages_sent', payload: { messages: [u], tools: ['fs_read', 'bash'] }, ts: 1 })
+    obs.capture(sId, { type: 'request_end', payload: { usage: { promptTokens: 10, completionTokens: 3 }, endReason: 'tool_calls' }, ts: 2 })
+    obs.capture(sId, { type: 'compaction', payload: { stubbed: 2 }, ts: 3 })
+    obs.capture(sId, { type: 'model_retry', payload: { attempt: 1, phase: 'mid_stream' }, ts: 3 })
+    obs.capture(sId, { type: 'messages_sent', payload: { messages: [u, a, t], tools: ['fs_read'] }, ts: 4 })
+    obs.capture(sId, { type: 'request_end', payload: { usage: { promptTokens: 20, completionTokens: 5 }, endReason: 'stop' }, ts: 5 })
+    obs.capture(sId, { type: 'no_progress', payload: { rounds: 3 }, ts: 6 })
+    obs.capture(sId, { type: 'round_limit', payload: { reason: 'round_limit', rounds: 10 }, ts: 7 })
+    const buf = obs._getBuffer(sId)!
+    expect(buf.requests).toEqual([
+      { index: 1, added: [u], tools: ['fs_read', 'bash'], usage: { promptTokens: 10, completionTokens: 3 }, endReason: 'tool_calls' },
+      { index: 2, added: [a, t], tools: ['fs_read'], usage: { promptTokens: 20, completionTokens: 5 }, endReason: 'stop' },
+    ])
+    expect(buf.trace.filter((e) => e.kind === 'event').map((e) => (e as { type: string }).type)).toEqual(['compaction', 'model_retry', 'no_progress', 'round_limit'])
+    mockWriteFile.mockClear()
+    await (obs as any).writeSessionPlain(sId, buf)
+    const text = mockWriteFile.mock.calls.map((c) => String(c[1])).find((t) => t.includes('OBSERVABILITY LOG'))!
+    expect(text).toContain('── REQUESTS (2)')
+    expect(text).toContain('Request 2 · tools: fs_read · usage: 20 in / 5 out · end: stop · 2 messages added')
+    expect(text).toContain('▶ EVENT  model_retry {"attempt":1,"phase":"mid_stream"}')
+  })
+})

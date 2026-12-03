@@ -24,7 +24,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R12 | done | 3.4.159 | planner read tools (12 rounds), commit/creates rules, cap 16,000, checklist and truncation re-ask, missing-write correction |
 | R13 | done | 3.4.160 | reviewer sees changed files per writes entry; changed nothing and unnamed fails without a model call |
 | R14 | done | 3.4.161 | planner commit message; run-end Commit… dialog opens prefilled, names failed steps; case-only rename commit fixed |
-| R15 | todo | | |
+| R15 | done | 3.4.162 | every request recorded (added messages, tools, usage, end reason); compaction, no_progress, round_limit, model_retry reach the log; F11 was R3 |
 | R16 | todo | | |
 | R17 | todo | | |
 

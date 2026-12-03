@@ -2017,7 +2017,7 @@ export class ChatService {
         }
 
         // 5d — messages_sent capture
-        this._obsCapture({ type: 'messages_sent', payload: { messages: messagesForRequest }, ts: Date.now() })
+        this._obsCapture({ type: 'messages_sent', payload: { messages: messagesForRequest, tools: ((toolsPayload as { tools?: Array<{ function: { name: string } }> }).tools ?? []).map((t) => t.function.name) }, ts: Date.now() })
 
         // Nuclear EOS sanitization — strip special tokens from the serialised
         // request body before it leaves the process. Catches any <|endoftext|>
@@ -2058,6 +2058,7 @@ export class ChatService {
           if (retries >= MAX_RETRIES) return false;
           const wait = backoffMs(retries, retryAfterMs);
           retries++;
+          this._obsCapture({ type: "model_retry", payload: { attempt: retries, phase: "before_first_byte", waitMs: wait }, ts: Date.now() });
           console.warn(`[ChatService] ${label}: retry ${retries}/${MAX_RETRIES} in ${wait} ms`);
           await abortableSleep(wait, signal);
           return true;
@@ -2119,6 +2120,7 @@ export class ChatService {
         let inFence = false;          // repetition detector: lines inside code fences never count
         const tokensBefore = totalTokens;
         let reqReportedCompletion: number | null = null;
+        let reqReportedPrompt: number | null = null; // R15: this request's usage, for the observability record
 
         let loopAborted = false;
         let firstChunkProcessed = false;
@@ -2205,7 +2207,7 @@ export class ChatService {
                 outcome.finishReason = ollamaChunk.done_reason ?? "stop";
                 if (ollamaChunk.done_reason) capturedFinishReason = ollamaChunk.done_reason;
                 if (ollamaChunk.eval_count)        reqReportedCompletion = ollamaChunk.eval_count;
-                if (ollamaChunk.prompt_eval_count) { promptTokens = ollamaChunk.prompt_eval_count; promptReported = true; }
+                if (ollamaChunk.prompt_eval_count) { promptTokens = reqReportedPrompt = ollamaChunk.prompt_eval_count; promptReported = true; }
                 if (DEBUG)
                   console.log(
                     `[DEBUG][Ollama][DoneChunk] done_reason=${ollamaChunk.done_reason} pendingToolCalls.size=${pendingToolCalls.size} streamBuffer.length=${streamBuffer.length} message:`,
@@ -2259,7 +2261,7 @@ export class ChatService {
               }
 
               if (parsed.usage) {
-                if (parsed.usage.prompt_tokens)     { promptTokens = parsed.usage.prompt_tokens; promptReported = true; }
+                if (parsed.usage.prompt_tokens)     { promptTokens = reqReportedPrompt = parsed.usage.prompt_tokens; promptReported = true; }
                 if (parsed.usage.completion_tokens) reqReportedCompletion = parsed.usage.completion_tokens;
                 if (typeof parsed.usage.cost === "number" && Number.isFinite(parsed.usage.cost)) turnCostUsd += parsed.usage.cost;
                 if (DEBUG && !parsed.choices?.length)
@@ -2712,11 +2714,13 @@ export class ChatService {
         outcome.toolCalls = pendingToolCalls.size;
         // Tools were stripped for the final answer: a model that still says "tool_calls" has given its last reply.
         if (forceFinalAnswer && outcome.finishReason === "tool_calls") outcome.finishReason = "stop";
+        this._obsCapture({ type: "request_end", payload: { usage: { promptTokens: reqReportedPrompt, completionTokens: reqReportedCompletion }, endReason: outcome.finishReason ?? "unknown" }, ts: Date.now() });
         const action = decideStreamEnd(outcome, { retries, continuations, agentTurn, midRetries });
         if (DEBUG) console.log(`[Debug][ChatService][Policy] outcome=${JSON.stringify(outcome)} action=${JSON.stringify(action)}`);
         if (action.kind === "retry" && await retryBeforeFirstByte()) continue;
         if (action.kind === "retry_mid") {
           midRetries++;
+          this._obsCapture({ type: "model_retry", payload: { attempt: midRetries, phase: "mid_stream" }, ts: Date.now() });
           console.warn(`[ChatService] ${label}: stream failed mid-answer, sending the request again (${midRetries}/2)`);
           send(IPC_CHANNELS.CHAT_STREAM_CHUNK, "\x00RESET\x00"); // the renderer drops this request's partial text
           await new Promise((r) => setTimeout(r, backoffMs(midRetries - 1)));
