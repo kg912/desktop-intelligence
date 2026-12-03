@@ -286,19 +286,29 @@ The model can read and edit files on your Mac, but only in folders you allow. De
 
 - **Explicit access only.** Folders are allowed in **Settings → File System Access** (read-only or read & write, with "Ask before edits"), or from a chat: the model calls `fs_request_access` with one folder and a reason, and you choose Deny, Allow for this chat or Always allow (you can downgrade to read-only or pick a different folder). A denial is remembered for the chat; the model cannot list or search anything outside an allowed folder.
 - **Never allowed:** your home folder, `/`, system folders, credential paths (`~/.ssh`, `~/.aws`, …), DI's own data folder, and blocked file names (`.env`, `*.pem`, `id_rsa*`, … — editable in Settings).
-- **Coding-agent tools:** `fs_list`, `fs_glob`, `fs_grep`, `fs_read` (numbered lines, offset/limit), `fs_edit` (exact-string replace, must read first, refuses a file that changed since) and `fs_write`. Writes are atomic and keep the file mode, BOM and line endings.
+- **Coding-agent tools:** `fs_list`, `fs_glob`, `fs_grep`, `fs_read` (numbered lines, offset/limit), `fs_edit` (exact-string replace, must read first, refuses a file that changed since), `fs_write`, `fs_move` (renames or moves a file, never overwrites; a case-only rename such as `Logo.png` → `logo.png` works) and `fs_delete` (files only; a single chat always asks first). Writes are atomic and keep the file mode, BOM and line endings.
 - **Edit approval:** when a folder asks before edits, the edit is shown as a diff before anything is written.
 - **Sandboxed:** every file operation runs in a separate worker under the tool sandbox (macOS Seatbelt), which can only read and write the allowed folders. The main process, the worker and the OS each check the path. If the sandbox is not running, no file tools are offered.
 - **Known limits (by design):**
   - Blocked file names (`.env`, `*.pem`, …) are enforced by the app's two checks (main process and worker), not by the OS sandbox. A pattern rule in the sandbox would be overridden by the folder's allow rule, so it is not used. The OS sandbox only confines reads inside your home folder; outside home the two app checks do it. The OS layer still blocks other folders under home, credential folders, symlink escapes and writes outside the allowed folders.
   - Edit approvals do not persist. "Allow this session" covers edits of that kind in that chat until the app restarts. To stop being asked for a folder, turn off **Ask before edits** for it in Settings → File System Access. ("Always allow" in the folder-access dialog is different: it saves the folder in Settings, and that does persist.)
-- **In the chat:** each call shows as a row (Read app.ts · lines 1–200, Edited app.ts · +3 −1, …); edits expand to their diff.
+- **In the chat:** each call shows as a row (Read app.ts · lines 1–200, Edited app.ts · +3 −1, Moved a to b, Deleted x, …); edits expand to their diff.
+
+### Agent turns: limits, pause and Continue
+
+A turn that offers file or shell tools is an agent turn. Settings → **Provider** → **Agent limits**.
+
+- **Tool rounds per turn:** 10 to 200, or Unlimited (default 100). At the limit the turn **pauses**; nothing is lost, and **Continue** picks up where it stopped, with every earlier call and result still in the conversation.
+- **Spend cap per turn** (OpenRouter, from its reported cost): the turn pauses before the request that would pass it.
+- **No-progress pause:** after 3 rounds that return nothing new the model is told so; after 6 the turn pauses. The same call with the same arguments is refused a third time until something is written.
+- **History that holds:** the next turn sends every earlier call with its real arguments and full results. Older results are shortened to stubs only when the conversation passes 60 % of the model's window, never the last 3 rounds.
+- **Custom instructions** are sent once.
 
 ![Settings → File System Access](specs/designs/fs-access/settings-1100.png)
 
 ### File access in multi-agent runs
 
-Multi-agent workers can use the same seven file tools when file access is on and the sandbox is running. Design and decisions: `specs/multi-agent-file-system-access.md`.
+Multi-agent workers can use the same file tools when file access is on and the sandbox is running. Design and decisions: `specs/multi-agent-file-system-access.md`.
 
 - **Granting a folder is the consent.** Runs send file contents to the OpenRouter models they use (Settings and the access dialog say so). A worker may ask for a folder; the dialog names the agent, and a denial holds for every agent of the chat.
 - **Each step edits only what the plan declared.** The planner gives every step a `writes` list; plan approval shows it as chips (and any entry it refused). A step may change a file only if it is inside its declared list and a read-and-write folder; everything else is read-only. Steps that would edit the same files run one after the other.
@@ -348,6 +358,10 @@ Instead of a single chat turn, a task can be planned and run as a **dependency g
 - **Four model roles:** orchestrator, worker, reflection and synthesizer (config keys `planner`, `worker`, `judge`, `synthesizer`). Each can be a different model; Settings shows "Models the next run will use".
 - **Reflection is a real gate.** The reviewer sees tool evidence (excerpts around each cited quote, or full results) and a rubric, and returns specific issues that feed the retry. Empty, very short or refusal-only answers fail without a model call. An unusable verdict is "gate unavailable" — a failure, never a pass.
 - **Budget.** A USD budget cap per run, plus an auto follow-up threshold.
+- **The planner looks first.** With file access it can list, search and read the granted folders (up to 12 rounds) before planning. It is told that workers cannot commit or push, so it never plans a commit step; a step's `writes` must name files that exist (or that the step creates). If the task asks for a commit, the run's **Commit…** dialog opens when the run ends, prefilled with the planned message and naming any step that failed; nothing is committed until you click.
+- **Failures don't cascade.** A model call that fails mid-stream is retried up to 3 times; a step that still fails no longer takes down steps that have another successful dependency, the answer ends with the files no step changed, and **Retry failed steps** reruns only those.
+- **The reviewer checks the files.** For a step that was meant to edit files the reviewer sees which ones it changed; a step that changed nothing and does not say why for each file fails without a model call.
+- **Worker tool rounds:** 10 to 200 per step, or Unlimited (default 100).
 - **Sidecar/coordinator split.** A sandboxed Python sidecar plans and emits `AgentEvent`s; Electron remains the sole authority for tools, permissions, persistence and UI. Every run ends with exactly one terminal event (`task_complete` / `task_failed`), synthesised in the coordinator if the sidecar dies.
 - **Views.** A dependency **graph** with per-node status, a **list** view with evidence, a **Gantt** timeline, a **plan editor**, and a **claims drawer**. Keyboard navigation (`j` / `k`) between agents.
 - **File access in runs.** Workers use the same file tools; each step may edit only the files its plan step declared, with per-agent read records so no update is lost. Every change is journaled and revertible from the run's **Files changed** panel.
@@ -367,7 +381,9 @@ Off by default. Settings → **Shell Tooling**. When enabled, the model runs com
 - **Network:** `none`, `registries`, `custom` host allow-list, or `public`.
 - **Resources:** CPUs, memory, timeout, max background jobs, and optional interactive terminals (PTY).
 - **Staging and apply-back:** each granted root is copied into the guest, commands run against the copy, and changes are applied back through an apply gate (limits on files deleted, percent changed, total changed). Every result reports `reachedDisk` per changed path; anything not saved puts a banner on the first line, and a refused or failed change is a tool error.
-- **Git safety:** git writes are refused before they run, the VM mounts each copy's `.git` read-only, and apply never writes inside a `.git`. Commits are made on the host by a dedicated service — hooks, fsmonitor and filters off, exact paths only, never push.
+- **Folders that ask before edits:** a command's changes there are listed in an apply dialog (edits, renames, deletes); **Apply** writes them, **Decline** resets the sandbox copy.
+- **Drift line:** while the sandbox copy differs from your folder (for example after a command in a read-only folder), every result starts with a line naming the differing files.
+- **Git safety:** git writes are refused before they run (`git branch` with only listing flags such as `--show-current` is allowed; a refused `a && b` says nothing ran and which part was refused), the VM mounts each copy's `.git` read-only, and apply never writes inside a `.git`. Commits are made on the host by a dedicated service — hooks, fsmonitor and filters off, exact paths only, never push.
 - **Revert.** Shell changes are journaled and revertible ("Changes made by commands"). Single-chat `fs_edit` / `fs_write` are not journaled — a known limitation.
 
 ![Sandboxed shell settings: isolation, approval and network](app_images/sandboxed_shell_settings.png)
@@ -426,4 +442,4 @@ Features that are designed but not yet implemented:
 
 ---
 
-_Last updated: 2026-12-03 — v3.4.145_
+_Last updated: 2026-12-03 — v3.4.164_

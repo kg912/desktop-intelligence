@@ -26,7 +26,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R14 | done | 3.4.161 | planner commit message; run-end Commit… dialog opens prefilled, names failed steps; case-only rename commit fixed |
 | R15 | done | 3.4.162 | every request recorded (added messages, tools, usage, end reason); compaction, no_progress, round_limit, model_retry reach the log; F11 was R3 |
 | R16 | done | 3.4.163 | A1–A12 replayed on the fixture repo with reactive scripts: test_acceptance_runs.py, faultHarness/acceptance.test.ts, shell/__tests__/acceptanceFixture.test.ts |
-| R17 | todo | | |
+| R17 | done | 3.4.164 | CLAUDE.md (23,828 chars), FEATURES.md, CHANGELOG.md, specs/research/agent-reliability-closeout.md |
 
 ## R0: section 1 against the tree (3.4.146)
 
@@ -57,3 +57,10 @@ Ollama into `fixtures/tools-off-golden/requests.json`, at 3.4.146 before any cha
 **Noted conflict, resolved in the spec's favour:** 5.6 rewords the forced-answer line when the cap was not a search cap
 ("tool results", not "search results"). That line is sent only when a tools-off turn hits 30 rounds or the repeat
 guard, which the A12 capture does not reach; it is the one intended byte change for tools-off turns besides R3 and R11.
+
+## Goal complete (3.4.164)
+
+A1–A12 pass (section 7 replay on the fixture: `resources/python/test_acceptance_runs.py`,
+`src/main/services/__tests__/faultHarness/acceptance.test.ts`, `src/main/services/shell/__tests__/acceptanceFixture.test.ts`).
+Gates green: `npm test` 4,827 passed / 36 skipped, `npm run typecheck` clean, `npm run test:faults` 617, sidecar pytest
+230, renderer `tsc` 64 (baseline). Nothing blocked. Close-out: `specs/research/agent-reliability-closeout.md`.

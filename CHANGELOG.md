@@ -4,6 +4,57 @@ All notable changes to Desktop Intelligence are documented here.
 
 ---
 
+## [3.4.164] — 2026-12-03
+
+Agent harness reliability (`specs/agent-harness-reliability.md`, units R0–R17, 3.4.147 → 3.4.164). Agent turns are
+turns that offer file or shell tools; tools-off turns are unchanged except where noted.
+
+**Single chat**
+- **History that holds.** An agent turn ends with a transcript of every call (real arguments, exact results), stored
+  with the message and replayed as is on the next turn. Older results become stubs only above 60 % of the model's
+  window, never the last 3 rounds (one policy, `contextPolicy.ts`, shared with the sidecar).
+- **Limits that pause instead of cutting off.** Settings → Provider → **Agent limits**: tool rounds per turn 10–200
+  or Unlimited (default 100, was a fixed 30) and an OpenRouter spend cap. At a limit, after 6 rounds with nothing new,
+  or at the cap, the turn pauses with **Continue**; no forced answer. A third identical call is refused until
+  something is written (shell exempt).
+- **Agent prompt.** Agent turns no longer get the chat prompt's "call as few tools as possible" and "stop after one
+  failure" sections.
+- **Retries.** A stream that fails after it started is sent again up to 2 times.
+- **Custom instructions are sent once** (they were sent twice, all turns).
+- **`fs_move` and `fs_delete`.** Renames (including case-only) and deletes go through the same grants, approvals,
+  read records and journal as edits; a single-chat delete always asks.
+
+**Shell**
+- Changes in a folder that asks before edits go through an **apply dialog** (edits, renames, deletes); Decline resets
+  the sandbox copy. While a copy differs from the folder, every result starts with a **drift line**.
+- `git branch` with only listing flags (`--show-current`, `--list`, `-a`, `-r`, `-v`) is a read. A refused compound
+  command says nothing ran, names the refused part and what may run without it.
+- **Commit fix:** a case-only rename (`Img.png` → `img.png`) on a case-insensitive disk now commits as a rename. It
+  used to leave the old name in the repository.
+
+**Multi-agent runs**
+- The planner can list, search and read the granted folders (12 rounds) before planning, is told workers cannot commit
+  or push, has 16,000 output tokens (was 4,000), gets one correction for a missing checklist, has a cut-off reply asked
+  again, and is corrected once for a `writes` path that does not exist and is not in `creates`.
+- A task that asks for a commit records the message; when the run ends with saved changes the run's **Commit…** dialog
+  opens prefilled and names any failed step. Nothing is committed until you click.
+- Model calls retry transient failures 3 times; a failed step no longer fails dependants with another passing
+  dependency; the answer ends with "Not changed: …"; **Retry failed steps** reruns only those.
+- The reviewer sees which files a step changed; a step that changed nothing and does not say why for each file fails
+  without a model call.
+- Worker tool rounds 10–200 or Unlimited, default 100 (a saved 12 is moved to 100 once).
+
+**Observability**
+- A single chat's log keeps every request of a turn (messages added, tools, usage, end reason) and the
+  `compaction`, `no_progress`, `round_limit` and `model_retry` events. The first three were captured before but never
+  written.
+
+**Tests**
+- Acceptance A1–A12 replayed on a fixture repository with scripted models that react to the request
+  (`test_acceptance_runs.py`, `faultHarness/acceptance.test.ts`, `shell/__tests__/acceptanceFixture.test.ts`).
+
+---
+
 ## [3.4.145] — 2026-12-03
 
 Documentation release. No runtime changes.

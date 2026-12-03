@@ -25,8 +25,8 @@
 Status: `✅ Done` · `🔴 OPEN` · `🟡 Minor` · `🚧 In Progress` · `❌ Abandoned`
 
 Row numbers are not unique — row 16 appears twice. Use `max + 1`, not `count + 1`.
-Rows are long and detailed by design: what changed, what was found and fixed, what
-was tested and how, and what was deliberately not done. Match that standard.
+Rows say what changed, what was found and fixed, how it was tested, and what was
+deliberately not done.
 
 ### Commit rules
 
@@ -54,11 +54,8 @@ The target user is the author. Optimise for capability and honesty over polish.
 - MacBook Pro 14", M5 Pro, 18-core CPU, 20-core GPU, 64 GB, 1 TB.
 - Primary local model: `mlx-community/Qwen3.5-35B-A3B-6bit` via LM Studio, ~71 tok/s.
 
-Mandates:
-- Never block the main thread. Heavy work (PDF parse, embedding, vector search,
-  sandbox calls) goes to a worker, a forked process, or the sidecar.
-- Stream tokens to the renderer as they arrive. No buffering a whole response.
-- No leaks in streaming handlers — every turn owns an `AbortController`.
+Mandates: never block the main thread (heavy work goes to a worker, a forked process or
+the sidecar); stream tokens as they arrive; every turn owns an `AbortController`.
 
 ---
 
@@ -90,7 +87,7 @@ typed API; no raw `ipcRenderer` in components.
 `@modelcontextprotocol/sdk`, `@anthropic-ai/sandbox-runtime` (Seatbelt),
 `microsandbox` (libkrun VM).
 
-**Python sidecar:** `resources/python/multi_agent_sidecar.py`, 3,510 lines with 40
+**Python sidecar:** `resources/python/multi_agent_sidecar.py`, 3,960 lines with 47
 pytest modules. Runs in a venv at `node_modules/.cache/di-sidecar-venv`
 (`npm run test:sidecar:setup`).
 
@@ -176,6 +173,11 @@ Every request gets its own `AbortController` linked to the turn's controller, so
 internal abort (text tool call, repetition detector, idle timer) ends one request, not
 the whole turn.
 
+**Agent turns** (file or shell tools offered) end with a transcript of every call (real
+arguments, exact results) in `chat_messages.transcript`, replayed as is next turn. Older
+results are stubbed only above 60 % of the window (`contextPolicy.ts`, shared with the
+sidecar); the last 3 rounds never. A mid-stream failure is resent up to 2 times.
+
 ### Chat list — `ChatArea.tsx` (`specs/chat-renderer-rebuild.md`)
 
 Flat rows (`lib/chatRows.ts`, one `chatRows` computed) windowed in normal flow; heights in a per-chat `RowHeightCache`;
@@ -186,19 +188,21 @@ Flat rows (`lib/chatRows.ts`, one `chatRows` computed) windowed in normal flow; 
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `MAX_TOOL_ROUNDS` | 30 | tool-executing iterations, all tools together |
-| `MAX_IDENTICAL_CALLS` | 2 | identical call refused, then the turn is capped |
+| `MAX_TOOL_ROUNDS` | 30 | tools-off turns: tool rounds, all tools together |
+| agent round limit | 100 | agent turns; Settings → Provider → Agent limits: 10..200 or Unlimited, plus an OpenRouter spend cap |
+| `MAX_IDENTICAL_CALLS` | 2 | tools-off; agent turns use `RepeatMemory` (cleared by a write; shell exempt) |
+| no progress | 3 / 6 | `progressGuard.ts`: a note after 3 rounds with nothing new, pause after 6 |
 | `MAX_FS_CALLS_PER_AGENT` | 80 | `FsToolService.ts:37` |
 | `MAX_SEARCH_LOOPS` | from settings | web search only; only Brave counts |
 
-When a cap is hit the turn does not fail — it forces a final answer and sets `capHit`,
-which the renderer shows.
+At a cap a tools-off turn forces a final answer (`capHit`). An agent turn pauses
+(`step_limit`, `no_progress`, `spend_cap`) with no extra request and a Continue button.
 
 ---
 
 ## 6. TOOL SURFACE
 
-Seven file tools, eight shell tools plus `git_commit`, search, fetch, stock, skills, MCP. That is the
+Nine file tools, eight shell tools plus `git_commit`, search, fetch, stock, skills, MCP. That is the
 whole surface. **There is no `run_python` tool.**
 
 | Tool | Notes |
@@ -207,6 +211,7 @@ whole surface. **There is no `run_python` tool.**
 | `fs_list` `fs_glob` `fs_grep` `fs_read` | read side; `fs_read` is numbered lines |
 | `fs_edit` | exact string, must match once unless `replace_all` |
 | `fs_write` | create, or overwrite a file already read |
+| `fs_move` `fs_delete` | files only; move never overwrites (case-only renames work); single-chat delete always asks |
 | `bash` | persistent session in a sandbox; `background` when jobs are on |
 | `bash_output` `bash_kill` | job control |
 | `bash_request_network` | ask for host names, per chat or per agent |
@@ -240,16 +245,11 @@ system prompt gets a name-only index, and the model calls `load_tools`.
   granted root, in grant order. **24,000 character cap across all roots.** That cap is
   why this file must stay short.
 
-### ⚠️ Known asymmetry — single-chat writes are not journaled
+### ⚠️ Known asymmetry — single-chat file writes are not journaled
 
-`FsToolService.ts:80`:
-
-> a worker's (actor's) writes are journaled; single chat never
-
-So in a single chat, `fs_edit` / `fs_write` have **no undo**. Shell changes do
-(`shellJournal` + `SHELL_CHAT_CHANGES` / `SHELL_REVERT_CHAT`, surfaced as "Changes made
-by commands"). The safe path is unprotected and the risky path is protected. Closing
-this is the highest-value small change in the repo.
+A worker's writes are journaled; a single chat's `fs_*` writes have **no undo**, while its
+shell changes do ("Changes made by commands"). Closing this is the highest-value small
+change in the repo.
 
 ---
 
@@ -278,7 +278,8 @@ this is the highest-value small change in the repo.
 silently runs.
 
 **Git (v3).** Git writes (`commit`, `add`, `checkout`, …) are refused before they run,
-whatever the rules or mode; the VM mounts each copy's `.git` read-only; apply never
+whatever the rules or mode (`git branch` with only `--show-current`, `--list`, `-a`, `-r`,
+`-v` is a read; a refused compound says nothing ran and names the part); the VM mounts each copy's `.git` read-only; apply never
 writes inside any `.git`; Seatbelt denies writes to all of `.git`. Commits are made on
 the host by `GitCommitService` (`src/main/services/git/`, loaded lazily): `git_commit`
 in a chat, **Commit…** in a run's changes panel; hooks, fsmonitor and filters off,
@@ -286,7 +287,9 @@ exact paths only, never push. Workers cannot commit.
 
 **Staging and apply-back:** each granted root is copied into the guest, commands run
 against the copy, then changes are applied back through `applyGate`. Guest-only paths
-never cross the boundary in either direction. Every result carries `reachedDisk` (one
+never cross the boundary in either direction. In an ask-first folder a command's changes
+go through the apply dialog (Decline resets the copy); while a copy differs from the real
+folder every result starts with the drift line. Every result carries `reachedDisk` (one
 outcome per changed path); anything not saved puts a banner on the **first** line,
 and a refused, failed or declined change is a tool error (`isError`; for workers the
 sidecar's `toolError`, never "denied"). The prompt's FILES AND THE SHELL block maps
@@ -305,7 +308,7 @@ elsewhere). A test keeps those five modules off `fs`. Do not "tidy" this away.
 
 ## 9. MULTI-AGENT
 
-`MultiAgentRunCoordinator.ts` (708 lines) + `MultiAgentSidecarManager.ts` +
+`MultiAgentRunCoordinator.ts` (716 lines) + `MultiAgentSidecarManager.ts` +
 `multiAgentRuntime.ts` (process-wide handle, created in `index.ts`).
 
 - **Model roles:** `orchestrator`, `worker`, `reflection`, `synthesizer`. Config keys:
@@ -316,7 +319,15 @@ elsewhere). A test keeps those five modules off `fs`. Do not "tidy" this away.
 - **Reflection is a real gate.** The reviewer sees tool evidence and a rubric. Empty,
   very short or refusal-only answers fail without a model call. An unusable verdict is
   "gate unavailable" — a failure, never a pass.
-- **Worker round limit** defaults to 30 when the shell is offered (was 12).
+- **Worker round limit** 10..200, default 100 (a saved 12 is migrated once).
+- **Planner** reads first (4 read tools, 12 rounds; Electron refuses others for agent
+  `planner`), cap 16,000, one checklist correction; a cut-off reply is re-asked; a missing
+  `writes` path not in `creates` gets the write correction. `commit: {message}` opens
+  the run's Commit… dialog prefilled at run end. Workers never commit.
+- **Retries:** transient failures ×3; a failed step spares dependants with another passing
+  dependency; the answer ends "Not changed: …".
+- **Reviewer** sees what a step with `writes` changed; changed nothing and named nothing
+  fails without a model call.
 - **Sidecar reliability:** sandboxed to openrouter.ai + loopback, per-launch auth
   token, 10 s health check, restart with backoff, exits on stdin EOF so it cannot
   outlive Electron.
@@ -334,8 +345,7 @@ parsed with js-yaml `CORE_SCHEMA` (no custom tags, no timestamps).
   `override`.
 - **Serious checks** force review (list: the screener's check ids in `skills/`).
 - Triggers: `slash` (`/name`), `auto`, `model`.
-- `.claude/skills/e2e-smoke/SKILL.md` in this repo is a working example of the format —
-  it drives the real app over CDP via `scripts/e2e/di.mjs`.
+- `.claude/skills/e2e-smoke/SKILL.md` is a working example (drives the app over CDP).
 
 ---
 
@@ -347,11 +357,8 @@ parsed with js-yaml `CORE_SCHEMA` (no custom tags, no timestamps).
 Vectors live in a **`chunks_vec` sqlite-vec virtual table** in the same better-sqlite3
 database. `sqlite-vec` is loaded as an extension before migration.
 
-**`VectorStoreService.ts` is dead code.** It wraps `hnswlib-node`, which was silently
-broken — a dynamic ESM import of a native CJS module returns `undefined` for named
-exports, so `HierarchicalNSW` was `undefined` on every call and zero vectors were ever
-stored. `DatabaseService.ts:275` still cleans up a stale `vectors.hnsw` file. Do not
-resurrect it; do not add to it.
+**`VectorStoreService.ts` is dead code** (`hnswlib-node` via ESM import: `HierarchicalNSW`
+was `undefined`, no vector was ever stored). Do not resurrect it or add to it.
 
 Full document text is also stored in `documents.content`, so retrieval works even if
 the vector table is unavailable.
@@ -388,23 +395,16 @@ ma-*         bg #0a0a0a  bg1 #0e0e0e  bg2 #131313  bg3 #191919
 Config lives in the `build` block of `package.json` — there is no
 `electron-builder.config.js` and no `afterPack` script.
 
-- `appId` `com.local.desktopintelligence`, target `dmg` / `arm64`.
-- `asarUnpack`: every native module in §3 plus `onnxruntime-web`, `@microsandbox` and
-  `@superradcompany/microsandbox-darwin-arm64` (read the `build` block for the list).
-- `extraResources`: `resources/python` → `python`.
-- `entitlementsInherit`: `build/entitlements.mac.inherit.plist` (hypervisor).
-- `npm run package` builds then runs electron-builder with `scripts/codesign-retry` on
-  `PATH`.
+- `dmg` / `arm64`; `asarUnpack`: the native modules of §3 plus the microsandbox packages
+  (see the block); `resources/python` → `python`; inherited entitlements: hypervisor.
+- `npm run package` builds, then electron-builder with `scripts/codesign-retry` on `PATH`.
 
 Rules:
 - After any native-module install: `electron-builder install-app-deps`.
-- Use `app.getPath('userData')` for DB, journal and VM paths. Never `__dirname`.
-- Logs: `app.getPath('logs')`.
+- `app.getPath('userData')` for DB, journal and VM paths (never `__dirname`); logs: `'logs'`.
 - **Test the packaged `.dmg`, not just dev.** Native modules, asar paths and the VM SDK
   all behave differently there. `npm run smoke:packaged-vm` exists for this.
-- The VM SDK must load from `app.asar.unpacked`, not inside `app.asar` — inside,
-  Electron reports the asar as a folder, the engine gets an unreal path and finds no
-  `libkrunfw`.
+- The VM SDK loads from `app.asar.unpacked`; inside the asar it finds no `libkrunfw`.
 
 ---
 
@@ -420,7 +420,7 @@ Rules:
 | `npm run test:sidecar:setup` | create the Python venv |
 | `npm run replay` | replay a recorded multi-agent run |
 
-311 test files. Vitest 4, `isolate: true`, `.ts` → node, `.tsx` → jsdom.
+338 test files. Vitest 4, `isolate: true`, `.ts` → node, `.tsx` → jsdom.
 
 **Known standing state:** main-process `typecheck` is clean; the **renderer tsc has 64
 pre-existing errors** (`tsconfig.web.json`). Do not report those as regressions, and do
@@ -433,15 +433,6 @@ switch; expected).
 
 ## 15. DIAGNOSTICS
 
-What the code emits:
-
-```
-[ChatService] Max search loops: N (read from settings)
-[RAG] 🧠 ingestDocument: … rawTextLen=N
-[DB] chunks_vec creation failed …
-[Spike][sqlite-vec] Packaged-build probe: PASS|FAIL
-```
-
 Electron swallows stdout in the packaged app. To see logs, launch from Terminal:
 
 ```bash
@@ -451,7 +442,9 @@ Electron swallows stdout in the packaged app. To see logs, launch from Terminal:
 **The real debug path is `ObservabilityService`** (Settings → Debug, off by default).
 When on, every multi-agent run gets a folder with the exact request and raw response
 of each model call, every tool call with arguments and result, and `run.md` (plan,
-timeline, totals, anomalies). Keys and MCP credentials are stripped; a test checks it.
+timeline, totals, anomalies). A single chat logs every request of a turn (messages added,
+tools, usage, end reason) and `compaction`, `no_progress`, `round_limit`, `model_retry`.
+Keys and MCP credentials are stripped; a test checks it.
 
 ---
 
@@ -459,15 +452,11 @@ timeline, totals, anomalies). Keys and MCP credentials are stripped; a test chec
 
 Recorded so the next session does not re-derive it or mistake it for a bug:
 
-- **Single-chat `fs_edit` / `fs_write` are not journaled** → no undo. §7.
-- **No `run_python` tool.** A plain ```` ```python ```` block is syntax-highlighted and
-  never runs; `MarkdownRenderer` only routes to `MatplotlibBlock` when
-  `isPlottingPython()` is true. `PythonWorkerService` returns `{ success, imageBase64,
-  error }` — stdout is discarded.
+- **No `run_python` tool.** A ```` ```python ```` block only runs when
+  `isPlottingPython()` is true (matplotlib); stdout is discarded.
 - **No `apply_patch`, no `fs_outline`, no `update_plan`.** Multi-file edits are N
   sequential `fs_edit` calls, each a full model round.
-- **Agent shell v3 is in** (§8; `specs/research/agent-shell-v3-closeout.md`).
-- **`CHANGELOG.md` is stale** — last entry `3.0.0-beta-81`, 2026-10-03.
+- **Agent shell v3 and agent reliability are in** (`specs/research/*-closeout.md`).
 - **`AGENTS.md` is a one-line pointer to this file.** Keep it that way.
 - **`fs_read` refuses binary files** and caps at 20 MB; `fs_grep` skips files over 2 MB.
   Perf traces (26–35 MB) cannot be read with the file tools.
@@ -479,16 +468,13 @@ Recorded so the next session does not re-derive it or mistake it for a bug:
 ## 17. WORKING PRINCIPLES
 
 1. **Read the file before editing it.** State what you found.
-2. **Trace the whole path.** A bug lives somewhere between the user's click and the
-   provider's payload. Find the actual point, not the plausible one.
+2. **Trace the whole path** from the click to the provider's payload; find the actual point.
 3. **Fix one thing at a time.** No refactors inside a bug fix, no features inside a
    refactor.
 4. **Show the diff and the reasoning before applying.** Apply when the logic holds.
 5. **Append a `progress.md` row and bump the version.** Mandatory.
 6. **Test the packaged app** for anything touching native modules, asar, IPC or the VM.
-7. **Never assume it works because the code looks right.** The RAG pipeline was assumed
-   working for months while `HierarchicalNSW` was `undefined` on every call. Verify with
-   output.
+7. **Never assume it works because the code looks right.** Verify with output (§11).
 8. **Preserve the aesthetic.** §12.
 9. **Respect the frozen stack.** Flag any new dependency and get approval.
 10. **When in doubt, ask.** 30 seconds beats 30 minutes of wrong work. Under a `/goal`,
@@ -504,11 +490,11 @@ src/main/
   index.ts           app entry, window, IPC registration, coordinator wiring
   ipc/ managers/     handlers; LMS, MTPLX and connection daemons
   services/
-    ChatService.ts (3698)   the turn, the tool loop, streaming
+    ChatService.ts (3831)   the turn, the tool loop, streaming
     SystemPromptService.ts  BASE_SYSTEM_PROMPT
     streamPolicy.ts         round caps, end reasons
     providerEndpoint.ts     every endpoint, base URL and header
-    MultiAgentRunCoordinator.ts (708), MultiAgentSidecarManager.ts, ObservabilityService.ts
+    MultiAgentRunCoordinator.ts (716), MultiAgentSidecarManager.ts, ObservabilityService.ts
     fs/  shell/  sandbox/  rag/  skills/  search/  web/
 src/preload/index.ts   typed bridge
 src/shared/            types.ts (IPC_CHANNELS, BackendProvider), agentTools, agentEvents, fsAccess
@@ -523,4 +509,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-03 | Version: 3.4.145 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-03 | Version: 3.4.164 | Maintained by: the agent — update this on every session*
