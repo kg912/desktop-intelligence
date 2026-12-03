@@ -149,4 +149,22 @@ describe('settings:saveGeneration', () => {
     expect(await saveGeneration('x')).toEqual({})
     expect(h.writes).toEqual([{}, {}])
   })
+
+  // specs/agent-harness-reliability.md 5.6 (H5): the Agent limits card saves through this path: no restart, no reload.
+  it('agentMaxToolRounds: saved instantly, clamped to 10..200; null (Unlimited) is a value; never runs lms', async () => {
+    expect(await saveGeneration({ agentMaxToolRounds: 150 })).toMatchObject({ agentMaxToolRounds: 150 })
+    await saveGeneration({ agentMaxToolRounds: 5000 })
+    await saveGeneration({ agentMaxToolRounds: null })
+    await saveGeneration({ agentMaxToolRounds: 'lots' })
+    expect(h.writes).toEqual([{ agentMaxToolRounds: 150 }, { agentMaxToolRounds: 200 }, { agentMaxToolRounds: null }, {}])
+    expect(h.spawned).toEqual([])
+  })
+
+  it('agentTurnBudgetUsd: saved instantly; a positive number or null (no cap); never runs lms', async () => {
+    expect(await saveGeneration({ agentTurnBudgetUsd: 0.5 })).toMatchObject({ agentTurnBudgetUsd: 0.5 })
+    await saveGeneration({ agentTurnBudgetUsd: null })
+    await saveGeneration({ agentTurnBudgetUsd: -1 })
+    expect(h.writes).toEqual([{ agentTurnBudgetUsd: 0.5 }, { agentTurnBudgetUsd: null }, {}])
+    expect(h.spawned).toEqual([])
+  })
 })

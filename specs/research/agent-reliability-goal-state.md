@@ -17,7 +17,7 @@ clean; renderer `tsc -p tsconfig.web.json` 64 errors; sidecar pytest 185 passed.
 | R5 | done | 3.4.152 | agent turns retry a mid-stream failure up to 2 times (same request), reset sentinel drops only text since the last tool row; tools-off unchanged |
 | R6 | done | 3.4.153 | agentPrompt() on file/shell turns: AGENT WORK block replaces the minimalism sections and the shell-discouraging paragraph; ~300 tok smaller; fs-turn goldens regenerated (diff = the swap only) |
 | R7 | done | 3.4.154 | RepeatMemory + no-progress (note at 3, pause/wrap-up at 6) in single chat (agent turns) and workers; shell/job tools exempt; writes clear memory; A9 no-progress half passes |
-| R8 | todo | | |
+| R8 | done | 3.4.155 | limit setting, pause + Continue, Agent limits card, multi-agent 10..200 with one-time 12 migration |
 | R9 | todo | | |
 | R10 | todo | | |
 | R11 | todo | | |

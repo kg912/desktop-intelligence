@@ -129,9 +129,21 @@ export const estimateTokens = (text: string): number => Math.ceil(text.length / 
  * may go to 100 (was 50). The setting holds the user's value; while it is still the default 12 it means 30.
  */
 export function shellToolRounds(configured: number | null | undefined): number | null {
+  // H5 (specs/agent-harness-reliability.md 5.6): the saved value as is (10..200, default 100); no "12 means 30" mapping.
   if (configured === null) return null
-  const v = configured ?? DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds ?? 12
-  return v === DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds ? 30 : Math.min(100, v)
+  return clampInt(configured ?? DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds, MA_ROUNDS_MIN, MA_ROUNDS_MAX, DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds as number)
+}
+
+export const MA_ROUNDS_MIN = 10
+export const MA_ROUNDS_MAX = 200
+
+/** H5: settings saved before 3.4.155 with the old default 12 move to the new default once; any other value stays. */
+export function migrateMultiAgentRounds(s: { multiAgentConfig?: Partial<MultiAgentConfig>; multiAgentRoundsMigrated?: boolean }):
+  { multiAgentConfig?: Partial<MultiAgentConfig>; multiAgentRoundsMigrated: true } | null {
+  if (s.multiAgentRoundsMigrated) return null
+  return s.multiAgentConfig?.maxToolRounds === 12
+    ? { multiAgentConfig: { ...s.multiAgentConfig, maxToolRounds: DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds }, multiAgentRoundsMigrated: true }
+    : { multiAgentRoundsMigrated: true }
 }
 
 export function estimateRunCost(input: {
@@ -250,7 +262,7 @@ export function sanitizeMultiAgentConfig(input: Partial<MultiAgentConfig> | null
   const budget = Number(c.budgetCapUsd)
   return {
     maxAgents: clampInt(c.maxAgents, 1, 8, d.maxAgents),
-    maxToolRounds: c.maxToolRounds === null ? null : clampInt(c.maxToolRounds ?? d.maxToolRounds, 1, 50, d.maxToolRounds as number),
+    maxToolRounds: c.maxToolRounds === null ? null : clampInt(c.maxToolRounds ?? d.maxToolRounds, MA_ROUNDS_MIN, MA_ROUNDS_MAX, d.maxToolRounds as number),
     budgetCapUsd: Number.isFinite(budget) && budget >= 0 ? budget : d.budgetCapUsd,
     models: {
       orchestrator: model(c.models?.orchestrator, d.models.orchestrator),

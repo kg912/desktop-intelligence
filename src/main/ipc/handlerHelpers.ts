@@ -6,6 +6,7 @@ import type { ConnectionState, DaemonState, GenerationSettings } from '../../sha
 import type { AppSettings } from '../services/SettingsStore'
 import { normalizeWebSearchSettings, EXA_TYPES } from '../../shared/webSearch'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
+import { agentRoundLimit, agentSpendCap } from '../../shared/agentLimits'
 
 /** Synthetic always-ready connection state for a cloud provider. */
 export function cloudModelState(
@@ -57,6 +58,11 @@ export function sanitizeGenerationPatch(patch: unknown): GenerationSettings {
   if (typeof p.openrouterReasoningEffort === 'string' && EFFORTS.has(p.openrouterReasoningEffort)) {
     out.openrouterReasoningEffort = p.openrouterReasoningEffort as GenerationSettings['openrouterReasoningEffort']
   }
+  // H5 (specs/agent-harness-reliability.md 5.6): the Agent limits card. null is a value (Unlimited / no cap).
+  if (p.agentMaxToolRounds === null || (typeof p.agentMaxToolRounds === 'number' && Number.isFinite(p.agentMaxToolRounds))) {
+    out.agentMaxToolRounds = agentRoundLimit(p.agentMaxToolRounds)
+  }
+  if (p.agentTurnBudgetUsd === null || agentSpendCap(p.agentTurnBudgetUsd) !== null) out.agentTurnBudgetUsd = agentSpendCap(p.agentTurnBudgetUsd)
   return out
 }
 

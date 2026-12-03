@@ -409,3 +409,62 @@ describe('sampling controls', () => {
     expect(screen.getByText('6000 / 6000')).toBeTruthy()
   })
 })
+
+// specs/agent-harness-reliability.md 5.6 (H5) and the mockup's Agent limits card: one value each for every provider,
+// saved at once through settings:saveGeneration: no restart banner, no reload, no sampling change, enabled while a
+// provider restart is pending.
+describe('Agent limits card', () => {
+  const limits = () => screen.getByRole('region', { name: 'Agent limits' })
+  const rounds = () => within(limits()).getByLabelText('Tool rounds per turn') as HTMLInputElement
+  const cap = () => within(limits()).getByLabelText('Spend cap per turn (USD)') as HTMLInputElement
+  const slide = (v: number) => { fireEvent.change(rounds(), { target: { value: String(v) } }); fireEvent.mouseUp(rounds()) }
+
+  it.each(PROVIDERS)('%s: shows the saved round limit, 100 by default', async (p) => {
+    await renderPanel(p)
+    expect(rounds().value).toBe('100')
+    expect(within(limits()).getByText('100')).toBeTruthy()
+  })
+
+  it('agentMaxToolRounds: the far right is Unlimited, saved as null at once, with nothing else saved, reloaded or restarted', async () => {
+    await renderPanel('lmstudio', { backend: { agentMaxToolRounds: 60 } })
+    expect(rounds().value).toBe('60')
+    slide(210)
+    await waitFor(() => expect(api.saveGenerationSettings).toHaveBeenCalledWith({ agentMaxToolRounds: null }))
+    expect(within(limits()).getByText('Unlimited')).toBeTruthy()
+    slide(150)
+    await waitFor(() => expect(api.saveGenerationSettings).toHaveBeenLastCalledWith({ agentMaxToolRounds: 150 }))
+    expect(api.saveBackendSettings).not.toHaveBeenCalled()
+    expect(api.reloadModel).not.toHaveBeenCalled()
+    expect(api.restartApp).not.toHaveBeenCalled()
+    expect(screen.queryByText('Restart required for the provider change to take effect.')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Save settings' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('agentTurnBudgetUsd: on OpenRouter a number is saved at once, empty saves no cap', async () => {
+    await renderPanel('openrouter')
+    expect(cap().placeholder).toBe('No cap')
+    fireEvent.change(cap(), { target: { value: '0.5' } })
+    fireEvent.blur(cap())
+    await waitFor(() => expect(api.saveGenerationSettings).toHaveBeenCalledWith({ agentTurnBudgetUsd: 0.5 }))
+    fireEvent.change(cap(), { target: { value: '' } })
+    fireEvent.blur(cap())
+    await waitFor(() => expect(api.saveGenerationSettings).toHaveBeenLastCalledWith({ agentTurnBudgetUsd: null }))
+    expect(api.reloadModel).not.toHaveBeenCalled()
+  })
+
+  it.each(['lmstudio', 'ollama', 'mtplx'] as const)('%s: the spend cap is dimmed and labelled as not used', async (p) => {
+    await renderPanel(p)
+    expect(cap().disabled).toBe(true)
+    expect(within(limits()).getByText(`Not used by ${NAMES[p]}`)).toBeTruthy()
+  })
+
+  it('stays enabled while a provider restart is pending', async () => {
+    await renderPanel('lmstudio')
+    fireEvent.click(card('openrouter'))
+    expect(screen.getByRole('status').textContent).toContain('Restart required')
+    expect(rounds().disabled).toBe(false)
+    slide(40)
+    await waitFor(() => expect(api.saveGenerationSettings).toHaveBeenCalledWith({ agentMaxToolRounds: 40 }))
+    expect(api.restartApp).not.toHaveBeenCalled()
+  })
+})

@@ -73,7 +73,7 @@ describe('the request (3.4, D10)', () => {
   it('fs.shell carries the profile, approval, jobs, terminals, escalation and the shell round limit (12 by default becomes 30)', async () => {
     const t = setup(true)
     await t.start()
-    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }], shell: { network: 'none', isolation: 'vm', approval: { mode: 'ask' }, jobs: false, pty: false, networkEscalation: true, maxToolRounds: 30 } })
+    expect(t.sent().fs).toEqual({ roots: [{ path: '/Users/you/p', access: 'write' }], shell: { network: 'none', isolation: 'vm', approval: { mode: 'ask' }, jobs: false, pty: false, networkEscalation: true, maxToolRounds: 100 } })
   })
   it('v3 W10: the shell context is built for the run\'s chat (its workspace map); worker fs_edit and fs_write name builtin__bash and the run panel', async () => {
     const t = setup(true)

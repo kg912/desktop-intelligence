@@ -164,6 +164,21 @@ import { shellToolRounds } from '../multiAgentModels'
 
 describe('shellToolRounds (D10)', () => {
   it('the default 12 becomes 30; another value is kept, at most 100; unlimited stays unlimited', () => {
-    expect([shellToolRounds(12), shellToolRounds(undefined), shellToolRounds(20), shellToolRounds(50), shellToolRounds(150), shellToolRounds(null)]).toEqual([30, 30, 20, 50, 100, null])
+    // H5 (specs/agent-harness-reliability.md 5.6): no "12 means 30" mapping; the saved value is used, 10..200, default 100.
+    expect([shellToolRounds(12), shellToolRounds(undefined), shellToolRounds(20), shellToolRounds(150), shellToolRounds(500), shellToolRounds(null)]).toEqual([12, 100, 20, 150, 200, null])
+  })
+})
+
+import { migrateMultiAgentRounds } from '../multiAgentModels'
+
+describe('migrateMultiAgentRounds (H5): a saved 12 becomes the new default once; any other value stays', () => {
+  it('12 → 100 with the marker, once', () => {
+    expect(migrateMultiAgentRounds({ multiAgentConfig: { maxToolRounds: 12 } })).toEqual({ multiAgentConfig: { maxToolRounds: 100 }, multiAgentRoundsMigrated: true })
+    expect(migrateMultiAgentRounds({ multiAgentConfig: { maxToolRounds: 12 }, multiAgentRoundsMigrated: true })).toBeNull()
+  })
+  it('other values and Unlimited are kept (only the marker is written)', () => {
+    expect(migrateMultiAgentRounds({ multiAgentConfig: { maxToolRounds: 20 } })).toEqual({ multiAgentRoundsMigrated: true })
+    expect(migrateMultiAgentRounds({ multiAgentConfig: { maxToolRounds: null } })).toEqual({ multiAgentRoundsMigrated: true })
+    expect(migrateMultiAgentRounds({})).toEqual({ multiAgentRoundsMigrated: true })
   })
 })

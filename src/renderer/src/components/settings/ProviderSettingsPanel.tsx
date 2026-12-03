@@ -14,6 +14,7 @@ import { SELECTABLE_PROVIDERS, type BackendProvider, type AvailableModel, type O
 import { SAMPLING_SUPPORT, samplingPayload, type SamplingSettings } from '../../../../shared/providerParams'
 import { requiresRestart, savePlan, FIELD_CLASS, type ProviderField } from '../../../../shared/restartRequirements'
 import { runProviderSave } from '../../lib/providerSave'
+import { AGENT_ROUNDS_MAX, AGENT_ROUNDS_MIN, agentRoundLimit, agentSpendCap } from '../../../../shared/agentLimits'
 import { useProviderDaemon } from '../../hooks/useProviderDaemon'
 import { useModelStore } from '../../store/ModelStore'
 import './providerSettings.css'
@@ -69,6 +70,51 @@ function DebouncedSlider({ value, min, max, step, disabled, onChange, label }: {
       onTouchStart={() => { dragging.current = true }}
       onTouchEnd={() => { dragging.current = false; commit(local) }}
     />
+  )
+}
+
+/** The slider's far right: Unlimited (saved as null). */
+const ROUNDS_UNLIMITED = AGENT_ROUNDS_MAX + 10
+
+/**
+ * Agent limits (specs/agent-harness-reliability.md 5.6, H5; mockup card 1): one value each for every provider. Saved at
+ * once through settings:saveGeneration (read per turn): never the Save button, a restart or a model reload, so it stays
+ * usable while a provider restart is pending.
+ */
+function AgentLimitsCard({ provider, rounds: savedRounds, budget: savedBudget }: { provider: BackendProvider; rounds: number | null; budget: number | null }) {
+  const [rounds, setRounds] = useState<number | null>(savedRounds)
+  const [budget, setBudget] = useState(savedBudget === null ? '' : String(savedBudget))
+  const lastBudget = useRef<number | null>(savedBudget)
+  useEffect(() => { setRounds(savedRounds) }, [savedRounds])
+  useEffect(() => { setBudget(savedBudget === null ? '' : String(savedBudget)); lastBudget.current = savedBudget }, [savedBudget])
+  const save = (patch: { agentMaxToolRounds?: number | null; agentTurnBudgetUsd?: number | null }) => {
+    void window.api.saveGenerationSettings(patch).catch((e: unknown) => console.warn('[Settings] agent limits not saved:', e))
+  }
+  const commitBudget = () => {
+    const value = budget.trim() === '' ? null : agentSpendCap(Number(budget))
+    if (value === lastBudget.current) return
+    lastBudget.current = value
+    save({ agentTurnBudgetUsd: value })
+  }
+  const cloud = provider === 'openrouter'
+  return (
+    <section className="ps-card" aria-label="Agent limits">
+      <h2>Agent limits</h2>
+      <div className="ps-row"><span>Tool rounds per turn</span><span className="ps-mono" style={{ fontSize: 11, color: '#cfcfcf' }}>{rounds === null ? 'Unlimited' : rounds}</span></div>
+      <DebouncedSlider
+        label="Tool rounds per turn" min={AGENT_ROUNDS_MIN} max={ROUNDS_UNLIMITED} step={10} value={rounds ?? ROUNDS_UNLIMITED} disabled={false}
+        onChange={(v) => { const next = v >= ROUNDS_UNLIMITED ? null : v; setRounds(next); save({ agentMaxToolRounds: next }) }}
+      />
+      <p className="ps-hint">A round is one model reply that calls tools. At the limit the agent pauses and you can continue. The far right is Unlimited: Stop, the context window and the no-progress check still apply.</p>
+      <div className="ps-row" style={{ marginTop: 6 }}><span>Spend cap per turn (USD)</span>{!cloud && <span className="ps-hint">Not used by {NAME[provider]}</span>}</div>
+      <input
+        aria-label="Spend cap per turn (USD)" type="number" min={0} step={0.05} className="ps-field" placeholder="No cap" value={budget}
+        disabled={!cloud} style={cloud ? { width: 140 } : { width: 140, opacity: 0.5 }}
+        onChange={(e) => setBudget(e.target.value)} onBlur={commitBudget}
+        onKeyDown={(e) => { if (e.key === 'Enter') commitBudget() }}
+      />
+      <p className="ps-hint">OpenRouter only, from its reported cost. Empty means no cap. Both apply from the next turn, with no restart or model reload.</p>
+    </section>
   )
 }
 
@@ -637,6 +683,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
                   placeholder="You are a helpful assistant…" onChange={(e) => set({ systemPrompt: e.target.value.slice(0, PROMPT_MAX) })}
                 />
               </section>
+              <AgentLimitsCard provider={active} rounds={agentRoundLimit(saved?.agentMaxToolRounds)} budget={agentSpendCap(saved?.agentTurnBudgetUsd)} />
             </div>
 
             <div className={`ps-stack ps-right${locked ? ' ps-locked' : ''}`} role="group" aria-label="Context and sampling" aria-disabled={locked || undefined}>

@@ -7,7 +7,7 @@ export const ALL_FLAVOURS: ProviderFlavour[] = ['openrouter', 'lmstudio', 'lmstu
 export const SSE_FLAVOURS: ProviderFlavour[] = ['openrouter', 'lmstudio', 'lmstudio-think', 'mtplx', 'nvidia']
 export const providerOf = (f: ProviderFlavour): string => (f === 'lmstudio-think' ? 'lmstudio' : f)
 
-export type UsageShape = { prompt_tokens?: number; completion_tokens?: number }
+export type UsageShape = { prompt_tokens?: number; completion_tokens?: number; cost?: number }
 
 export type Step =
   | { t: number; reasoning: string }

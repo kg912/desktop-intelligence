@@ -37,6 +37,10 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
     ['repeatPenalty', 'instant'],
     // handlers.ts CHAT_SEND ~324 readSettings() per send, ~337 prepends settings.systemPrompt.
     ['systemPrompt', 'instant'],
+    // ChatService.send per turn: agentRoundLimit(appSettings.agentMaxToolRounds), agentSpendCap(appSettings.agentTurnBudgetUsd)
+    // (specs/agent-harness-reliability.md 5.6; proven per turn by faultHarness/agentLimits.test.ts).
+    ['agentMaxToolRounds', 'instant'],
+    ['agentTurnBudgetUsd', 'instant'],
     // `lms load` arguments (handlers.ts ~934 buildLmsLoadArgs; LMSDaemonManager at boot): reload on LM Studio.
     ['contextLength', 'reload'],
     ['gpuOffload', 'reload'],
@@ -46,12 +50,12 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
   })
 
   it('has no other rows, and RESTART_REQUIRED_FIELDS lists exactly the restart rows', () => {
-    expect(Object.keys(FIELD_CLASS)).toHaveLength(22)
+    expect(Object.keys(FIELD_CLASS)).toHaveLength(24)
     expect([...RESTART_REQUIRED_FIELDS].sort()).toEqual(['backendProvider', 'mtplxBaseUrl', 'mtplxBinaryPath', 'mtplxServeModel', 'nvidiaApiKey', 'nvidiaModel'])
   })
 
   it('GENERATION_FIELDS is the settings:saveGeneration payload (spec 4.3)', () => {
-    expect([...GENERATION_FIELDS]).toEqual(['temperature', 'topP', 'maxOutputTokens', 'unlimitedOutputTokens', 'repeatPenalty', 'systemPrompt', 'openrouterReasoningEffort'])
+    expect([...GENERATION_FIELDS]).toEqual(['temperature', 'topP', 'maxOutputTokens', 'unlimitedOutputTokens', 'repeatPenalty', 'systemPrompt', 'openrouterReasoningEffort', 'agentMaxToolRounds', 'agentTurnBudgetUsd'])
   })
 })
 

@@ -52,10 +52,10 @@ PLAN = {"steps": [{"id": "1.1", "label": "Fix the parser", "role": "Editor", "de
 def test_request_shell_context_defaults_and_dump():
     r = request({"network": "registries"})
     assert r.fs.shell.model_dump() == {"network": "registries", "isolation": "vm", "approval": {"mode": "ask"}, "jobs": False, "pty": False,
-                                       "networkEscalation": True, "maxToolRounds": 30}
+                                       "networkEscalation": True, "maxToolRounds": 100}  # H5: default 100
     assert "shell" not in request(None).model_dump()["fs"]
-    assert request().model_dump()["fs"]["shell"]["maxToolRounds"] == 30
-    for bad in ({"network": "all"}, {"isolation": "docker"}, {"approval": {"mode": "never"}}, {"maxToolRounds": 101}, {"maxToolRounds": 0}):
+    assert request().model_dump()["fs"]["shell"]["maxToolRounds"] == 30  # request() passes 30 explicitly
+    for bad in ({"network": "all"}, {"isolation": "docker"}, {"approval": {"mode": "never"}}, {"maxToolRounds": 201}, {"maxToolRounds": 0}):
         with pytest.raises(ValidationError):
             request(bad)
 

@@ -153,7 +153,7 @@ class Pricing(BaseModel):
 class Config(BaseModel):
     maxAgents: int = Field(ge=1, le=8)
     # None = unlimited: no forced wrap-up round; the budget cap, repetition guard and context window still stop a worker.
-    maxToolRounds: int | None = Field(default=12, ge=1, le=50)
+    maxToolRounds: int | None = Field(default=12, ge=1, le=200)  # H5: 12 without the shell; the app sends 10..200
     budgetCapUsd: float = Field(ge=0)
     models: dict[str, str]
     reflectionPassThreshold: int = Field(ge=1, le=5)
@@ -222,8 +222,8 @@ class ShellRunContext(BaseModel):
     pty: bool = False
     networkEscalation: bool = True
     # D10: with the shell, the worker's tool-round limit (default 30, at most 100; None = unlimited) replaces
-    # Config.maxToolRounds, whose own default and limit (12, 50) stay for runs without the shell.
-    maxToolRounds: int | None = Field(default=30, ge=1, le=100)
+    # H5: default 100 with the shell, at most 200; Config.maxToolRounds (default 12) stays for runs without it.
+    maxToolRounds: int | None = Field(default=100, ge=1, le=200)
     # v3 W10: the workspace map's per-root facts; the worker block adds the step's write set. Dumped only when present.
     workspace: ShellWorkspace | None = None
 
@@ -1469,7 +1469,7 @@ def step_shell(step: dict[str, Any]) -> str:
 
 
 def tool_round_limit(run: Run) -> int | None:
-    """D10: the shell's limit (default 30, at most 100) when the run offers it, else Config.maxToolRounds (12, at most 50)."""
+    """D10, H5: the shell's limit (default 100, at most 200) when the run offers it, else Config.maxToolRounds (default 12)."""
     fs = run.request.fs
     return fs.shell.maxToolRounds if fs is not None and fs.shell is not None else run.config.maxToolRounds
 

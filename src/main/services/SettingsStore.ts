@@ -57,6 +57,12 @@ export interface AppSettings {
   maxOutputTokens?: number
   /** When true, max_tokens / num_predict is omitted from the API payload entirely. Default: false */
   unlimitedOutputTokens?: boolean
+  /** H5 (specs/agent-harness-reliability.md 5.6): tool rounds per agent turn, 10..200; null = Unlimited; absent = 100. */
+  agentMaxToolRounds?: number | null
+  /** H5: spend cap per agent turn in USD on OpenRouter (reported cost); null or absent = no cap. */
+  agentTurnBudgetUsd?: number | null
+  /** H5: the one-time move of a saved multi-agent maxToolRounds of 12 (the old default) to 100 has run. */
+  multiAgentRoundsMigrated?: boolean
   /** Repetition penalty (1.0–1.5). Default: 1.1 */
   repeatPenalty?: number
   /** Global system prompt prepended to every request. Default: '' */

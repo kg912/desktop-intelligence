@@ -3,7 +3,7 @@
   "task": "Summarise the project notes",
   "config": {
     "maxAgents": 4,
-    "maxToolRounds": 12,
+    "maxToolRounds": 100,
     "budgetCapUsd": 0.5,
     "models": {
       "orchestrator": "m/orchestrator",

@@ -63,7 +63,7 @@ export type ObsEventType =
   | 'stream_diagnostics'
   | 'usage_mismatch'
   /** specs/agent-harness-reliability.md H1: older tool results stubbed to fit the context window. */
-  | 'compaction' | 'no_progress'
+  | 'compaction' | 'no_progress' | 'round_limit'
 
 export interface ObsEvent {
   type: ObsEventType

@@ -327,7 +327,7 @@ export interface GenerationStats {
   answerTokens?: number   // completion tokens excluding the think block (what goes into context next turn)
   aborted?:      boolean
   /** How the turn ended (specs/agent-loop-fault-harness.md §7). Absent on old payloads = a normal end. */
-  endReason?:    'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'no_progress' | 'context'
+  endReason?:    'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'no_progress' | 'spend_cap' | 'context'
   /** One line for the user when the turn did not end normally. */
   notice?:       string
   /** promptTokens is the local estimate: the backend reported no usage. */
@@ -800,7 +800,7 @@ export const DEFAULT_SYNTHESIZER_MODEL = 'qwen/qwen3-235b-a22b-2507'
 
 export const DEFAULT_MULTI_AGENT_CONFIG: MultiAgentConfig = {
   maxAgents:               4,
-  maxToolRounds:           12,
+  maxToolRounds:           100,
   budgetCapUsd:            0.5,
   models: {
     orchestrator: DEFAULT_ORCHESTRATOR_MODEL,
@@ -1438,6 +1438,10 @@ export interface GenerationSettings {
   repeatPenalty?:             number
   systemPrompt?:              string
   openrouterReasoningEffort?: OpenRouterReasoningEffort
+  /** H5: tool rounds per agent turn (10..200); null = Unlimited. */
+  agentMaxToolRounds?:        number | null
+  /** H5: spend cap per agent turn in USD (OpenRouter); null = no cap. */
+  agentTurnBudgetUsd?:        number | null
 }
 
 export interface ReloadResult {
@@ -1473,6 +1477,9 @@ export interface BackendSettings {
   openrouterModel:            string
   /** Reasoning effort for OpenRouter models that support extended thinking. Default: 'auto' */
   openrouterReasoningEffort?: OpenRouterReasoningEffort
+  /** H5: tool rounds per agent turn (null = Unlimited) and spend cap in USD (null = none), as the turn uses them. */
+  agentMaxToolRounds?:        number | null
+  agentTurnBudgetUsd?:        number | null
   /** MTPLX base URL. Default http://localhost:8000 — port is user-configurable in the MTPLX app. */
   mtplxBaseUrl:               string
   /** Optional absolute path to the `mtplx` command, for installs the app cannot find on its own. */

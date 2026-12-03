@@ -58,9 +58,9 @@ def test_prompts_and_tools_with_file_access_and_no_shell_equal_the_phase0_captur
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
-def test_max_tool_rounds_defaults_without_shell_are_12_and_50():
+def test_max_tool_rounds_defaults_without_shell_are_12_and_200():  # H5: bounds 200
     base = dict(maxAgents=1, budgetCapUsd=1, models={}, reflectionPassThreshold=1, maxRetriesPerAgent=0, hitlTimeoutMs=1_000)
     assert s.Config(**base).maxToolRounds == 12
-    assert s.Config(**base, maxToolRounds=50).maxToolRounds == 50
+    assert s.Config(**base, maxToolRounds=200).maxToolRounds == 200
     with pytest.raises(ValidationError):
-        s.Config(**base, maxToolRounds=51)
+        s.Config(**base, maxToolRounds=201)

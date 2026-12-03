@@ -28,6 +28,9 @@ export const FIELD_CLASS = {
   unlimitedOutputTokens: 'instant',
   repeatPenalty: 'instant',
   systemPrompt: 'instant',
+  // H5 (specs/agent-harness-reliability.md 5.6): read by ChatService per turn (readSettings at send).
+  agentMaxToolRounds: 'instant',
+  agentTurnBudgetUsd: 'instant',
   contextLength: 'reload',
   gpuOffload: 'reload',
   modelId: 'reload',
@@ -43,6 +46,7 @@ export const RESTART_REQUIRED_FIELDS: readonly ProviderField[] = FIELDS.filter((
 /** The settings:saveGeneration payload: persisted only, read per request. */
 export const GENERATION_FIELDS = [
   'temperature', 'topP', 'maxOutputTokens', 'unlimitedOutputTokens', 'repeatPenalty', 'systemPrompt', 'openrouterReasoningEffort',
+  'agentMaxToolRounds', 'agentTurnBudgetUsd',
 ] as const satisfies readonly ProviderField[]
 const GENERATION = new Set<ProviderField>(GENERATION_FIELDS)
 

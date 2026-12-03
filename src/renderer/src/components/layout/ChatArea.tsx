@@ -3,7 +3,7 @@ import { useRef, useEffect, useLayoutEffect, useMemo, useReducer, useImperativeH
 import { AnimatePresence } from 'framer-motion'
 import { ShellChatPanel } from '../chat/ShellChatPanel'
 import { CompactToast } from '../chat/CompactToast'
-import { RowView, RowMeasureCtx, UiStateCtx } from '../chat/ChatRows'
+import { ContinueCtx, RowView, RowMeasureCtx, UiStateCtx } from '../chat/ChatRows'
 import { useModelRuntime } from '../../store/ModelStore'
 import { completedMessages, streamingMessage, chatRows, skillVersionsSignal } from '../../signals/chatSignals'
 import { useSkillVersions } from '../../lib/skillHistory'
@@ -65,6 +65,9 @@ function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, top
   const versions = useSkillVersions(streaming ? [...completedSkills, ...doneSkills([streaming])] : completedSkills)
   useEffect(() => { skillVersionsSignal.value = versions }, [versions])
   const rows = chatRows.value
+  // H6: Continue sends through the same path as a suggestion, and only the last message's pause notice offers it.
+  const lastMessageId = rows.at(-1)?.messageId ?? null
+  const continueCtx = useMemo(() => (onSuggest ? { send: onSuggest, lastMessageId } : null), [onSuggest, lastMessageId])
 
   // Per chat: the height cache and the UI state store (expansion and the like) start empty.
   const heights = useMemo(() => new RowHeightCache(), [activeChatId])
@@ -281,6 +284,7 @@ function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, top
         <div ref={contentRef}>
           <div ref={listRef} className="chat-column" style={{ paddingTop: listTop, paddingBottom: PAD }}>
             <ChatIdCtx.Provider value={activeChatId}>
+              <ContinueCtx.Provider value={continueCtx}>
               <UiStateCtx.Provider value={ui}>
                 <RowMeasureCtx.Provider value={measure}>
                   <div style={{ height: win.padTop + shift.current - settle }} />
@@ -288,6 +292,7 @@ function ChatArea({ activeChatId, onSuggest, chatSystemInstructions, footer, top
                   <div style={{ height: win.padBottom }} />
                 </RowMeasureCtx.Provider>
               </UiStateCtx.Provider>
+              </ContinueCtx.Provider>
             </ChatIdCtx.Provider>
           </div>
           {activeChatId && <div className="chat-column px-6"><ShellChatPanel chatId={activeChatId} /></div>}

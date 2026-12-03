@@ -2,7 +2,7 @@
 // ChatService's reader records what it saw into a StreamOutcome; decideStreamEnd() maps that to the next action.
 // Pure: no Electron, no I/O, so the policy is unit-testable on its own.
 
-export type EndReason = 'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'no_progress' | 'context'
+export type EndReason = 'stop' | 'length' | 'error' | 'stall' | 'aborted' | 'step_limit' | 'no_progress' | 'spend_cap' | 'context'
 
 /** Why the reader stopped reading early, if it did. */
 export type AbortSource = 'user' | 'stall' | 'tool' | 'repetition' | null

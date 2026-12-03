@@ -802,9 +802,9 @@ describe('Max tool rounds', () => {
     }
     render(<MultiAgentSettingsPanel />)
     const slider = await screen.findByLabelText('Max tool rounds') as HTMLInputElement
-    expect(slider.min).toBe('1')
+    expect(slider.min).toBe('10') // H5: 10 to 200, then Unlimited
     await waitFor(() => expect(slider.value).toBe(String(DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds)))
-    expect(screen.getByText(/budget cap, the repetition guard and the model's context window/)).toBeTruthy()
+    expect(screen.getByText(/budget cap, the no-progress check, the repetition guard and the model's context window/)).toBeTruthy()
     fireEvent.change(slider, { target: { value: slider.max } })
     expect(screen.getByText('Unlimited')).toBeTruthy()
     fireEvent.click(screen.getByText('Save multi-agent defaults'))

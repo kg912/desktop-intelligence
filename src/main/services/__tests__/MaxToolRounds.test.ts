@@ -48,11 +48,13 @@ describe('maxToolRounds reaches the sidecar request', () => {
 
 describe('maxToolRounds config and estimate', () => {
   it('defaults to 12, keeps null as unlimited, clamps to 1–50', () => {
-    expect(DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds).toBe(12)
-    expect(sanitizeMultiAgentConfig({}).maxToolRounds).toBe(12)
+    // H5 (specs/agent-harness-reliability.md 5.6): 10 to 200 or Unlimited, default 100.
+    expect(DEFAULT_MULTI_AGENT_CONFIG.maxToolRounds).toBe(100)
+    expect(sanitizeMultiAgentConfig({}).maxToolRounds).toBe(100)
     expect(sanitizeMultiAgentConfig({ maxToolRounds: null }).maxToolRounds).toBeNull()
-    expect(sanitizeMultiAgentConfig({ maxToolRounds: 99 }).maxToolRounds).toBe(50)
-    expect(sanitizeMultiAgentConfig({ maxToolRounds: 0 }).maxToolRounds).toBe(1)
+    expect(sanitizeMultiAgentConfig({ maxToolRounds: 999 }).maxToolRounds).toBe(200)
+    expect(sanitizeMultiAgentConfig({ maxToolRounds: 0 }).maxToolRounds).toBe(10)
+    expect(sanitizeMultiAgentConfig({ maxToolRounds: 150 }).maxToolRounds).toBe(150)
   })
 
   const steps: AgentStep[] = [{ id: '1.1', label: 'Research', stage: 'worker', role: 'Researcher', model: 'm/work', phase: 1 }]

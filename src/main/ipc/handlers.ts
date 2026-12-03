@@ -8,6 +8,7 @@ import { modelConnectionManager, mtplxConnectionManager } from '../managers/Mode
 import { lmsDaemonManager, findLmsBinary } from '../managers/LMSDaemonManager'
 import { mtplxDaemonManager } from '../managers/MTPLXDaemonManager'
 import { describeUnsafePort, portFromUrl } from '../../shared/unsafePorts'
+import { agentRoundLimit, agentSpendCap } from '../../shared/agentLimits'
 import { findLocalServers } from '../services/mtplxDiscovery'
 import { chatService } from '../services/ChatService'
 import { processFile } from '../services/FileProcessorService'
@@ -60,7 +61,7 @@ import type {
 import { DEFAULT_SIDECAR_PORT, multiAgentSidecar } from '../services/MultiAgentSidecarManager'
 import { getMultiAgentCoordinator } from '../services/multiAgentRuntime'
 import { getOpenRouterCatalogue } from '../services/OpenRouterCatalogue'
-import { sanitizeMultiAgentConfig } from '../../shared/multiAgentModels'
+import { migrateMultiAgentRounds, sanitizeMultiAgentConfig } from '../../shared/multiAgentModels'
 import type { OpenRouterModelInfo } from '../../shared/multiAgentModels'
 import { DEFAULT_MODEL_ID } from '../../shared/types'
 import type { AgentStep } from '../../shared/types'
@@ -1130,6 +1131,9 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
       mtplxModel:        s.mtplxModel       ?? '',
       mtplxBinaryPath:   s.mtplxBinaryPath  ?? '',
       mtplxServeModel:   s.mtplxServeModel  ?? '',
+      // H5: the Agent limits card (saved through settings:saveGeneration).
+      agentMaxToolRounds: agentRoundLimit(s.agentMaxToolRounds),
+      agentTurnBudgetUsd: agentSpendCap(s.agentTurnBudgetUsd),
     }
   })
 
@@ -1632,6 +1636,8 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
   })
 
   ipcMain.handle(IPC_CHANNELS.MULTI_AGENT_GET_CONFIG, async (): Promise<MultiAgentConfig & { sidecarPort: number }> => {
+    const migration = migrateMultiAgentRounds(readSettings()) // H5: a saved 12 becomes the new default, once
+    if (migration) writeSettings(migration as Parameters<typeof writeSettings>[0])
     const settings = readSettings()
     return {
       ...sanitizeMultiAgentConfig(settings.multiAgentConfig),

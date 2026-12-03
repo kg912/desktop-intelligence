@@ -62,12 +62,13 @@ import { randomUUID } from "crypto";
 import { shellTools } from "./shell/shellInstance";
 import { compactMessages, contextWindowFor, isChatStub } from "./contextPolicy";
 import { NO_PROGRESS_LINE, RepeatMemory, nextIdle, roundIsNew } from "./progressGuard";
+import { PAUSE_REASONS, agentRoundLimit, agentSpendCap } from "../../shared/agentLimits";
 import { turnTranscript } from "./turnTranscript";
 import { SHELL_TOOL_NAMES, fsSchemasWithShell } from "./shell/shellTools";
 
 /** v3 V8: with the shell offered, the round's last tool result gets the budget line at 70 % and cap - 2. */
-function withRoundNotice<T extends { role: string; content: unknown }>(msgs: T[], round: number): T[] {
-  const notice = roundNotice(round, MAX_TOOL_ROUNDS);
+function withRoundNotice<T extends { role: string; content: unknown }>(msgs: T[], round: number, cap: number | null): T[] {
+  const notice = roundNotice(round, cap);
   const i = msgs.map((m) => m.role).lastIndexOf("tool");
   if (!notice || i < 0 || typeof msgs[i].content !== "string") return msgs;
   return msgs.map((m, k) => (k === i ? { ...m, content: `${m.content as string}\n${notice}` } : m));
@@ -1661,6 +1662,11 @@ export class ChatService {
     let retries = 0;
     let continuations = 0;
     let midRetries = 0;
+    // H5, H6 (5.6): agent turns have the saved round limit (default 100, null = Unlimited) and, on OpenRouter, an
+    // optional spend cap on reported cost; reaching either pauses the turn. Tools-off turns keep MAX_TOOL_ROUNDS.
+    const roundLimit = agentTurn ? agentRoundLimit(appSettings.agentMaxToolRounds) : MAX_TOOL_ROUNDS;
+    const spendCap = agentTurn && isOpenRouter ? agentSpendCap(appSettings.agentTurnBudgetUsd) : null;
+    let turnCostUsd = 0;
     let toolRounds = 0;          // tool-executing iterations, all tools together (MAX_TOOL_ROUNDS)
     let blockedRepeats = 0;      // identical calls refused (MAX_IDENTICAL_CALLS)
     let capHit = false;          // the step cap or repeat guard forced the final answer
@@ -1761,7 +1767,19 @@ export class ChatService {
             this._obsCapture({ type: "compaction", payload: { stubbed: fit.stubbed.length, tokensFreed: fit.tokensFreed, window: chatWindow, round: toolRounds }, ts: Date.now() });
           }
         }
-        if (toolRounds >= MAX_TOOL_ROUNDS || blockedRepeats >= 2) capHit = true;
+        if (agentTurn) {
+          const atLimit = roundLimit !== null && toolRounds >= roundLimit;
+          const atCap = spendCap !== null && turnCostUsd >= spendCap;
+          if (atLimit || atCap) {
+            // H6: a pause, not a forced answer: no request is made; Continue picks the work up on the next turn.
+            endReason = atLimit ? "step_limit" : "spend_cap";
+            notice = atLimit
+              ? `Paused after ${toolRounds} tool rounds. Nothing was lost.`
+              : `Paused: this turn reached its $${(spendCap ?? 0).toFixed(2)} spend cap.`;
+            this._obsCapture({ type: "round_limit", payload: { reason: endReason, rounds: toolRounds, costUsd: turnCostUsd }, ts: Date.now() });
+            break;
+          }
+        } else if (toolRounds >= MAX_TOOL_ROUNDS || blockedRepeats >= 2) capHit = true;
         const forceFinalAnswer = searchLoopCount >= MAX_SEARCH_LOOPS || capHit;
         // When forcing a final answer, inject an explicit stop instruction so
         // aggressive tool-calling models (Qwen3.6, Gemma 4) don't try to search
@@ -1778,7 +1796,7 @@ export class ChatService {
                   (capHit ? "You have used all permitted tool steps for this turn. " : "You have used all permitted web searches. ") +
                   "Do NOT emit any tool calls. " +
                   "Write your complete final answer now using only the " +
-                  "search results already provided above.",
+                  (capHit ? "tool results already provided above." : "search results already provided above."),
               },
             ]
           : currentMessages;
@@ -2226,6 +2244,8 @@ export class ChatService {
                   prompt_tokens?: number;
                   completion_tokens?: number;
                   total_tokens?: number;
+                  /** OpenRouter's reported cost in USD (the spend cap's source). */
+                  cost?: number;
                 };
               };
               try { parsed = JSON.parse(data); } catch { badFrames++; continue; }
@@ -2241,6 +2261,7 @@ export class ChatService {
               if (parsed.usage) {
                 if (parsed.usage.prompt_tokens)     { promptTokens = parsed.usage.prompt_tokens; promptReported = true; }
                 if (parsed.usage.completion_tokens) reqReportedCompletion = parsed.usage.completion_tokens;
+                if (typeof parsed.usage.cost === "number" && Number.isFinite(parsed.usage.cost)) turnCostUsd += parsed.usage.cost;
                 if (DEBUG && !parsed.choices?.length)
                   console.log(
                     `[DEBUG][ChatService][Usage] prompt_tokens=${parsed.usage.prompt_tokens} completion_tokens=${parsed.usage.completion_tokens} total_tokens=${parsed.usage.total_tokens}`,
@@ -2511,7 +2532,7 @@ export class ChatService {
                 // Only web search counts toward MAX_SEARCH_LOOPS; every tool counts toward MAX_TOOL_ROUNDS.
                 if (isMidBrave) searchLoopCount++;
                 toolRounds++;
-                if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds);
+                if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds, roundLimit);
                 break;
               }
             }
@@ -3180,7 +3201,7 @@ export class ChatService {
               if (step.action === "pause") noProgressPause = true;
             }
             toolRounds++;
-            if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds);
+            if (shellSchemas.length) currentMessages = withRoundNotice(currentMessages, toolRounds, roundLimit);
             if (noProgressPause) {
               // H6: a pause, not a forced answer: the turn ends here and Continue picks it up.
               this._obsCapture({ type: "no_progress", payload: { rounds: idleRounds, round: toolRounds }, ts: Date.now() });
@@ -3322,7 +3343,8 @@ export class ChatService {
       notice = "The model finished without writing an answer. You can retry.";
     }
     // Surfaced with nothing shown yet: the error card, as for a thrown error.
-    if (endReason !== "stop" && notice && !sentContent) send(IPC_CHANNELS.CHAT_ERROR, notice);
+    // A pause (H6) is not an error: it ends with its notice and Continue, never the error card.
+    if (endReason !== "stop" && notice && !sentContent && !PAUSE_REASONS.has(endReason)) send(IPC_CHANNELS.CHAT_ERROR, notice);
 
     if (endReason === "stop" && totalTokens === 0 && firstTokenAt === null) {
       if (DEBUG)

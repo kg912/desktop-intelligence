@@ -21,11 +21,14 @@ import { MarkdownRow } from './MarkdownRenderer'
 import { StatsBar } from './StatsBar'
 import { CopyMessageButton } from './CopyMessageButton'
 import { MessageBubble, ThinkingAccordion, WorkingIndicator, StockChartBlock, MergedSearchGroup, type Message } from './MessageBubble'
+import { CONTINUE_MESSAGE, PAUSE_REASONS } from '../../../../shared/agentLimits'
 
 // ── Stores the rows read ──────────────────────────────────────────────────────────────────────────────────────────────
 export { UiStateCtx }
 /** Row measurement (ChatArea's shared ResizeObserver); absent outside the virtual list. */
 export const RowMeasureCtx = createContext<((el: HTMLElement | null, key: string) => void) | null>(null)
+/** H6: Continue on the last message's pause notice sends CONTINUE_MESSAGE (null: no Continue, e.g. the print view). */
+export const ContinueCtx = createContext<{ send: (text: string) => void; lastMessageId: string | null } | null>(null)
 
 export function useUiState(): UiState {
   const ui = useContext(UiStateCtx)
@@ -198,16 +201,28 @@ function rowContent(row: Row): ReactNode {
     case 'stock-chart':
       return <StockChartBlock symbol={row.block.symbol} fileUri={row.block.fileUri} phase={row.block.phase} error={row.block.error} bare />
     case 'notice':
-      // Why the turn ended early (end payload notice): one muted line under the partial answer.
-      return (
-        <div role="status" data-end-reason={row.block.endReason} className="flex items-start gap-1.5 text-xs text-content-muted" style={{ marginTop: '0.25rem' }}>
-          <AlertCircle size={12} className="text-accent-500 shrink-0" style={{ marginTop: 2 }} />
-          <span>{row.block.text}</span>
-        </div>
-      )
+      // Why the turn ended early (end payload notice): one muted line under the partial answer. A pause (H6) adds Continue.
+      return <NoticeRow block={row.block} messageId={row.messageId} />
     case 'stats': return <StatsRow row={row} />
     default: return null
   }
+}
+
+function NoticeRow({ block, messageId }: { block: Extract<Row, { kind: 'notice' }>['block']; messageId: string }) {
+  const cont = useContext(ContinueCtx)
+  const canContinue = !!cont && cont.lastMessageId === messageId && PAUSE_REASONS.has(block.endReason)
+  return (
+    <div role="status" data-end-reason={block.endReason} className="flex items-start gap-1.5 text-xs text-content-muted" style={{ marginTop: '0.25rem' }}>
+      <AlertCircle size={12} className="text-accent-500 shrink-0" style={{ marginTop: 2 }} />
+      <span>{block.text}</span>
+      {canContinue && (
+        <button
+          type="button" onClick={() => cont.send(CONTINUE_MESSAGE)}
+          className="ml-2 rounded-md border border-accent-600 bg-accent-600 px-2.5 py-0.5 text-xs font-medium text-white hover:bg-accent-500"
+        >Continue</button>
+      )}
+    </div>
+  )
 }
 
 /**

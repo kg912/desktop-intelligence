@@ -152,7 +152,7 @@ describe('Y17: round notice (single chat)', () => {
   it('with the shell offered, the tool results of rounds 21 and 28 end with the notice, and no other does', async () => {
     shellCall.mockImplementation(async (_n: string, a: { command: string }) => ({ ok: true, text: `exit 0 in /work/p\n${a.command}\n` }))
     queue = [...Array.from({ length: 29 }, (_, i) => sse(toolCall(`call_${i}`, 'bash', { command: `echo ${i}`, description: 'n' }))), sse(text('done'))]
-    await send()
+    await send({ ...LMSTUDIO, agentMaxToolRounds: 30 }) // H5: the notice follows the saved round limit
     const tools = bodies().at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content as string)
     const noted = tools.map((c: string, i: number) => [i + 1, c.split('\n').at(-1)]).filter(([, last]: [number, string]) => last.startsWith('[round'))
     expect(noted).toEqual([[21, '[round 21 of 30: if you still have to write a file or finish, do it now]'], [28, '[round 28 of 30: if you still have to write a file or finish, do it now]']])
