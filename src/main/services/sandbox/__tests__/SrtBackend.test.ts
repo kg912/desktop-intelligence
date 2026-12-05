@@ -161,8 +161,10 @@ describe('SrtBackend.run', () => {
     const started = Date.now()
     const result = await makeBackend().run({
       ...baseSpec,
-      // The memory is held by python, a descendant of the spawned shell.
-      command: `python3 -c "x = bytearray(300 * 1024 * 1024); import time; time.sleep(30)"`,
+      // The memory is held by python, a descendant of the spawned shell. Random bytes, not zeros: under memory
+      // pressure macOS compresses a zero-filled buffer within 1-2 s, compressed pages leave RSS (300 MB fell to ~10 MB),
+      // and the 5 s poll could miss the window entirely.
+      command: `python3 -c "import os, time; x = os.urandom(300 * 1024 * 1024); time.sleep(30)"`,
       timeoutMs: 20_000,
       maxRssMb: 100,
     })
