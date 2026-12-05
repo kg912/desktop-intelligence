@@ -94,11 +94,16 @@ describe('section 7 acceptance, files and the shell, on the fixture repository',
     expect(w.vm.commands.length).toBe(before)
   })
 
-  it('A12: the tools-off golden captured at R0 has not been rewritten since (toolsOffGolden.test.ts compares every body)', () => {
+  // Rewritten once on purpose since R0: 3.4.165 (specs/lms-load-controls.md 7, progress.md row 646) puts the thinking
+  // prefix on every user message for KV-cache prefix stability. Any other rewrite still fails here.
+  it('A12: the tools-off golden has been written only at R0 and by the deliberate 3.4.165 prefix change', () => {
     const golden = resolve(__dirname, '../../__tests__/fixtures/tools-off-golden/requests.json')
     expect(readFileSync(golden, 'utf8').length).toBeGreaterThan(0)
     let log = ''
     try { log = execFileSync('git', ['-C', dirname(golden), 'log', '--format=%s', '--', golden], { encoding: 'utf8' }).trim() } catch { return } // not a git checkout
-    expect(log.split('\n')).toEqual([expect.stringMatching(/^chore\(reliability\): R0 /)])
+    expect(log.split('\n')).toEqual([
+      expect.stringMatching(/^feat\(lms\): LM Studio load controls.*\(3\.4\.165\)$/),
+      expect.stringMatching(/^chore\(reliability\): R0 /),
+    ])
   })
 })
