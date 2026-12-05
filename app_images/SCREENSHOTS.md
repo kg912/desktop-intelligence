@@ -11,6 +11,7 @@ Use them verbatim in markdown image links.
 | `sandboxed_shell_settings.png` | 1268x1594 | Sandboxed shell — settings panel |
 | `sandboxed_shell_access_tool_call.png` | 1444x682 | Sandboxed shell — access/tool call |
 | `skills_settings.png` | 1428x952 | Skills framework — settings |
+| `qwen_4_support.png` | 1430x1720 | Qwen 4 35B in LM Studio — Settings → Provider, Memory and loading |
 
 > The settings screenshot was originally committed as `sanboxed_shell_settings.png`
 > (missing the "d"). It was renamed to `sandboxed_shell_settings.png`; every doc

@@ -4,6 +4,27 @@ All notable changes to Desktop Intelligence are documented here.
 
 ---
 
+## [3.4.166] — 2026-12-06
+
+LM Studio load controls, readiness and warm-up (`specs/lms-load-controls.md`, 3.4.165 → 3.4.166), with **Qwen 4 35B**
+(`qwen/qwen4-35b-a3b`, GGUF) as the tested model.
+
+- **Memory and loading** in Settings → Provider, saved per model: Keep model in memory, Memory map, On-disk tables
+  (GGUF only), Unload when idle (Never / 15 minutes / 1 hour), Warm up after loading. *Default* leaves LM Studio's own
+  setting. Changing one shows **Save and reload**.
+- **Recommendation from the file.** The GGUF header is read; a lookup table over 4 GiB shows a card whose **Apply**
+  sets Keep model in memory Off and Memory map On. Qwen 4 35B: 13.1 GiB table; at 262K context with full GPU offload,
+  49.5 GB wired with the lock on, 35.1 GB with it off.
+- **Loading through the LM Studio SDK** (`@lmstudio/sdk` 2.1.0, new dependency) instead of `lms load`: one load at a
+  time, a matching loaded model is left alone, real load progress.
+- **Readiness.** The selected model must be loaded, not merely downloaded. *Not loaded* no longer shows the offline
+  overlay. The Active model pill shows Loading, Warming up, Loaded, Not loaded or Load failed.
+- **Messages wait for the model.** One queued message with Cancel while loading or warming up; a progress bar above
+  the composer; a failed load keeps the draft and offers Retry. After an idle unload, sending loads the model again.
+- **Warm-up and a stable prompt prefix.** A one-token request after each load reads the system prompt and tools;
+  `/think` / `/no_think` now goes on every user message. Qwen 4 35B, first token after send: 192 ms (first new chat)
+  and 68 ms (second) after a fresh launch.
+
 ## [3.4.164] — 2026-12-03
 
 Agent harness reliability (`specs/agent-harness-reliability.md`, units R0–R17, 3.4.147 → 3.4.164). Agent turns are

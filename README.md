@@ -46,7 +46,7 @@ A fifth provider, **NVIDIA** (`integrate.api.nvidia.com`), ships in the codebase
 
 ![Inference backend selector](app_images/inference_backends.png)
 
-Tested with `mlx-community/Qwen3.5-35B-A3B-6bit` via LM Studio, sustaining roughly 71 tokens per second on an M5 Pro. Gemma 4 (`google/gemma-4-26b-a4b`) is the current pick for local reasoning and vision.
+Tested with `mlx-community/Qwen3.5-35B-A3B-6bit` via LM Studio, sustaining roughly 71 tokens per second on an M5 Pro. Gemma 4 (`google/gemma-4-26b-a4b`) is the current pick for local reasoning and vision. **Qwen 4 35B** (`qwen/qwen4-35b-a3b`, GGUF) is supported with per-model memory and loading controls: keeping its 13.1 GiB lookup table on disk saves about 14 GB of memory, and a warm-up after loading brings the first token of a new chat to about 200 ms.
 
 - [Full feature list](FEATURES.md): chat, RAG, visualizations, diagrams, math rendering, thinking mode, web search
 - [Installation guide](INSTALLATION.md): install LM Studio, download a model, and get running
@@ -144,6 +144,12 @@ Documents you add are chunked, embedded with MiniLM (`@xenova/transformers`), an
 ![First-launch model selector](app_images/setup_screen_model_selector_form.png)
 
 On first launch, choose any model you have downloaded in LM Studio and set an initial context window. The selection is saved and applied automatically on every subsequent launch.
+
+### Qwen 4 35B in LM Studio: memory and loading
+
+![Settings → Provider with Qwen 4 35B loaded and the Memory and loading section](app_images/qwen_4_support.png)
+
+Settings → Provider has a **Memory and loading** section for LM Studio models, saved per model: Keep model in memory, Memory map and On-disk tables (GGUF only), Unload when idle, and Warm up after loading. The app reads the model file and recommends settings: for Qwen 4 35B it finds a 13.1 GiB lookup table, and turning Keep model in memory off takes the model from 49.5 GB to 35.1 GB wired at a 262K context. A message sent while the model loads waits for it, and the status pill shows Loading, Warming up, Loaded, Not loaded or Load failed.
 
 RAM note: models of 35B or larger require 48 GB of unified memory or more. Loading a 35B model at 128K context can use 40 to 55 GB of RAM, which will compress other applications. On 32 GB machines, stay with 7B to 14B parameter models.
 

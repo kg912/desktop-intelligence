@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects: mockups</title>
+<style>
+:root{
+  --bg:#0f0f0f; --bg2:#141414; --bg3:#0c0c0c; --rail:#0a0a0a;
+  --b:rgba(255,255,255,.09); --b2:rgba(255,255,255,.16); --hair:rgba(255,255,255,.05);
+  --t:rgba(255,255,255,.88); --t2:rgba(255,255,255,.6); --t3:rgba(255,255,255,.4); --t4:rgba(255,255,255,.22);
+  --red:#e53935; --red2:rgb(255,77,77); --amber:#ffb74d;
+  --mono:'JetBrains Mono','SF Mono','Fira Code',ui-monospace,Menlo,monospace; --sans:Inter,system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#080808;color:var(--t);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.page{max-width:1240px;margin:0 auto;padding:36px 28px 90px}
+h1{font-size:22px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--t3);font-size:13px;line-height:1.6;max-width:820px;margin:0 0 22px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tab,.seg button{font:500 12px var(--sans);color:var(--t3);background:transparent;border:.5px solid var(--b);border-radius:7px;padding:6px 11px;cursor:pointer}
+.tab:hover,.seg button:hover{color:var(--t2);border-color:var(--b2)}
+.tab.on,.seg button.on{color:#fff;background:rgba(229,57,53,.14);border-color:rgba(229,57,53,.4)}
+.bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.bar .lab{font:11px var(--mono);color:var(--t4)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.scene{display:none}.scene.on{display:block}
+.note{font-size:12px;line-height:1.7;color:var(--t3);max-width:860px;margin:14px 0 0}
+.note b{color:var(--t2);font-weight:500}
+.note code{font:11px var(--mono);color:#f4b6a8;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.notes .n{border:.5px solid var(--b);border-radius:10px;padding:12px 14px;background:rgba(255,255,255,.015);font-size:12px;line-height:1.65;color:var(--t3)}
+.notes .n b{display:block;color:var(--t2);font-weight:500;margin-bottom:3px}
+
+/* ---------- icons ---------- */
+i[data-i]{display:inline-flex;flex:none}
+i[data-i] svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+i.s12 svg{width:12px;height:12px}i.s11 svg{width:11px;height:11px}i.s10 svg{width:10px;height:10px}i.s13 svg{width:13px;height:13px}
+
+/* ---------- app shell (matches Sidebar.tsx: 44px rail, 264px panel, 52px headers) ---------- */
+.app{position:relative;display:flex;height:700px;background:var(--bg);border:.5px solid var(--b);border-radius:12px;overflow:hidden}
+.lights{position:absolute;left:0;top:0;z-index:5;pointer-events:none}
+.lights span{position:absolute;top:20px;width:11px;height:11px;border-radius:50%;background:#262626}
+.rail{width:44px;background:var(--rail);border-right:.5px solid var(--hair);display:flex;flex-direction:column;align-items:center;flex:none}
+.rail .drag{height:52px;width:100%;flex:none}
+.rb{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.25);cursor:pointer;margin-bottom:6px;transition:background .1s,color .1s}
+.rb:hover{background:rgba(255,255,255,.06)}
+.rb.on{background:rgba(229,57,53,.15);color:rgba(229,57,53,.8)}
+.rdiv{width:16px;height:.5px;background:rgba(255,255,255,.12);margin:5px 0 11px;flex:none}
+.rail .grow{flex:1}
+.panel{width:264px;background:var(--bg2);border-right:.5px solid var(--hair);display:flex;flex-direction:column;flex:none;min-height:0}
+.panel.agents{width:300px;background:#0e0e0e}
+.ph{height:52px;background:var(--rail);border-bottom:.5px solid rgba(255,255,255,.04);padding:0 12px 0 80px;display:flex;align-items:center;justify-content:space-between;flex:none}
+.ph .tt{font-size:13px;font-weight:600;color:rgba(255,255,255,.55);letter-spacing:.01em}
+.newb{font:500 12px var(--sans);display:flex;align-items:center;gap:5px;background:rgba(229,57,53,.12);border:.5px solid rgba(229,57,53,.25);color:rgba(229,57,53,.7);border-radius:5px;padding:4px 10px;cursor:pointer;line-height:1}
+.newb:hover{background:rgba(229,57,53,.18)}
+.plist{flex:1;overflow-y:auto;padding:4px 0;min-height:0}
+.pfoot{height:52px;border-top:.5px solid rgba(255,255,255,.04);display:flex;align-items:center;padding:0 12px;flex:none}
+.sbox{position:relative;width:100%}
+.sbox i{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:rgba(255,255,255,.25)}
+.sbox input{width:100%;height:28px;font:11px var(--sans);background:rgba(255,255,255,.04);border:.5px solid rgba(255,255,255,.07);border-radius:6px;padding:0 8px 0 28px;color:rgba(255,255,255,.7);outline:none}
+.glab{padding:14px 12px 4px;font-size:10px;color:rgba(255,255,255,.18);letter-spacing:.02em;display:flex;justify-content:space-between;align-items:center}
+.glab.first{padding-top:10px}
+.glab a{font:9px var(--mono);color:rgba(255,255,255,.22);cursor:pointer;text-decoration:none}
+.glab a:hover{color:rgba(255,255,255,.5)}
+.hair{height:.5px;background:rgba(255,255,255,.06);margin:8px 12px 2px}
+
+/* chat rows */
+.ci{display:flex;align-items:stretch;border-bottom:.5px solid rgba(255,255,255,.03);cursor:pointer;position:relative}
+.ci:hover{background:rgba(229,57,53,.04)}
+.ci .bar2{width:2px;flex:none;background:transparent}
+.ci:hover .bar2{background:rgba(255,255,255,.1)}
+.ci.act .bar2{background:rgba(229,57,53,.6)}
+.ci .c{flex:1;min-width:0;padding:9px 8px 9px 10px}
+.ci .t{font-size:12px;color:rgba(255,255,255,.38);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35;margin:0}
+.ci:hover .t{color:rgba(255,255,255,.65)}
+.ci.act .t{color:rgba(255,255,255,.85);font-weight:500}
+.ci .m{display:flex;gap:5px;align-items:center;margin-top:2px;font:9px var(--mono);color:rgba(255,255,255,.15);white-space:nowrap}
+.ci.act .m{color:rgba(229,57,53,.4)}
+.ci .m .ptag{color:rgba(255,255,255,.28);min-width:0;max-width:150px;display:inline-flex;gap:3px;align-items:center}.ci .m .ptag span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ci .m .ptag i svg{width:9px;height:9px}
+.ci .dots{width:22px;height:22px;margin:6px 6px 0 0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.45);border-radius:4px;opacity:0}
+.ci:hover .dots{opacity:1}
+.ci.nest{padding-left:18px}
+
+/* project rows in the panel */
+.pr{display:flex;align-items:center;gap:9px;padding:7px 12px 7px 12px;cursor:pointer;position:relative;color:rgba(255,255,255,.38)}
+.pr:hover{background:rgba(229,57,53,.04);color:rgba(255,255,255,.65)}
+.pr .ic{color:rgba(255,255,255,.25);flex:none}
+.pr .nm{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.pr .ct{font:9px var(--mono);color:rgba(255,255,255,.18)}
+.pr.act{color:rgba(255,255,255,.85)}
+.pr.act::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:rgba(229,57,53,.6)}
+.pr.act .ic{color:rgba(229,57,53,.6)}
+.pr.act .nm{font-weight:500}
+.pr.more{color:rgba(255,255,255,.3)}
+.pr.more .nm{font-size:11px}
+.pr.more:hover{color:rgba(229,57,53,.75)}
+.pr.more .ic{color:inherit}
+.pr .chev{color:rgba(255,255,255,.2);transition:transform .15s}
+.pr.open .chev{transform:rotate(90deg)}
+.pr.acc{padding-left:10px}
+.pill-seg{display:flex;gap:4px;padding:8px 12px 4px}
+.pill-seg button{font:10px var(--mono);color:rgba(255,255,255,.3);background:none;border:.5px solid rgba(255,255,255,.07);border-radius:5px;padding:3px 7px;cursor:pointer}
+.pill-seg button.on{color:rgba(229,57,53,.8);border-color:rgba(229,57,53,.3);background:rgba(229,57,53,.08)}
+.empty{padding:22px 12px;text-align:center;font-size:11px;color:rgba(255,255,255,.3)}
+.ghost{margin:14px;border:.5px dashed rgba(255,255,255,.12);border-radius:8px;padding:18px 14px;font-size:11px;line-height:1.7;color:rgba(255,255,255,.3);text-align:center}
+
+/* main area */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);position:relative}
+.top{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 22px;border-bottom:.5px solid rgba(255,255,255,.04);font-size:12px;color:var(--t3)}
+.top .sp{flex:1}
+.top .crumb{display:flex;align-items:center;gap:8px;font-size:12px}
+.top .crumb a{color:var(--t3);cursor:pointer;text-decoration:none}
+.top .crumb a:hover{color:var(--t2)}
+.top .crumb .cur{color:var(--t2)}
+.top .crumb i{color:var(--t4)}
+.mchip{font:10.5px var(--mono);color:var(--t3);border:.5px solid var(--b);border-radius:5px;padding:3px 8px}
+
+/* chat transcript (matches skill-chat mockups) */
+.convo{flex:1;overflow:auto;padding:26px 0 18px}
+.col{max-width:700px;margin:0 auto;padding:0 30px}
+.msg{margin-bottom:22px}
+.u{display:flex;justify-content:flex-end}
+.bub{max-width:76%;background:rgb(71 71 71 / 22%);padding:12px 16px;border-radius:16px 16px 4px 16px;font-size:14.5px;line-height:1.6}
+.row{display:flex;align-items:stretch}
+.g{width:22px;display:flex;flex-direction:column;align-items:center;flex:none}
+.node{width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.06);border:.5px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;flex:none;color:rgba(255,255,255,.5)}
+.node svg{width:9px;height:9px}
+.node.amb{background:rgba(255,152,0,.1);border-color:rgba(255,152,0,.4);color:var(--amber)}
+.ln{flex:1;width:1px;background:rgba(255,255,255,.08);margin-top:3px}
+.rc{flex:1;min-width:0;padding:0 0 15px 10px}
+.rc.last{padding-bottom:0}
+.ans{font-size:14.5px;line-height:1.7;color:var(--t);padding:2px 0 0 32px}
+.ans p{margin:0 0 10px}
+.cite{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:4px;font:9.5px var(--mono);color:var(--t3);background:rgba(255,255,255,.06);border:.5px solid var(--b);vertical-align:1px;margin:0 1px;cursor:pointer}
+.cite:hover{color:#fff;border-color:rgba(229,57,53,.5)}
+
+/* rail rows (same 13px mono headers as skill rows, thinking and search) */
+.rr-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:16px}
+.k,.nm2,.meta,.live{font:500 13px/1 var(--mono)}
+.k{color:rgba(255,255,255,.4)}
+.rr-hd:hover .k{color:rgba(255,255,255,.6)}
+.nm2{color:rgba(255,255,255,.88)}
+.meta{font-weight:400;color:rgba(255,255,255,.22)}
+.live{font-weight:400;letter-spacing:.03em;word-spacing:.12em;color:transparent;background:linear-gradient(90deg,rgba(255,255,255,.3) 0,rgba(255,255,255,.9) 45%,rgba(255,255,255,.3) 90%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;animation:sh 1.8s linear infinite}
+@keyframes sh{from{background-position:120% 0}to{background-position:-100% 0}}
+.chv{color:rgba(255,255,255,.22);transition:transform .15s}
+.open .chv{transform:rotate(90deg)}
+.rr-hd:hover .chv{color:rgba(255,255,255,.4)}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 11px/1 var(--mono);border-radius:5px;padding:3px 7px;margin:-3px 0;border:.5px solid var(--b);color:rgba(255,255,255,.6);background:rgba(255,255,255,.02);white-space:nowrap}
+.chip.tag{color:rgba(255,255,255,.4)}
+.chip i.d{display:block;width:6px;height:6px;border-radius:50%;background:#9e9e9e}
+.chip i.d.a{background:var(--amber)}
+.rr-body{display:none;padding-top:9px}
+.open .rr-body{display:block}
+.kv{display:grid;grid-template-columns:84px 1fr;gap:5px 10px;font:11px/1.55 var(--mono);color:var(--t3);margin:0 0 10px}
+.kv dt{color:rgba(255,255,255,.22)}
+.kv dd{margin:0;color:rgba(255,255,255,.6);min-width:0;overflow-wrap:anywhere}
+.pass{border:.5px solid var(--b);border-radius:8px;background:#0c0c0c;margin:0 0 7px;padding:9px 11px}
+.pass .h{display:flex;align-items:center;gap:8px;font:11px var(--mono);color:var(--t3)}
+.pass .h .src{color:rgba(255,255,255,.88);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pass .h .loc{color:var(--t4);white-space:nowrap}
+.pass .h .sp{flex:1}
+.pass .h .sc{display:flex;align-items:center;gap:6px;color:var(--t3);font-size:10.5px}
+.pass .h .sc u{display:block;width:30px;height:3px;border-radius:2px;background:rgba(255,255,255,.08);text-decoration:none;position:relative;overflow:hidden}
+.pass .h .sc u b{position:absolute;left:0;top:0;bottom:0;background:rgba(229,57,53,.65)}
+.pass .x{font:11px/1.6 var(--mono);color:rgba(255,255,255,.5);margin:6px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pass .x mark{background:rgba(229,57,53,.16);color:#f4b6a8;border-radius:2px;padding:0 1px}
+.pass .n{width:16px;height:16px;border-radius:4px;font:9.5px var(--mono);display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.06);border:.5px solid var(--b);color:var(--t3);flex:none}
+.stype{display:inline-flex;align-items:center;gap:4px;font:10px var(--mono);color:var(--t4)}
+.acts{display:flex;gap:14px;flex-wrap:wrap;margin-top:9px}
+.lnk{font:10.5px var(--mono);color:var(--t3);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.2)}
+.lnk:hover{color:var(--t2)}
+.callout{border-left:2px solid var(--amber);background:rgba(255,152,0,.06);border-radius:0 6px 6px 0;padding:8px 12px;font-size:12px;line-height:1.6;color:var(--t2);margin:0 0 8px}
+.callout b{color:var(--t);font-weight:500}
+.callout.grey{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.03)}
+.bkt{height:5px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;margin:2px 0 0}
+.bkt b{display:block;height:100%;background:rgba(229,57,53,.6)}
+
+/* composer (bottom of the screen, always) */
+.comp{padding:0 30px 20px;flex:none}
+.cbox{max-width:720px;margin:0 auto;background:#171717;border:.5px solid var(--b2);border-radius:14px;padding:12px 14px 10px}
+.cbox .ph2{font-size:13.5px;color:var(--t3);min-height:26px}
+.cbox .tools{display:flex;align-items:center;gap:8px;margin-top:6px}
+.cbox .tools .sp{flex:1}
+.tg{display:inline-flex;align-items:center;gap:6px;font:10.5px var(--mono);color:var(--t3);border:.5px solid var(--b);border-radius:6px;padding:4px 8px;cursor:pointer}
+.tg:hover{border-color:var(--b2);color:var(--t2)}
+.tg.on{color:#f4b6a8;border-color:rgba(229,57,53,.35);background:rgba(229,57,53,.08)}
+.tg .sw{width:20px;height:11px;border-radius:6px;background:rgba(255,255,255,.12);position:relative}
+.tg .sw::after{content:"";position:absolute;top:1.5px;left:1.5px;width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.5);transition:left .12s}
+.tg.on .sw{background:rgba(229,57,53,.55)}
+.tg.on .sw::after{left:10.5px;background:#fff}
+.sendb{width:28px;height:28px;border-radius:8px;background:rgba(229,57,53,.2);color:rgba(229,57,53,.85);display:flex;align-items:center;justify-content:center;border:.5px solid rgba(229,57,53,.3)}
+
+/* projects grid */
+.pgrid-wrap{flex:1;overflow:auto;padding:30px 40px}
+.pg-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.pg-h h2{margin:0;font-size:22px;font-weight:600}
+.pg-h .r{display:flex;gap:10px;align-items:center}
+.ibtn{width:30px;height:30px;border-radius:7px;border:.5px solid var(--b);display:flex;align-items:center;justify-content:center;color:var(--t3);cursor:pointer}
+.ibtn:hover{color:var(--t2);border-color:var(--b2)}
+.btn{font:500 12px var(--sans);background:rgba(229,57,53,.14);border:.5px solid rgba(229,57,53,.4);color:#ffd9d6;border-radius:7px;padding:7px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:rgba(229,57,53,.2)}
+.btn.ghostb{background:transparent;border-color:var(--b);color:var(--t2)}
+.btn.ghostb:hover{border-color:var(--b2)}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{display:flex;align-items:center;gap:14px;padding:14px 16px;background:rgba(255,255,255,.025);border:.5px solid var(--hair);border-radius:12px;cursor:pointer;position:relative;transition:border-color .12s,background .12s}
+.card:hover{border-color:rgba(255,255,255,.14);background:rgba(255,255,255,.035)}
+.card .tile{width:38px;height:38px;border-radius:9px;background:rgba(255,255,255,.04);border:.5px solid var(--b);display:flex;align-items:center;justify-content:center;color:var(--t3);flex:none}
+.card .tx{flex:1;min-width:0}
+.card .nm{font-size:13.5px;color:var(--t);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .mt{font:10.5px var(--mono);color:var(--t3);margin-top:4px;display:flex;gap:10px}
+.card .pin{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--t4);opacity:0;transition:opacity .12s}
+.card:hover .pin{opacity:1}
+.card.pinned .pin{opacity:1;color:rgba(229,57,53,.75);background:rgba(229,57,53,.1)}
+.card.pinned .tile{border-color:rgba(229,57,53,.3);color:rgba(229,57,53,.7)}
+.sorth{font:10px var(--mono);color:var(--t4);margin:0 0 10px;display:flex;justify-content:space-between}
+
+/* project home */
+.ph-body{flex:1;display:flex;min-height:0}
+.ph-left{flex:1;min-width:0;display:flex;flex-direction:column}
+.ph-scroll{flex:1;overflow:auto;padding:30px 40px 10px}
+.ph-scroll h2{margin:0 0 4px;font-size:24px;font-weight:600}
+.ph-desc{font-size:13px;color:var(--t3);line-height:1.6;margin:0 0 24px;max-width:520px}
+.rec-h{font:10px var(--mono);color:var(--t4);margin:0 0 4px;letter-spacing:.02em}
+.rec{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:.5px solid var(--hair);cursor:pointer;font-size:13.5px;color:var(--t2)}
+.rec:hover{color:#fff}
+.rec .w{font:10.5px var(--mono);color:var(--t4)}
+.ph-right{width:300px;flex:none;border-left:.5px solid var(--hair);padding:26px 22px;overflow:auto}
+.sr{padding:13px 0;border-bottom:.5px solid var(--hair)}
+.sr:last-child{border-bottom:0}
+.sr .hd{display:flex;align-items:center;gap:10px;cursor:pointer}
+.sr .hd .ic{color:var(--t3)}
+.sr .hd .tl{font-size:13px;color:var(--t);flex:1}
+.sr .hd .ct{font:10.5px var(--mono);color:var(--t4)}
+.sr .hd .ac{font-size:12px;color:var(--t3);cursor:pointer}
+.sr .hd .ac:hover{color:var(--t)}
+.sr .pv{font-size:12px;line-height:1.6;color:var(--t3);margin:8px 0 0 25px}
+.fl{margin:10px 0 0 25px;display:flex;flex-direction:column;gap:2px}
+.fl .f{display:flex;align-items:center;gap:8px;font:11px var(--mono);color:var(--t2);padding:4px 0}
+.fl .f .s{margin-left:auto;font-size:10px;color:var(--t4);white-space:nowrap}
+.fl .f .s.am{color:var(--amber)}
+.fl .f i{color:var(--t4)}
+.idx{margin:10px 0 0 25px;border:.5px solid var(--b);border-radius:8px;padding:9px 11px;background:rgba(255,255,255,.015)}
+.idx .l{display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--t3)}
+.idx .l b{color:var(--t2);font-weight:500}
+.idx .sub2{font:10px var(--mono);color:var(--t4);margin-top:7px;line-height:1.6}
+.tgl{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0 25px;font-size:12px;color:var(--t2)}
+.tgl small{display:block;font-size:11px;color:var(--t3);margin-top:2px;line-height:1.5}
+.sw2{width:28px;height:16px;border-radius:9px;background:rgba(255,255,255,.12);position:relative;flex:none;cursor:pointer}
+.sw2::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.55);transition:left .12s}
+.sw2.on{background:rgba(229,57,53,.55)}
+.sw2.on::after{left:14px;background:#fff}
+.dis{opacity:.45}
+
+/* memory sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:6}
+.sheet{position:absolute;top:0;right:0;bottom:0;width:470px;background:var(--bg2);border-left:.5px solid var(--b2);z-index:7;display:flex;flex-direction:column;box-shadow:-18px 0 40px rgba(0,0,0,.5)}
+.sh-h{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:.5px solid rgba(255,255,255,.05);background:var(--rail)}
+.sh-h .tt{font-size:13px;font-weight:600;color:rgba(255,255,255,.7);display:flex;align-items:center;gap:8px}
+.sh-b{flex:1;overflow:auto;padding:16px 18px}
+.sh-f{border-top:.5px solid rgba(255,255,255,.05);padding:12px 18px;flex:none}
+.sec{font:10px var(--mono);color:var(--t4);letter-spacing:.02em;margin:16px 0 6px;display:flex;justify-content:space-between}
+.sec:first-child{margin-top:0}
+.mn{display:flex;gap:10px;padding:10px 0;border-bottom:.5px solid var(--hair)}
+.mn:last-child{border-bottom:0}
+.mn .tx{flex:1;min-width:0}
+.mn .tx p{margin:0;font-size:12.5px;line-height:1.55;color:var(--t)}
+.mn .src{font:10px var(--mono);color:var(--t4);margin-top:4px;display:flex;gap:8px;align-items:center}
+.mn .src a{color:var(--t3);cursor:pointer;text-decoration:underline;text-underline-offset:2px;text-decoration-color:rgba(255,255,255,.2)}
+.mn .ac{display:flex;gap:2px;opacity:0;color:var(--t3)}
+.mn:hover .ac{opacity:1}
+.mn .ac span{width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:5px;cursor:pointer}
+.mn .ac span:hover{background:rgba(255,255,255,.07);color:var(--t)}
+.mn .pn{color:rgba(229,57,53,.65);flex:none;margin-top:2px}
+.mn.prop{background:rgba(255,255,255,.02);border:.5px solid var(--b);border-radius:9px;padding:10px 12px;margin-bottom:8px}
+.mn.prop .btns{display:flex;gap:8px;margin-top:8px}
+.mini{font:500 11px var(--sans);border-radius:6px;padding:4px 10px;cursor:pointer;border:.5px solid var(--b);color:var(--t2);background:transparent}
+.mini.p{background:rgba(229,57,53,.14);border-color:rgba(229,57,53,.4);color:#ffd9d6}
+.mini:hover{border-color:var(--b2)}
+.addn{display:flex;gap:8px}
+.addn input{flex:1;height:32px;background:rgba(255,255,255,.04);border:.5px solid var(--b);border-radius:8px;padding:0 10px;font:12px var(--sans);color:var(--t);outline:none}
+.scopebox{border:.5px solid var(--b);border-radius:9px;padding:10px 12px;margin-bottom:6px}
+.scopebox .rw{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12.5px;color:var(--t2);padding:5px 0}
+.scopebox .rw small{display:block;color:var(--t3);font-size:11px;line-height:1.5;margin-top:2px}
+.segm{display:inline-flex;border:.5px solid var(--b);border-radius:7px;overflow:hidden}
+.segm span{white-space:nowrap;font:10.5px var(--mono);color:var(--t3);padding:5px 9px;cursor:pointer}
+.segm span.on{background:rgba(229,57,53,.14);color:#ffd9d6}
+.emptym{text-align:center;padding:34px 18px;color:var(--t3);font-size:12.5px;line-height:1.7}
+.emptym .big{width:40px;height:40px;border-radius:10px;border:.5px solid var(--b);display:inline-flex;align-items:center;justify-content:center;color:var(--t3);margin-bottom:10px}
+
+/* detail popover */
+.menu{width:210px;background:#1a1a1a;border:.5px solid var(--b2);border-radius:9px;padding:5px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.menu div{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--t2);padding:7px 9px;border-radius:6px}
+.menu div:hover,.menu div.h{background:rgba(255,255,255,.06);color:#fff}
+.menu .sepm{height:.5px;background:var(--b);padding:0;margin:4px 0}
+.menu .del{color:#ff8a80}
+.menu .arr{margin-left:auto;color:var(--t4)}
+.sub-menu{width:200px;background:#1a1a1a;border:.5px solid var(--b2);border-radius:9px;padding:5px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.sub-menu div{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--t2);padding:7px 9px;border-radius:6px}
+.sub-menu div:hover{background:rgba(255,255,255,.06)}
+.sub-menu .cur{color:#f4b6a8}
+.details{display:flex;gap:20px;margin-top:16px;align-items:flex-start;flex-wrap:wrap}
+.details .cap{font:10px var(--mono);color:var(--t4);margin:0 0 8px}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Projects: mockups for discussion</h1>
+  <p class="sub">Sample data throughout; nothing here is built. Six scenes: the two-level sidebar, the Projects grid, a project's home page, project retrieval (RAG) in the chat rail, and project memory. The rail, panel, rows, colours and fonts are taken from the current app, so differences you see are the proposal.</p>
+
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-s="sidebar">1 · Sidebar</button>
+    <button class="tab" data-s="grid">2 · Projects grid</button>
+    <button class="tab" data-s="home">3 · Project home</button>
+    <button class="tab" data-s="rag">4 · Retrieval in chat</button>
+    <button class="tab" data-s="memory">5 · Project memory</button>
+    <button class="tab" data-s="scope">6 · What gets indexed</button>
+  </div>
+
+  <!-- ================= 1 SIDEBAR ================= -->
+  <div class="scene on" id="s-sidebar">
+    <div class="bar"><span class="lab">click the rail</span>
+      <div class="seg" id="sb-seg">
+        <button class="on" data-m="chat">Chats</button><button data-m="starred">Starred</button><button data-m="projects">Projects</button><button data-m="agents">Multi-agent</button>
+      </div>
+    </div>
+    <div class="app" id="app-sidebar"></div>
+    <div class="notes">
+      <div class="n"><b>Divider</b>Chats, Starred and Projects are all lists of conversations, so they sit together. Multi-agent is a different surface (a run dock, not a list) and sits below a hairline divider.</div>
+      <div class="n"><b>Chats view</b>The three most recently used projects sit above the chat list, with More projects opening the grid. Chats that belong to a project carry a small project tag.</div>
+      <div class="n"><b>Projects view</b>The rail's Projects button shows chats grouped by project (accordion), with an unassigned group at the bottom. It is the filter; the grid is the browser.</div>
+    </div>
+    <div class="details">
+      <div><p class="cap">Chat row menu: new "Move to project" entry</p>
+        <div style="display:flex;gap:8px">
+          <div class="menu"><div><i data-i="star"></i>Star</div><div><i data-i="pencil"></i>Rename</div><div class="h"><i data-i="folder"></i>Move to project<span class="arr"><i data-i="chevR" class="s12"></i></span></div><div class="sepm"></div><div class="del"><i data-i="trash"></i>Delete</div></div>
+          <div class="sub-menu"><div class="cur"><i data-i="folder" class="s13"></i>Offline-first mobile app</div><div><i data-i="folder" class="s13"></i>Market research notes</div><div><i data-i="folder" class="s13"></i>Statistics coursework</div><div style="color:var(--t3)"><i data-i="plus" class="s13"></i>New project…</div><div style="color:var(--t3)"><i data-i="x" class="s13"></i>Remove from project</div></div>
+        </div>
+      </div>
+      <div style="max-width:420px"><p class="cap">Moving a chat into a project</p><p class="note" style="margin:0">Its messages and attached files become part of that project's searchable context (scene 6). Moving it out removes them from the project index; nothing is deleted.</p></div>
+    </div>
+  </div>
+
+  <!-- ================= 2 GRID ================= -->
+  <div class="scene" id="s-grid">
+    <div class="bar"><span class="lab">hover a card to pin it · click a card to open it</span></div>
+    <div class="app" id="app-grid"></div>
+    <p class="note"><b>Pinned projects</b> stick to the top of the sidebar list and the grid; the remaining slots up to three fill with the most recently used. Cards show chat and file counts and when the project was last used. Sort options: recently used, name, created. Archive and delete live behind a card menu.</p>
+  </div>
+
+  <!-- ================= 3 HOME ================= -->
+  <div class="scene" id="s-home">
+    <div class="bar"><span class="lab">click Context, Memory or Instructions</span></div>
+    <div class="app" id="app-home"></div>
+    <p class="note"><b>Composer stays at the bottom</b>, as everywhere else in the app, rather than at the top of the page as in the reference. Recent chats scroll above it. <b>Scheduled</b> is left out for now. The Context row shows indexing status and a switch for including past conversations, so project retrieval is never a black box.</p>
+  </div>
+
+  <!-- ================= 4 RAG ================= -->
+  <div class="scene" id="s-rag">
+    <div class="bar"><span class="lab">retrieval row state</span>
+      <div class="seg" id="rag-seg">
+        <button class="on" data-v="live">Searching</button><button data-v="done">Done, collapsed</button><button data-v="open">Done, expanded</button><button data-v="none">Nothing relevant</button><button data-v="index">Still indexing</button><button data-v="off">Switched off</button>
+      </div>
+    </div>
+    <div class="app" id="app-rag"></div>
+    <p class="note">The row follows the skill-loading pattern: one shimmer phrase while it runs, then a collapsed line with source counts, then an expandable body. The body shows what was injected, where it came from, and what it cost, and links to the existing retrieval trace. Numbers in the answer text open the matching passage. Project memory (scene 5) shows as its own row beside it.</p>
+  </div>
+
+  <!-- ================= 5 MEMORY ================= -->
+  <div class="scene" id="s-memory">
+    <div class="bar"><span class="lab">memory state</span>
+      <div class="seg" id="mem-seg">
+        <button class="on" data-v="notes">Notes</button><button data-v="proposed">Review proposed</button><button data-v="empty">Empty</button>
+      </div>
+    </div>
+    <div class="app" id="app-memory"></div>
+    <p class="note"><b>Opens as a sheet from the Memory row</b> on the project home. Notes are short, editable, and stored on this machine. The app proposes notes after chats in the project; you choose whether they are accepted automatically or reviewed first. A character budget keeps the injected block small, which matters for local models.</p>
+  </div>
+
+  <!-- ================= 6 SCOPE ================= -->
+  <div class="scene" id="s-scope">
+    <div class="app" id="app-scope" style="height:auto;min-height:520px"></div>
+    <p class="note">A diagram of what retrieval searches when you chat inside a project, compared with a chat outside one. Same retrieval pipeline as today; the difference is the scope it filters on.</p>
+  </div>
+</div>
+
+<script>
+/* ---------- icons ---------- */
+const IC={
+ chat:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+ star:'<polygon points="12 2 15.1 8.6 22 9.3 16.8 14 18.2 21 12 17.5 5.8 21 7.2 14 2 9.3 8.9 8.6 12 2"/>',
+ folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+ network:'<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ x:'<path d="M18 6 6 18M6 6l12 12"/>',
+ chevR:'<path d="m9 6 6 6-6 6"/>',
+ chevL:'<path d="m15 6-6 6 6 6"/>',
+ file:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+ msg:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+ brain:'<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>',
+ pin:'<path d="M12 17v5M9 3h6l-1 6 3 3H7l3-3z"/>',
+ more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+ send:'<path d="m5 12 7-7 7 7M12 5v14"/>',
+ doc:'<path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6"/>',
+ check:'<path d="m5 12 5 5 9-10"/>',
+ pencil:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+ trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+ sort:'<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>',
+ db:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+ upload:'<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+ lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+ sheet:'<path d="M4 4h16v16H4zM4 10h16M10 4v16"/>'
+};
+function ico(el){el.querySelectorAll('i[data-i]').forEach(i=>{if(!i.firstChild)i.innerHTML='<svg viewBox="0 0 24 24">'+IC[i.dataset.i]+'</svg>'})}
+const I=(n,c)=>'<i data-i="'+n+'"'+(c?' class="'+c+'"':'')+'></i>';
+
+/* ---------- sample data (neutral) ---------- */
+const PROJECTS=[
+ {id:'mobile',name:'Offline-first mobile app',chats:12,files:6,upd:'2h ago',pin:true},
+ {id:'research',name:'Market research notes',chats:31,files:14,upd:'Yesterday',pin:true},
+ {id:'stats',name:'Statistics coursework',chats:8,files:5,upd:'3d ago'},
+ {id:'lab',name:'Home lab setup',chats:6,files:3,upd:'5d ago'},
+ {id:'trip',name:'Autumn trip planning',chats:9,files:7,upd:'1w ago'},
+ {id:'prep',name:'Interview prep',chats:14,files:4,upd:'2w ago'},
+ {id:'writing',name:'Writing drafts',chats:5,files:2,upd:'3w ago'},
+ {id:'budget',name:'Budget and taxes',chats:4,files:9,upd:'1mo ago'}
+];
+const CHATS=[
+ {t:'Offline sync conflict rules',a:'12m ago',p:'mobile',g:'Today',act:true,s:true},
+ {t:'Retry policy for flaky uploads',a:'2h ago',p:'mobile',g:'Today'},
+ {t:'Regex for log line parsing',a:'5h ago',g:'Today'},
+ {t:'Competitor pricing summary',a:'20h ago',p:'research',g:'Yesterday',s:true},
+ {t:'Explain bootstrap confidence intervals',a:'1d ago',p:'stats',g:'Yesterday'},
+ {t:'Recipe scaling for 6 people',a:'3d ago',g:'Earlier'},
+ {t:'Router VLAN layout',a:'5d ago',p:'lab',g:'Earlier'},
+ {t:'Cover letter tone',a:'6d ago',g:'Earlier'}
+];
+const pname=id=>(PROJECTS.find(p=>p.id===id)||{}).name;
+
+/* ---------- shell builders ---------- */
+function rail(mode,wrapId){
+  const b=(m,ic,t)=>'<div class="rb'+(mode===m?' on':'')+'" data-m="'+m+'" title="'+t+'">'+I(ic)+'</div>';
+  return '<div class="rail"><div class="drag"></div>'+b('chat','chat','Chats')+b('starred','star','Starred chats')+b('projects','folder','Projects')+'<div class="rdiv"></div>'+b('agents','network','Multi-agent')+'<div class="grow"></div><div class="rb" title="Settings">'+I('sliders')+'</div><div style="height:12px"></div></div>';
+}
+IC.sliders='<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>';
+const lights='<div class="lights"><span style="left:14px"></span><span style="left:30px"></span><span style="left:46px"></span></div>';
+function chatItem(c,nest,showTag){
+  return '<div class="ci'+(c.act?' act':'')+(nest?' nest':'')+'"><div class="bar2"></div><div class="c"><p class="t">'+c.t+'</p><div class="m"><span>'+c.a+'</span>'+(c.s?I('star','s10').replace('<i','<i style="color:rgba(229,57,53,.4)"'):'')+(showTag&&c.p?'<span class="ptag">'+I('folder')+'<span>'+pname(c.p)+'</span></span>':'')+'</div></div><div class="dots">'+I('more','s13')+'</div></div>';
+}
+function groups(list,showTag){
+  let h='';['Today','Yesterday','Earlier'].forEach(g=>{const l=list.filter(c=>c.g===g);if(l.length)h+='<div class="glab">'+g+'</div>'+l.map(c=>chatItem(c,false,showTag)).join('')});return h;
+}
+function foot(){return '<div class="pfoot"><div class="sbox">'+I('search','s13')+'<input placeholder="Search…"></div></div>'}
+function panelChats(activeProj){
+  const top=PROJECTS.slice(0,3);
+  let h='<div class="ph"><span class="tt">Chats</span><span class="newb"><span style="font-size:14px;line-height:1">+</span>New</span></div><div class="plist">';
+  h+='<div class="glab first">Projects</div>';
+  top.forEach(p=>{h+='<div class="pr'+(p.id===activeProj?' act':'')+'" data-go="home"><span class="ic">'+I('folder','s13')+'</span><span class="nm">'+p.name+'</span></div>'});
+  h+='<div class="pr more" data-go="grid"><span class="ic">'+I('chevR','s12')+'</span><span class="nm">More projects</span><span class="ct">'+PROJECTS.length+'</span></div>';
+  h+='<div class="hair"></div>'+groups(CHATS,true)+'</div>'+foot();return h;
+}
+function panelStarred(){
+  return '<div class="ph"><span class="tt">Starred</span><span class="newb"><span style="font-size:14px;line-height:1">+</span>New</span></div><div class="plist">'+groups(CHATS.filter(c=>c.s),true)+'</div>'+foot();
+}
+function panelProjects(openId){
+  let h='<div class="ph"><span class="tt">Projects</span><span class="newb"><span style="font-size:14px;line-height:1">+</span>New</span></div>';
+  h+='<div class="pill-seg"><button class="on">Recent</button><button>A–Z</button><button>Pinned</button></div><div class="plist">';
+  PROJECTS.slice(0,5).forEach(p=>{
+    const open=p.id===openId, ch=CHATS.filter(c=>c.p===p.id);
+    h+='<div class="pr acc'+(open?' open':'')+'" data-acc="'+p.id+'"><span class="chev">'+I('chevR','s12')+'</span><span class="nm">'+p.name+'</span><span class="ct">'+p.chats+'</span></div>';
+    if(open) h+=ch.map(c=>chatItem(c,true,false)).join('')+'<div class="pr" style="padding-left:30px" data-go="home"><span class="nm" style="font-size:11px;color:rgba(255,255,255,.3)">Open project page</span></div>';
+  });
+  h+='<div class="pr more" data-go="grid"><span class="ic">'+I('chevR','s12')+'</span><span class="nm">All projects</span><span class="ct">'+PROJECTS.length+'</span></div>';
+  h+='<div class="hair"></div><div class="pr acc"><span class="chev">'+I('chevR','s12')+'</span><span class="nm">Not in a project</span><span class="ct">38</span></div></div>'+foot();return h;
+}
+function panelAgents(){
+  return '<div class="ph"><span class="tt">Multi-agent</span></div><div class="ghost" style="margin-top:20px">Multi-agent dock<br>unchanged in this proposal.<br><br>Its rail button simply moves below the divider.</div>';
+}
+function panelHtml(mode,opt){
+  opt=opt||{};
+  const w=mode==='chat'?panelChats(opt.proj):mode==='starred'?panelStarred():mode==='projects'?panelProjects(opt.open):panelAgents();
+  return '<div class="panel'+(mode==='agents'?' agents':'')+'">'+w+'</div>';
+}
+function topbar(parts,right){
+  return '<div class="top"><div class="crumb">'+parts+'</div><div class="sp"></div>'+(right||'<span class="mchip">local-model-27b</span>')+'</div>';
+}
+function composer(ph,proj){
+  return '<div class="comp"><div class="cbox"><div class="ph2">'+ph+'</div><div class="tools"><span class="tg">'+I('plus','s12')+'Attach</span>'+(proj?'<span class="tg on" data-tg>'+I('db','s12')+'Project knowledge<span class="sw"></span></span>':'')+'<span class="sp"></span><span class="mchip">local-model-27b</span><span class="sendb">'+I('send','s13')+'</span></div></div></div>';
+}
+function mount(id,mode,mainHtml,opt){
+  const el=document.getElementById(id);
+  el.innerHTML=lights+rail(mode)+panelHtml(mode,opt)+'<div class="main">'+mainHtml+'</div>';
+  ico(el);wire(el);return el;
+}
+
+/* ---------- main-area scenes ---------- */
+function skeletonChat(){
+  return topbar('<span class="cur">Regex for log line parsing</span>')+'<div class="convo"><div class="col">'+
+  '<div class="msg"><div class="u"><div class="bub">Can you write a regex that pulls the level and message out of lines like “2026-11-30 12:01:44 WARN retry scheduled”?</div></div></div>'+
+  '<div class="msg"><div class="ans" style="padding-left:0"><p>Here is a pattern that captures the level and the rest of the line:</p><p style="font:12px var(--mono);color:var(--t2);background:#0c0c0c;border:.5px solid var(--b);border-radius:8px;padding:10px 12px">^\\S+ \\S+ (DEBUG|INFO|WARN|ERROR) (.+)$</p></div></div></div></div>'+composer('Message');
+}
+function gridMain(){
+  const cards=PROJECTS.map(p=>'<div class="card'+(p.pin?' pinned':'')+'" data-go="home"><div class="tile">'+I('folder')+'</div><div class="tx"><div class="nm">'+p.name+'</div><div class="mt"><span>'+p.chats+' chats</span><span>'+p.files+' files</span><span>'+p.upd+'</span></div></div><div class="pin" data-pin>'+I('pin','s13')+'</div></div>').join('');
+  return topbar('<span class="cur">Projects</span>','<span></span>')+'<div class="pgrid-wrap"><div class="pg-h"><h2>Projects</h2><div class="r"><div class="ibtn" title="Search">'+I('search','s13')+'</div><div class="ibtn" title="Sort">'+I('sort','s13')+'</div><span class="btn">'+I('plus','s12')+'New project</span></div></div><div class="sorth"><span>Pinned first, then recently used</span><span>8 projects</span></div><div class="cards">'+cards+'</div></div>';
+}
+function homeMain(){
+  const recs=[['Offline sync conflict rules','12m ago'],['Retry policy for flaky uploads','2h ago'],['Schema migration plan for v2','Yesterday'],['Push notification batching','3d ago'],['Choosing a local database','4d ago'],['Conflict-free data types: summary','1w ago']].map(r=>'<div class="rec"><span>'+r[0]+'</span><span class="w">'+r[1]+'</span></div>').join('');
+  const right='<div class="ph-right">'+
+   '<div class="sr"><div class="hd" data-toggle="ins">'+I('doc','s13').replace('<i','<i class="ic"')+'<span class="tl">Instructions</span><span class="ac">Edit</span></div><div class="pv">Answer for a React Native team. Prefer offline-first patterns; call out sync edge cases explicitly.</div></div>'+
+   '<div class="sr"><div class="hd" data-toggle="ctx"><span class="ic">'+I('file','s13')+'</span><span class="tl">Context</span><span class="ct">6 files</span><span class="ac">Add</span></div>'+
+     '<div class="idx"><div class="l"><span>Search index</span><b>Ready</b></div><div class="bkt" style="margin-top:7px"><b style="width:100%"></b></div><div class="sub2">6 files · 12 chats · 1,284 passages<br>Updated 12 minutes ago</div></div>'+
+     '<div class="fl"><div class="f">'+I('file','s11')+'sync-design-v2.pdf<span class="s">42 pages · indexed</span></div><div class="f">'+I('file','s11')+'api-contract.md<span class="s">indexed</span></div><div class="f">'+I('file','s11')+'crash-reports.csv<span class="s">indexed</span></div><div class="f">'+I('file','s11')+'rn-perf-notes.pdf<span class="s am">indexing 64%</span></div><div class="f" style="color:var(--t4)">+ 2 more</div></div>'+
+     '<div class="tgl"><div>Include conversations<small>Chats in this project are searchable by each other.</small></div><span class="sw2 on" data-sw></span></div></div>'+
+   '<div class="sr"><div class="hd" data-go="memory"><span class="ic">'+I('brain','s13')+'</span><span class="tl">Memory</span><span class="ac">View</span></div><div class="pv">5 notes · updated 2h ago</div></div>'+
+  '</div>';
+  return topbar('<a data-go="grid">Projects</a>'+I('chevR','s11')+'<span class="cur">Offline-first mobile app</span>')+'<div class="ph-body"><div class="ph-left"><div class="ph-scroll"><h2>Offline-first mobile app</h2><p class="ph-desc">Sync design, conflict handling and release planning for the mobile rewrite.</p><div class="rec-h">Chats in this project</div>'+recs+'</div>'+composer('New chat in Offline-first mobile app',true)+'</div>'+right+'</div>';
+}
+
+/* retrieval rows */
+const SRC={f:I('file','s10'),c:I('msg','s10'),m:I('brain','s10')};
+function pass(n,type,src,loc,score,txt){
+  return '<div class="pass"><div class="h"><span class="n">'+n+'</span><span class="stype">'+SRC[type]+'</span><span class="src">'+src+'</span><span class="loc">'+loc+'</span><span class="sp"></span><span class="sc"><u><b style="width:'+Math.round(score*100)+'%"></b></u>'+score.toFixed(2)+'</span></div><p class="x">'+txt+'</p></div>';
+}
+function ragRow(v){
+  const node=(ic,cls)=>'<div class="g"><div class="node'+(cls?' '+cls:'')+'">'+I(ic)+'</div><div class="ln"></div></div>';
+  const memRow='<div class="row">'+node('brain')+'<div class="rc"><button class="rr-hd" data-rr><span class="k">Read</span><span class="nm2">project memory</span><span class="meta">5 notes</span>'+I('chevR','s10 chv')+'</button><div class="rr-body"><div class="kv"><dt>injected</dt><dd>1,180 of 2,000 characters</dd><dt>scope</dt><dd>this project only</dd></div><div class="acts"><button class="lnk" data-go="memory">Open project memory</button></div></div></div></div>';
+  if(v==='live') return memRow+'<div class="row">'+node('db')+'<div class="rc"><span class="live">Searching project knowledge</span></div></div>';
+  if(v==='done'||v==='open'){
+    const body='<div class="rr-body"><dl class="kv"><dt>query</dt><dd>offline sync conflict resolution rules</dd><dt>searched</dt><dd>6 files · 12 chats · memory (1,284 passages)</dd><dt>method</dt><dd>keyword + semantic, reranked</dd><dt>injected</dt><dd>1,840 of 6,000 tokens · 212 ms</dd></dl>'+
+     pass(1,'f','sync-design-v2.pdf','p. 14',.86,'…when two devices edit the same record offline, <mark>the later logical timestamp wins</mark>, except for fields tagged as set-merge, which take the union…')+
+     pass(2,'c','Schema migration plan for v2','3 days ago',.74,'…we agreed to keep tombstones for 30 days so <mark>deleted rows do not resurrect</mark> after a long offline period…')+
+     pass(3,'f','api-contract.md','§ Sync endpoints',.69,'…PATCH /sync returns 409 with the server copy when the client base version is stale; the client must rebase and retry…')+
+     pass(4,'m','Project note','added by you',.61,'Conflicts on the notes field are resolved by the user, never silently.')+
+     '<div class="acts"><button class="lnk">Open retrieval trace</button><button class="lnk">Exclude a source…</button></div></div>';
+    return memRow+'<div class="row'+(v==='open'?' open':'')+'">'+node('db')+'<div class="rc"><button class="rr-hd" data-rr><span class="k">Searched</span><span class="nm2">project knowledge</span><span class="chip tag">2 files · 1 chat · 1 note</span><span class="meta">4 passages</span>'+I('chevR','s10 chv')+'</button>'+body+'</div></div>';
+  }
+  if(v==='none') return memRow+'<div class="row">'+node('db')+'<div class="rc"><button class="rr-hd" data-rr><span class="k">Searched</span><span class="nm2">project knowledge</span><span class="chip tag">nothing relevant</span>'+I('chevR','s10 chv')+'</button><div class="rr-body"><div class="callout grey"><b>Nothing close enough to inject.</b> The best match scored 0.31, below the 0.45 cut-off, so the model answered without project context.</div><div class="acts"><button class="lnk">Open retrieval trace</button><button class="lnk">Lower the cut-off…</button></div></div></div></div>';
+  if(v==='index') return memRow+'<div class="row">'+node('db','amb')+'<div class="rc open"><button class="rr-hd" data-rr><span class="k">Searched</span><span class="nm2">project knowledge</span><span class="chip"><i class="d a"></i>partial · 1 file indexing</span>'+I('chevR','s10 chv')+'</button><div class="rr-body"><div class="callout"><b>rn-perf-notes.pdf is still being indexed (64%).</b> Results so far come from the other 5 files and the chats. Ask again in a moment to include it.</div><div class="acts"><button class="lnk" data-go="home">Open Context</button></div></div></div></div>';
+  return '<div class="row">'+node('db')+'<div class="rc"><button class="rr-hd"><span class="k">Project knowledge</span><span class="nm2">off for this message</span><span class="meta">switch is off in the composer</span></button></div></div>';
+}
+function ragMain(v){
+  const cites=(v==='done'||v==='open');
+  const ans=v==='none'||v==='off'
+    ?'<p>Without your project files to go on, a general rule of thumb is last-write-wins by logical timestamp, with set-like fields merged. If your design doc says otherwise, share the relevant page and I will follow it.</p>'
+    :'<p>Per your sync design, conflicts resolve by the later logical timestamp, except for set-merge fields, which take the union'+(cites?'<span class="cite">1</span>':'')+'. Deleted rows keep a tombstone for 30 days so they do not come back after a long offline period'+(cites?'<span class="cite">2</span>':'')+'. A stale client gets a 409 with the server copy and must rebase'+(cites?'<span class="cite">3</span>':'')+'.</p>'+(cites?'<p>One of your notes also says note-field conflicts should go to the user<span class="cite">4</span>, so I would not auto-merge that field.</p>':'');
+  const live=v==='live';
+  return topbar('<a data-go="grid">Projects</a>'+I('chevR','s11')+'<a data-go="home">Offline-first mobile app</a>'+I('chevR','s11')+'<span class="cur">Offline sync conflict rules</span>')+
+  '<div class="convo"><div class="col"><div class="msg"><div class="u"><div class="bub">How should the app resolve a conflict when two devices edit the same record offline?</div></div></div>'+
+  '<div class="msg">'+ragRow(v)+(live?'':'<div class="ans">'+ans+'</div>')+'</div></div></div>'+composer('Message in Offline-first mobile app',true);
+}
+
+/* memory sheet */
+function noteRow(t,src,pinned,extra){
+  return '<div class="mn">'+(pinned?'<span class="pn">'+I('pin','s12')+'</span>':'')+'<div class="tx"><p>'+t+'</p><div class="src">'+src+'</div></div><div class="ac"><span title="Pin">'+I('pin','s12')+'</span><span title="Edit">'+I('pencil','s12')+'</span><span title="Delete">'+I('trash','s12')+'</span></div></div>';
+}
+function memSheet(v){
+  let body='';
+  const head='<div class="scopebox"><div class="rw"><div>Use project memory<small>Notes are added to every chat in this project.</small></div><span class="sw2 on" data-sw></span></div><div class="rw"><div>Learn from chats<small>The app proposes notes after a chat ends.</small></div><span class="segm"><span class="'+(v==='proposed'?'':'on')+'">Add automatically</span><span class="'+(v==='proposed'?'on':'')+'">Ask me first</span></span></div><div class="rw"><div>Also use general memory<small>Off: this project is self-contained.</small></div><span class="segm"><span class="on">Project only</span><span>+ General</span></span></div></div>';
+  if(v==='empty'){
+    body=head+'<div class="emptym"><div class="big">'+I('brain')+'</div><br>No notes yet.<br>They appear here as you chat in this project, or you can add one yourself below.</div>';
+  } else {
+    if(v==='proposed') body+='<div class="sec"><span>Proposed · 3</span><a class="lnk" style="font-size:10px">Accept all</a></div>'+
+      ['Releases ship on the first Tuesday of each month.|from chat: Push notification batching','The team targets Android 10 and above.|from chat: Choosing a local database','Prefer SQLite over a document store for the local database.|from chat: Choosing a local database'].map(s=>{const a=s.split('|');return '<div class="mn prop"><div class="tx"><p>'+a[0]+'</p><div class="src"><span>'+a[1]+'</span></div><div class="btns"><span class="mini p">Accept</span><span class="mini">Edit</span><span class="mini">Dismiss</span></div></div></div>'}).join('');
+    body+=(v==='proposed'?'':head)+
+      '<div class="sec"><span>Pinned</span><span>always included</span></div>'+
+      noteRow('Conflicts on the notes field are resolved by the user, never silently.','<span>added by you</span>',true)+
+      noteRow('Target platforms are iOS 16+ and Android 10+.','<span>added by you</span>',true)+
+      '<div class="sec"><span>Learned</span><span>included when relevant</span></div>'+
+      noteRow('Sync uses logical timestamps; set-like fields merge by union.','<span>from chat:</span><a>Offline sync conflict rules</a><span>· 2h ago</span>')+
+      noteRow('Tombstones are kept for 30 days.','<span>from chat:</span><a>Schema migration plan for v2</a><span>· 3d ago</span>')+
+      noteRow('The team prefers small, reversible migrations.','<span>from chat:</span><a>Schema migration plan for v2</a><span>· 3d ago</span>');
+  }
+  const budget=v==='empty'?0:59;
+  return '<div class="scrim"></div><div class="sheet"><div class="sh-h"><span class="tt">'+I('brain','s13')+'Project memory</span><span style="color:var(--t3);cursor:pointer">'+I('x','s13')+'</span></div><div class="sh-b">'+body+'</div><div class="sh-f"><div style="display:flex;justify-content:space-between;font:10px var(--mono);color:var(--t4);margin-bottom:5px"><span>Injected per message</span><span>'+(budget?'1,180':'0')+' / 2,000 characters</span></div><div class="bkt" style="margin-bottom:12px"><b style="width:'+budget+'%"></b></div><div class="addn"><input placeholder="Add a note for this project…"><span class="btn">Add</span></div><div style="display:flex;justify-content:space-between;margin-top:10px;font:10px var(--mono);color:var(--t4)"><span>Stored on this machine</span><span style="display:flex;gap:12px"><a class="lnk">Export</a><a class="lnk" style="color:#ff8a80">Clear all…</a></span></div></div></div>';
+}
+
+/* scope diagram */
+function scopeHtml(){
+  const col=(title,sub,items,hl)=>'<div style="flex:1;border:.5px solid '+(hl?'rgba(229,57,53,.35)':'var(--b)')+';border-radius:12px;padding:18px 20px;background:'+(hl?'rgba(229,57,53,.04)':'rgba(255,255,255,.015)')+'"><div style="font-size:13.5px;font-weight:600;margin-bottom:3px">'+title+'</div><div style="font-size:11.5px;color:var(--t3);margin-bottom:14px;line-height:1.5">'+sub+'</div>'+items.map(i=>'<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:.5px solid var(--hair);font-size:12.5px;color:'+(i[2]?'var(--t4)':'var(--t2)')+'"><span style="color:var(--t3)">'+I(i[0],'s13')+'</span><span style="flex:1">'+i[1]+'</span><span style="font:10px var(--mono);color:var(--t4)">'+(i[3]||'')+'</span></div>').join('')+'</div>';
+  return '<div style="padding:28px 32px;width:100%"><div style="display:flex;gap:18px">'+
+   col('Chat outside a project','Retrieval stays inside the chat, as today.',[['msg','This chat\'s earlier messages',0,'searched'],['file','Files attached to this chat',0,'searched'],['brain','General memory',0,'included'],['db','Other chats',1,'never'],['folder','Any project',1,'never']],false)+
+   col('Chat inside a project','Retrieval widens to everything the project holds.',[['msg','This chat\'s earlier messages',0,'searched'],['file','Files attached to this chat',0,'searched'],['file','Project files (Context)',0,'searched'],['msg','Other chats in the project',0,'searched · switchable'],['doc','Project instructions',0,'always included'],['brain','Project memory',0,'included'],['brain','General memory',1,'off by default']],true)+
+  '</div><div style="display:flex;gap:14px;margin-top:18px;align-items:stretch">'+
+   [['1','Index','Files and chats are chunked and embedded on this machine when added, moved in, or finished. Same pipeline as today, tagged with a project id.'],['2','Retrieve','On each message, keyword and semantic search run over the project\'s passages only, then rerank and fit a token budget.'],['3','Inject','Winners go in as a context block; the chat rail shows a Searched row with sources, score and cost.']].map(s=>'<div style="flex:1;border:.5px solid var(--b);border-radius:10px;padding:12px 14px"><div style="font:10px var(--mono);color:var(--t4);margin-bottom:6px">STEP '+s[0]+'</div><div style="font-size:13px;font-weight:500;margin-bottom:4px">'+s[1]+'</div><div style="font-size:11.5px;color:var(--t3);line-height:1.6">'+s[2]+'</div></div>').join('')+
+  '</div></div>';
+}
+
+/* ---------- wiring ---------- */
+const scenes={};
+function go(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.s===name));
+  document.querySelectorAll('.scene').forEach(s=>s.classList.toggle('on',s.id==='s-'+name));
+  window.scrollTo({top:0});
+}
+function wire(el){
+  el.querySelectorAll('[data-go]').forEach(n=>n.addEventListener('click',e=>{e.stopPropagation();go(n.dataset.go)}));
+  el.querySelectorAll('[data-rr]').forEach(n=>n.addEventListener('click',()=>n.closest('.row').classList.toggle('open')));
+  el.querySelectorAll('[data-sw]').forEach(n=>n.addEventListener('click',e=>{e.stopPropagation();n.classList.toggle('on')}));
+  el.querySelectorAll('[data-tg]').forEach(n=>n.addEventListener('click',()=>n.classList.toggle('on')));
+  el.querySelectorAll('[data-pin]').forEach(n=>n.addEventListener('click',e=>{e.stopPropagation();n.closest('.card').classList.toggle('pinned')}));
+  el.querySelectorAll('[data-acc]').forEach(n=>n.addEventListener('click',()=>{const rows=el.closest('.app');renderSidebar('projects',n.dataset.acc)}));
+}
+document.getElementById('tabs').addEventListener('click',e=>{if(e.target.dataset.s)go(e.target.dataset.s)});
+
+/* scene 1: interactive */
+let sbMode='chat';
+function renderSidebar(mode,open){
+  sbMode=mode;
+  document.querySelectorAll('#sb-seg button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+  const el=mount('app-sidebar',mode,skeletonChat(),{proj:null,open:open||'mobile'});
+  el.querySelectorAll('.rail .rb[data-m]').forEach(b=>b.addEventListener('click',()=>renderSidebar(b.dataset.m)));
+}
+document.getElementById('sb-seg').addEventListener('click',e=>{if(e.target.dataset.m)renderSidebar(e.target.dataset.m)});
+renderSidebar('chat');
+
+/* other scenes */
+mount('app-grid','projects',gridMain(),{open:null});
+(function(){const el=document.getElementById('app-grid');el.querySelectorAll('.rail .rb[data-m]').forEach(b=>b.addEventListener('click',()=>{go('sidebar');renderSidebar(b.dataset.m)}))})();
+mount('app-home','projects',homeMain(),{open:'mobile'});
+function renderRag(v){
+  document.querySelectorAll('#rag-seg button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  mount('app-rag','chat',ragMain(v),{proj:'mobile'});
+}
+document.getElementById('rag-seg').addEventListener('click',e=>{if(e.target.dataset.v)renderRag(e.target.dataset.v)});
+renderRag('live');
+function renderMem(v){
+  document.querySelectorAll('#mem-seg button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  const el=mount('app-memory','projects',homeMain(),{open:'mobile'});
+  el.querySelector('.main').insertAdjacentHTML('beforeend',memSheet(v));ico(el);wire(el);
+}
+document.getElementById('mem-seg').addEventListener('click',e=>{if(e.target.dataset.v)renderMem(e.target.dataset.v)});
+renderMem('notes');
+document.getElementById('app-scope').innerHTML=scopeHtml();ico(document.getElementById('app-scope'));
+</script>
+</body>
+</html>

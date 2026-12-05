@@ -11,11 +11,12 @@ Desktop Intelligence is tested on Apple Silicon and optimised for local MoE mode
 | Model                                | Notes                                                                                                                                                                                                                                  |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `google/gemma-4-26b-a4b`             | **Top pick.** Gemma 4's 26B MoE with 4B active parameters. Exceptional reasoning, vision support, and fast inference. Available as GGUF directly in LM Studio — no MLX conversion needed. Native web search via mid-stream tool calls. |
+| `qwen/qwen4-35b-a3b`                 | Qwen 4 35B-A3B, GGUF in LM Studio. Tested at a 262K context with full GPU offload. Its file carries a 13.1 GiB lookup table that can stay on disk: with **Keep model in memory** off (see [Memory and loading](#memory-and-loading-lm-studio)) it uses about 14 GB less memory (35 GB wired instead of 49.5 GB). |
 | `mlx-community/Qwen3.5-35B-A3B-6bit` | Excellent thinking mode and coding. ~71 tok/s on M5 Pro. Best-in-class for complex reasoning tasks when using MLX.                                                                                                                     |
 | Any Qwen3 14B–32B MLX                | Strong balance of speed and quality. Fully supported: thinking mode, web search, tool calls.                                                                                                                                           |
 | Any DeepSeek-R1 MLX distil (7B–14B)  | Good reasoning at lower RAM. Works well on 32 GB machines.                                                                                                                                                                             |
 
-All models above support Thinking mode. Gemma 4 and Qwen3 are the primary tested configurations.
+All models above support Thinking mode. Gemma 4, Qwen 4 and Qwen3 are the primary tested configurations.
 
 ---
 
@@ -216,9 +217,29 @@ Click ⚙️ in the sidebar to open the full-screen settings panel. Tabs: **Prov
 
 ![Chat-level system instructions panel](app_images/chat_level_system_instructions.png)
 
-**Full GPU Offload** (pill toggle) — passes `--gpu max` to every `lms load` call, routing all model weights to the GPU for maximum throughput. Disabled by default; enable on machines where VRAM headroom allows it.
+**GPU offload** (toggle) — offloads all model layers to the GPU when the model is loaded. Applies on the next reload.
 
-**Reload Model** button — active only when any setting differs from the current loaded value. Reloading takes 30–60 seconds; all chat history is preserved.
+**Active model status** — a pill next to *Active model* shows **Loading**, **Warming up**, **Loaded**, **Not loaded** or **Load failed** for the selected LM Studio model.
+
+#### Memory and loading (LM Studio)
+
+![Settings → Provider with Qwen 4 35B loaded and the Memory and loading section](app_images/qwen_4_support.png)
+
+Load settings saved **per model** and applied every time the app loads that model. The app loads models through the LM Studio SDK (`@lmstudio/sdk`), one load at a time; a model already loaded with matching settings is left alone.
+
+- **Keep model in memory** (Default / On / Off) — locks the model into RAM. Turn it off for models with an on-disk lookup table.
+- **Memory map** (Default / On / Off) — reads the model file from disk as needed. Leave it on for on-disk tables.
+- **On-disk tables** (Default / On / Off) — reads eligible lookup tables from disk instead of RAM.
+- **Unload when idle** — Never, after 15 minutes or after 1 hour. The model loads again the next time you send.
+- **Warm up after loading** — after each load, a one-token request reads the system prompt and tools in advance, so the first message starts sooner.
+- *Default* leaves LM Studio's own setting in place. The first three apply to GGUF models only; MLX models show just the last two.
+- **Recommended for this model** — the app reads the GGUF file's header. When a model carries a lookup table larger than 4 GiB, a card says so and **Apply** fills in Keep model in memory **Off** and Memory map **On** (nothing is saved until you press Save).
+
+**Why Qwen 4 35B needs this.** Besides its ~35B-parameter MoE transformer, Qwen 4 35B-A3B carries a ~20.5B-parameter Per-Layer N-gram Embedding (PLE) table at layer 2 (GGUF tensor `per_layer_token_embd.weight`). Each token reads only 16 of its rows, looked up from the last two and three tokens, so the table does not need to sit in RAM: read from the memory-mapped file, only the rows in use are paged in. LM Studio's default *Keep model in memory* locks the whole file, table included, into RAM.
+
+For **Qwen 4 35B** (`qwen/qwen4-35b-a3b`) the card reports a 13.1 GiB table. Measured through the app at a 262K context with full GPU offload: Keep model in memory **On** — 49.5 GB wired; **Off** — 35.1 GB wired, about 14 GB less.
+
+Changing the model, context length, GPU offload or a load setting shows **Save and reload**; everything else saves instantly. All chat history is preserved.
 
 All settings are saved to `app-settings.json` in `app.getPath('userData')` and applied automatically on every subsequent launch.
 
@@ -237,6 +258,9 @@ All settings are saved to `app-settings.json` in `app.getPath('userData')` and a
 
 - **LM Studio** server is auto-launched via the `lms` CLI on app startup; pre-flight check skips launch if it's already running
 - Exponential-backoff health polling; connection overlay only appears after **two consecutive** failures — a single timeout during GPU-intensive generation is silently absorbed
+- **LM Studio readiness** — the app checks whether the *selected* model is actually loaded (`/api/v1/models`). LM Studio running with the model not loaded is **Not loaded**, not offline: the app stays usable.
+- **Messages wait for the model** — a message sent while the model loads or warms up is queued (one at a time, with **Cancel**) and goes out when it is ready. A bar above the composer shows loading progress and the warm-up. If the load fails, your draft stays in the composer and **Retry** loads again.
+- **Fast first message** — after the warm-up, the first message of a new chat reuses the already-read system prompt and tools. With Qwen 4 35B the first token arrived 192 ms after send in a fresh chat, and 65–68 ms in the next one. The thinking prefix (`/think` or `/no_think`) is now on every user message so the prompt prefix stays the same between turns.
 
 ### Runaway Generation Protection
 

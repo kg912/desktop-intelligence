@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shell block edge colours: success states</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0a0a0a; --panel: #0f0f0f; --panel2: #141414; --out: #0b0b0b;
+    --hair: 0.5px solid rgba(255,255,255,0.09);
+    --red: #e53935; --amber: #e2a93b; --ok: #43cf8f;
+    --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: #ebebeb; font-family: var(--sans); padding: 28px 32px 60px; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  p.lead { margin: 0 0 22px; color: #8b8b8b; font-size: 13px; line-height: 1.55; max-width: 760px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 18px; }
+  .card { border: var(--hair); border-radius: 12px; background: #0c0c0c; padding: 14px 16px 6px; }
+  .card h2 { font-size: 12.5px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .card .sub { color: #8b8b8b; font-size: 11.5px; margin: 3px 0 12px; line-height: 1.5; }
+  .tag { font: 10.5px var(--mono); padding: 1px 6px; border-radius: 5px; border: var(--hair); color: #8b8b8b; }
+  .tag.rec { color: var(--ok); border-color: rgba(67,207,143,.35); background: rgba(67,207,143,.08); }
+  .scene-label { font: 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #5a5a5a; margin: 14px 0 8px; }
+
+  /* ---- rail row: gutter + body ---- */
+  .row { display: flex; align-items: stretch; }
+  .gutter { width: 22px; display: flex; flex-direction: column; align-items: center; flex: none; }
+  .node { width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none;
+          background: rgba(229,57,53,.08); border: .5px solid rgba(229,57,53,.35); }
+  .node svg { width: 8px; height: 8px; stroke: rgba(229,57,53,.7); fill: none; stroke-width: 2; }
+  .line { width: 1px; flex: 1; min-height: 8px; background: rgba(255,255,255,.1); }
+  .rbody { flex: 1; min-width: 0; padding: 2px 0 14px 8px; }
+
+  /* ---- shell block (mirrors ShellBlock.tsx) ---- */
+  .sb { padding-left: 8px; border-left: 2px solid var(--edge, transparent); margin-left: 0; }
+  .sb.fail { --edge: var(--red); }
+  .sb.amber { --edge: var(--amber); }
+  .sb.ok { --edge: var(--ok-edge); }
+  .sb.ok.collapsed { --edge: var(--ok-edge-collapsed, var(--ok-edge)); }
+  .hdr { display: flex; align-items: center; gap: 6px; height: 13px; width: 100%; min-width: 0; }
+  .hdr svg.t { width: 12px; height: 12px; flex: none; stroke: rgba(255,255,255,.35); fill: none; stroke-width: 2; }
+  .title { font: 500 13px/1 var(--mono); color: rgba(255,255,255,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; }
+  .prev { font: 12px/1 var(--mono); color: rgba(255,255,255,.25); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .iso { font: 10.5px/1 var(--mono); color: rgba(255,255,255,.5); border: .5px solid rgba(255,255,255,.14); border-radius: 5px; padding: 3px 6px; }
+  .chip { font: 11px/1 var(--mono); border-radius: 5px; padding: 3px 7px; white-space: nowrap; border: .5px solid; }
+  .chip.ok { color: #34d399; border-color: rgba(6,78,59,.6); }
+  .chip.err { color: #ff7571; border-color: rgba(127,29,29,.6); }
+  .chev { width: 12px; height: 12px; flex: none; stroke: rgba(255,255,255,.25); fill: none; stroke-width: 2; }
+  .chev.open { transform: rotate(90deg); }
+  .box { margin-top: 6px; border-radius: 8px; overflow: hidden; background: var(--panel); border: var(--hair); }
+  .sec { display: flex; align-items: center; padding: 4px 10px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.4); background: var(--panel2); }
+  .sec .sp { flex: 1; } .sec .cp { text-transform: none; letter-spacing: 0; font: 11px var(--mono); color: rgba(255,255,255,.45); }
+  pre { margin: 0; padding: 8px 10px; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  pre.cmd { color: #f5f5f5; } pre.cmd .d { color: #ff7571; }
+  pre.out { color: #cfcfcf; background: var(--out); }
+  .more { padding: 0 10px 6px; font-size: 11px; color: rgba(255,255,255,.35); }
+  .foot { display: flex; padding: 6px 10px; font-size: 11.5px; color: rgba(255,255,255,.4); background: var(--panel2); border-top: var(--hair); }
+  .foot .sp { flex: 1; } .foot .cwd { font-family: var(--mono); }
+  .ref { margin-bottom: 4px; }
+  .legend { display: flex; gap: 16px; align-items: center; font-size: 11.5px; color: #8b8b8b; margin: 0 0 20px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 2px; height: 14px; vertical-align: -3px; margin-right: 6px; }
+</style>
+</head>
+<body>
+
+<h1>Shell block edge: success colour options</h1>
+<p class="lead">Today a failed command gets a 2&nbsp;px red edge and a successful one gets none. Each card below shows one option for the success edge, on the same content: a run of collapsed commands (where the edge is only as tall as the 13&nbsp;px header) and one expanded success. Failure stays exactly as it is (<code>#e53935</code>) in every option, and amber (not saved) is unchanged.</p>
+
+<div class="legend">
+  <span><i style="background:#e53935"></i>failed (today)</span>
+  <span><i style="background:#e2a93b"></i>changes not saved (today)</span>
+  <span><i style="background:#43cf8f"></i>success green is the app's existing "ok" colour</span>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<script>
+const T = '<svg class="t" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>';
+const CH = (open) => `<svg class="chev${open ? ' open' : ''}" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+const PLUG = '<svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>';
+
+function header(r, open) {
+  const chip = r.ok ? `<span class="chip ok">exit 0 · ${r.t}</span>` : `<span class="chip err">exit 1 · ${r.t}</span>`;
+  return `<div class="hdr">${T}<span class="title">${r.title}</span><span class="prev">${r.prev}</span><span class="iso">VM</span>${chip}${CH(open)}</div>`;
+}
+function expanded(r) {
+  return `<div class="box">
+    <div class="sec">Command<span class="sp"></span><span class="cp">copy</span></div>
+    <pre class="cmd"><span class="d">$ </span>${r.cmd}</pre>
+    <div class="more">${r.more} more lines</div>
+    <div class="sec" style="border-top:var(--hair)">Output · ${r.outLines} lines<span class="sp"></span><span class="cp">copy</span></div>
+    <pre class="out">${r.out}</pre>
+    <div class="foot"><span class="cwd">cwd /work/project</span><span class="sp"></span><span>Open in pane ↗</span></div>
+  </div>`;
+}
+function railRow(r, open, last, cls) {
+  const state = r.ok ? 'ok' : 'fail';
+  return `<div class="row"><div class="gutter"><div class="node">${PLUG}</div>${last ? '' : '<div class="line"></div>'}</div>
+    <div class="rbody"><div class="sb ${state}${open ? '' : ' collapsed'}">${header(r, open)}${open ? expanded(r) : ''}</div></div></div>`;
+}
+
+const rows = [
+  { ok: true,  title: 'Find the helper API used by the chart module', prev: 'cd /work/project 2>/…', t: '8.0 s' },
+  { ok: true,  title: 'Read the helper to confirm colour keys', prev: "cd /work/project; sed -n '1,8…", t: '2.6 s' },
+  { ok: false, title: 'Compute call premiums for the chosen strikes', prev: "cd /work/project && cat > /tmp/opt.py <<'PY'…", t: '0.2 s' },
+  { ok: true,  title: 'Compute premiums with a pure-python normal CDF', prev: "cd /work/project && cat > /tmp/opt2.py <<'PY'…", t: '0.1 s' },
+  { ok: true,  title: 'Confirm helper signatures and palette keys', prev: 'cd /work/project…', t: '0.2 s' },
+];
+const open = {
+  ok: true, title: 'Compute premiums with a pure-python normal CDF', prev: '', t: '0.1 s',
+  cmd: "cd /work/project &amp;&amp; cat &gt; /tmp/opt2.py &lt;&lt;'PY'\nfrom math import log, sqrt, exp, erf\ndef N(x): return 0.5*(1+erf(x/sqrt(2)))\nS, basis, T, r = 86.46, 145.378, 44/365, 0.04",
+  more: 20, outLines: 26,
+  out: 'spot 86.46 basis 145.378 T=44d\n\n     K    prem   $/ctr   %spot   delta\n   110    4.95     495    5.7%    0.31\n   115    4.06     406    4.7%    0.26',
+};
+const failOpen = {
+  ok: false, title: 'Compute call premiums for the chosen strikes', prev: '', t: '0.2 s',
+  cmd: "cd /work/project &amp;&amp; cat &gt; /tmp/opt.py &lt;&lt;'PY'\nimport numpy as np\nfrom math import log, sqrt, exp",
+  more: 29, outLines: 4,
+  out: 'Traceback (most recent call last):\n  File "/tmp/opt.py", line 1, in &lt;module&gt;\n    import numpy as np\nModuleNotFoundError: No module named \'numpy\'',
+};
+
+const variants = [
+  { id: 'A', name: 'Green, always on', rec: false, vars: '--ok-edge:#43cf8f',
+    note: 'Pure symmetry with the red edge: the same 2 px bar at full strength, using the app\'s existing success green. In a long run of collapsed commands every row carries a bright tick.' },
+  { id: 'B', name: 'Green, softened', rec: true, vars: '--ok-edge:rgba(67,207,143,.5)',
+    note: 'Same shape and position as the red edge, at about half strength. Failures still win the eye (full red against muted green), and a run of successes reads as calm rather than busy.' },
+  { id: 'C', name: 'Green only when expanded', rec: false, vars: '--ok-edge:#43cf8f; --ok-edge-collapsed:transparent',
+    note: 'Collapsed rows stay clean as they are today. The green bar appears when you open a block, so an open success matches an open failure. Slightly less symmetric when everything is collapsed.' },
+  { id: 'D', name: 'Neutral grey edge', rec: false, vars: '--ok-edge:rgba(255,255,255,.2)',
+    note: 'Keeps the symmetry of structure without adding a second saturated colour. Red then means "problem" and nothing else competes with it.' },
+  { id: 'E', name: 'Blue, the app\'s info colour', rec: false, vars: '--ok-edge:#60a5fa',
+    note: 'Another colour if green feels like too much alongside the green exit chip. Blue is already used for briefs and links, so it may read as "information" rather than "success".' },
+];
+
+const grid = document.getElementById('grid');
+grid.innerHTML = variants.map((v) => `
+  <section class="card" style="${v.vars}">
+    <h2>${v.id}. ${v.name}${v.rec ? ' <span class="tag rec">my pick</span>' : ''}</h2>
+    <div class="sub">${v.note}</div>
+    <div class="scene-label">Collapsed run</div>
+    ${rows.map((r, i) => railRow(r, false, i === rows.length - 1)).join('')}
+    <div class="scene-label">Expanded, success</div>
+    ${railRow(open, true, true)}
+  </section>`).join('') + `
+  <section class="card" style="--ok-edge:#43cf8f">
+    <h2>Reference: failure today</h2>
+    <div class="sub">Unchanged in every option.</div>
+    <div class="scene-label">Expanded, failed</div>
+    ${railRow(failOpen, true, true)}
+  </section>`;
+</script>
+</body>
+</html>
