@@ -1,7 +1,6 @@
 import {
   cloudModelState,
   daemonReady,
-  buildLmsLoadArgs,
   definedOnly,
   stripEosFromMessages,
 } from '../handlerHelpers'
@@ -39,16 +38,6 @@ describe('daemonReady', () => {
     const a = daemonReady()
     expect(a).toEqual({ phase: 'ready', error: null, stderr: null })
     expect(daemonReady()).not.toBe(a)
-  })
-})
-
-describe('buildLmsLoadArgs', () => {
-  it('without GPU offload', () => {
-    expect(buildLmsLoadArgs('m/id', false, 32768)).toEqual(['m/id', '--context-length', '32768'])
-    expect(buildLmsLoadArgs('m/id', undefined, 4096)).toEqual(['m/id', '--context-length', '4096'])
-  })
-  it('with GPU offload', () => {
-    expect(buildLmsLoadArgs('m/id', true, 65536)).toEqual(['m/id', '--gpu', 'max', '--context-length', '65536'])
   })
 })
 

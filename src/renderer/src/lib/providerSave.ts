@@ -6,12 +6,15 @@
  */
 import { savePlan, type ProviderForm, type SavePlan } from '../../../shared/restartRequirements'
 import type { BackendSettings, GenerationSettings, ReloadModelPayload, ReloadResult } from '../../../shared/types'
+import { LMS_FORM_KEYS, lmsSettingsFromForm, type LmsModelLoadSettings } from '../../../shared/lmsLoad'
 
 export interface ProviderSaveApi {
   saveGenerationSettings(patch: GenerationSettings): Promise<unknown>
   saveBackendSettings(patch: Partial<BackendSettings>): Promise<void>
   reloadModel(payload: ReloadModelPayload): Promise<ReloadResult>
   restartApp(): Promise<void>
+  /** Persist one model's LM Studio load settings (specs/lms-load-controls.md 5); a reload, if any, follows. */
+  saveLmsModelSettings(modelKey: string, settings: LmsModelLoadSettings): Promise<unknown>
 }
 
 export interface ProviderSaveResult {
@@ -27,9 +30,13 @@ const isEmpty = (o: object) => Object.keys(o).length === 0
 export async function runProviderSave(before: ProviderForm, after: ProviderForm, api: ProviderSaveApi): Promise<ProviderSaveResult> {
   const plan = savePlan(before, after)
   if (!isEmpty(plan.generation)) await api.saveGenerationSettings(plan.generation as GenerationSettings)
-  if (!isEmpty(plan.backend)) {
+  // The selected model's load settings are saved per model key, before the reload that applies them.
+  const lmsChanged = Object.keys(LMS_FORM_KEYS).some((f) => before[f] !== after[f])
+  if (lmsChanged) await api.saveLmsModelSettings(String(after.modelId ?? ''), lmsSettingsFromForm(after))
+  const backend = Object.fromEntries(Object.entries(plan.backend).filter(([k]) => !(k in LMS_FORM_KEYS)))
+  if (!isEmpty(backend)) {
     // The backend IPC names the provider `provider`; every other key is the settings key.
-    const { backendProvider, ...rest } = plan.backend
+    const { backendProvider, ...rest } = backend
     await api.saveBackendSettings({ ...rest, ...(backendProvider === undefined ? {} : { provider: backendProvider }) } as Partial<BackendSettings>)
   }
   let reload: ReloadResult | undefined

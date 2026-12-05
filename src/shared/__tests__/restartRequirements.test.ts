@@ -45,12 +45,19 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
     ['contextLength', 'reload'],
     ['gpuOffload', 'reload'],
     ['modelId', 'reload'],
+    // specs/lms-load-controls.md 5: LMSModelLoader.ensureLoaded sends these from lmsLoadSettings[modelId] on a load;
+    // LmsRuntime reads warmUp after each load (not a load argument).
+    ['lmsKeepInMemory', 'reload'],
+    ['lmsMmap', 'reload'],
+    ['lmsLazyMode', 'reload'],
+    ['lmsTtlSeconds', 'reload'],
+    ['lmsWarmUp', 'instant'],
   ] as const)('%s is %s', (field, cls) => {
     expect(FIELD_CLASS[field]).toBe(cls)
   })
 
   it('has no other rows, and RESTART_REQUIRED_FIELDS lists exactly the restart rows', () => {
-    expect(Object.keys(FIELD_CLASS)).toHaveLength(24)
+    expect(Object.keys(FIELD_CLASS)).toHaveLength(29)
     expect([...RESTART_REQUIRED_FIELDS].sort()).toEqual(['backendProvider', 'mtplxBaseUrl', 'mtplxBinaryPath', 'mtplxServeModel', 'nvidiaApiKey', 'nvidiaModel'])
   })
 

@@ -381,7 +381,9 @@ export function ConnectionStatus({
   // 'ready' state for them, but there is a brief window on startup — before the
   // first getModelStatus() resolves — where status is still 'loading' and the
   // overlay would otherwise flash the wrong backend's name.
-  const isVisible = status !== 'ready' && !CLOUD_PROVIDERS.includes(provider)
+  // 'not-loaded' (LM Studio reachable, selected model not loaded) is not a blocker: the chat dock shows the load and
+  // sending starts it (specs/lms-load-controls.md 6).
+  const isVisible = status !== 'ready' && status !== 'not-loaded' && !CLOUD_PROVIDERS.includes(provider)
 
   const label       = providerLabel(provider)
   const hostDisplay = providerHostDisplay(provider, mtplxBaseUrl)

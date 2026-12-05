@@ -21,6 +21,9 @@ import { FsAccessDialog } from '../chat/FsAccessDialog'
 import type { FsAccessRequestEvent, FsAccessResponse } from '../../../../shared/fsAccess'
 import { SandboxViolationToast } from '../chat/SandboxViolationToast'
 import { ResumeRunsBanner } from '../chat/ResumeRunsBanner'
+import { LmsLoadDock } from '../chat/LmsLoadDock'
+import { useLmsLoadState } from '../../hooks/useLmsLoad'
+import { useQueuedSend } from '../../hooks/useQueuedSend'
 import { ClaimsDrawer } from '../chat/ClaimsDrawer'
 import { ShellPaneHost } from '../chat/ShellPane'
 import { layerProps } from '../chat/zLayers'
@@ -621,10 +624,16 @@ export function Layout() {
     sendMessageRef.current(text, processed.length ? processed : undefined, preChatId, snippets?.length ? snippets : undefined)
   }, [activeChatId, handleChatCreated, loadChatMessages, multiAgent, useAgents, shownRunActive])
 
+  // LM Studio (specs/lms-load-controls.md D3, 6): a message sent while the model loads or warms up waits for it.
+  const lmsLoad = useLmsLoadState()
+  const sendWhenReady = useCallback((text: string, raw?: Attachment[], snippets?: SnippetAttachment[]) => { void handleSend(text, raw, snippets) }, [handleSend])
+  const lmsQueue = useQueuedSend<Attachment[], SnippetAttachment[]>(lmsLoad.phase, sendWhenReady, useAgents)
+
   // Suggestion pill clicked → pre-fill and send immediately
+  const lmsSubmit = lmsQueue.submit
   const handleSuggest = useCallback((text: string) => {
-    sendMessageRef.current(text)
-  }, [])
+    lmsSubmit(text)
+  }, [lmsSubmit])
 
   const respondToPermission = useCallback(async (response: McpToolPermissionResponse) => {
     try { await window.api.mcpRespondToPermission(response) }
@@ -828,8 +837,10 @@ export function Layout() {
               </div>
             )}
 
+            <LmsLoadDock state={lmsLoad} queued={lmsQueue.queued} onCancel={lmsQueue.cancel} onRetry={lmsQueue.retry} />
+
             <InputBar
-              onSend={handleSend}
+              onSend={lmsQueue.submit}
               onAbort={handleAbort}
               attachments={attachments}
               onAttachments={setAttachments}

@@ -80,7 +80,7 @@ function MainApp() {
 
   // Show app shell once model is ready
   useEffect(() => {
-    if ((status === 'ready' || skipOverlay) && !appVisible) {
+    if ((status === 'ready' || status === 'not-loaded' || skipOverlay) && !appVisible) {
       const t = setTimeout(() => setAppVisible(true), skipOverlay ? 0 : 300)
       return () => clearTimeout(t)
     }

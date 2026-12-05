@@ -921,12 +921,12 @@ export function stubMatplotlibBlocks(content: string): string {
 // ── Exported helpers (also used by unit tests) ───────────────────
 
 /**
- * Prepends the Qwen3 soft-prompt prefix (/no_think or /think) to the last
+ * Prepends the Qwen3 soft-prompt prefix (/no_think or /think) to every
  * user message so the MLX inference backend reliably enables or suppresses
  * the model's reasoning chain.
  *
  * Rules:
- *  • Only the LAST user message is modified — earlier turns are left intact.
+ *  • Every user message carries the current prefix, so earlier turns are byte-identical from turn to turn.
  *  • For multimodal messages (ContentPart[]), the prefix is prepended to the
  *    first text part so image_url parts are not disturbed.
  *  • When there are no user messages the input is returned unchanged.
@@ -959,26 +959,19 @@ export function applyThinkingPrefix(
 
   const isFast = thinkingMode !== "thinking";
   const prefix = isFast ? "/no_think\n" : "/think\n";
-  const lastUserIdx = messages.map((m) => m.role).lastIndexOf("user");
 
-  if (lastUserIdx === -1) return messages;
-
-  const result = [...messages];
-  const msg = result[lastUserIdx];
-
-  if (typeof msg.content === "string") {
-    result[lastUserIdx] = { ...msg, content: prefix + msg.content };
-  } else if (Array.isArray(msg.content)) {
+  // Every user message, not only the last (specs/lms-load-controls.md 7): turn N+1 then repeats turn N's messages
+  // byte for byte while the mode is unchanged, so LM Studio reuses its cached prompt instead of reading it again.
+  return messages.map((msg) => {
+    if (msg.role !== "user") return msg;
+    if (typeof msg.content === "string") return { ...msg, content: prefix + msg.content };
+    if (!Array.isArray(msg.content)) return msg;
     const parts = [...msg.content] as ContentPart[];
     const textIdx = parts.findIndex((p) => p.type === "text");
-    if (textIdx !== -1) {
-      const tp = parts[textIdx] as { type: "text"; text: string };
-      parts[textIdx] = { type: "text", text: prefix + tp.text };
-      result[lastUserIdx] = { ...msg, content: parts };
-    }
-  }
-
-  return result;
+    if (textIdx === -1) return msg;
+    parts[textIdx] = { type: "text", text: prefix + (parts[textIdx] as { type: "text"; text: string }).text };
+    return { ...msg, content: parts };
+  });
 }
 
 /** Shape of a single tool call as returned by Ollama in message.tool_calls */
@@ -1831,7 +1824,8 @@ export class ChatService {
           messages: messagesForRequest,
           temperature: flatSampling.temperature,
           top_p: flatSampling.top_p,
-          ...(flatSampling.max_tokens === undefined ? {} : { max_tokens: flatSampling.max_tokens }),
+          // Warm-up (specs/lms-load-controls.md 7): the same request with max_tokens 1.
+          ...(payload.warmUp ? { max_tokens: 1 } : flatSampling.max_tokens === undefined ? {} : { max_tokens: flatSampling.max_tokens }),
           stream: true,
           // Provider extras keep their place in the body: repeat_penalty (LM Studio), reasoning (OpenRouter).
           ...(flatSampling.repeat_penalty === undefined ? {} : { repeat_penalty: flatSampling.repeat_penalty }),
@@ -2715,6 +2709,7 @@ export class ChatService {
         // Tools were stripped for the final answer: a model that still says "tool_calls" has given its last reply.
         if (forceFinalAnswer && outcome.finishReason === "tool_calls") outcome.finishReason = "stop";
         this._obsCapture({ type: "request_end", payload: { usage: { promptTokens: reqReportedPrompt, completionTokens: reqReportedCompletion }, endReason: outcome.finishReason ?? "unknown" }, ts: Date.now() });
+        if (payload.warmUp) break; // one request: the prompt is read, nothing is continued, retried or run
         const action = decideStreamEnd(outcome, { retries, continuations, agentTurn, midRetries });
         if (DEBUG) console.log(`[Debug][ChatService][Policy] outcome=${JSON.stringify(outcome)} action=${JSON.stringify(action)}`);
         if (action.kind === "retry" && await retryBeforeFirstByte()) continue;
@@ -3425,6 +3420,26 @@ export class ChatService {
     });
   }
 
+  /**
+   * LM Studio warm-up (specs/lms-load-controls.md 7): one request built by send() exactly as a new chat's first
+   * (system prompt, tools, template fields), with max_tokens 1, so LM Studio has read the system prompt and tools
+   * before the first message. Streamed nowhere and saved nowhere. The signal (the runtime's 120 s limit) aborts it.
+   */
+  async warmUp(modelId: string, thinkingMode: import("../../shared/types").ThinkingMode | undefined, signal: AbortSignal): Promise<void> {
+    if (this.controller && !this.controller.signal.aborted) return; // a turn is running: it reads the prompt itself
+    const systemPrompt = readSettings().systemPrompt?.trim() || undefined;
+    const payload: ChatSendPayload = {
+      chatId: randomUUID(), model: modelId, thinkingMode, systemPrompt, hasDocuments: false, warmUp: true,
+      messages: [{ role: "user", content: WARM_UP_TEXT }],
+    };
+    const nowhere = { isDestroyed: () => false, send: () => {} } as unknown as WebContents;
+    const run = this.send(payload, modelId, nowhere);
+    const mine = this.controller;
+    const onAbort = (): void => { if (this.controller === mine) this.abort(); };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try { await run; } finally { signal.removeEventListener("abort", onAbort); }
+  }
+
   abort(): void {
     if (this.controller) {
       this.controller.abort();
@@ -3827,5 +3842,8 @@ export class ChatService {
     };
   }
 }
+
+/** The warm-up's user message: short, after the system prompt and tools it exists to read. */
+export const WARM_UP_TEXT = "Hi";
 
 export const chatService = new ChatService();

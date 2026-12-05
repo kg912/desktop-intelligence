@@ -7,7 +7,7 @@
  * Architecture:
  *   1. Pre-flight  → GET /v1/models; if 200 the server is already up, skip start
  *   2. Start       → spawn `lms server start` (fast command, exits after signalling daemon)
- *   3. Load        → spawn `lms load <modelId>` (may take 10–120s)
+ *   3. Load        → LmsRuntime.load → LMSModelLoader (@lmstudio/sdk; specs/lms-load-controls.md 4), progress fed here
  *   4. Cleanup     → on quit, kill any live child, then `lms unload --all` + `lms server stop`
  */
 
@@ -19,6 +19,7 @@ import { join } from 'path'
 import axios from 'axios'
 import type { DaemonState, DaemonPhase } from '../../shared/types'
 import { appendOutput, errorFromOutput, throttle } from './daemonOutput'
+import { lmsRuntime } from '../services/lms'
 
 const LMS_CANDIDATES = [
   join(homedir(), '.lmstudio', 'bin', 'lms'),  // default install location
@@ -46,7 +47,6 @@ export function findLmsBinary(): string | null {
 
 const LMS_SERVER_URL = 'http://localhost:1234/v1/models'
 const PREFLIGHT_TIMEOUT_MS = 4_000
-const LOAD_TIMEOUT_MS      = 180_000  // model load can take a while on first run
 
 export class LMSDaemonManager extends EventEmitter {
   private state: DaemonState = {
@@ -59,7 +59,7 @@ export class LMSDaemonManager extends EventEmitter {
   private activeChildren: Set<ChildProcess> = new Set()
   private lmsBin: string | null = null
 
-  /** `lms load` prints a progress bar many times a second; the renderer only needs a few updates a second. */
+  /** Command output and load progress arrive many times a second; the renderer only needs a few updates a second. */
   private readonly emitOutput = throttle(() => this.emit('stateChange', this.getState()), 250)
 
   constructor() {
@@ -187,34 +187,17 @@ export class LMSDaemonManager extends EventEmitter {
     return this.runCommand('starting-server', 'server', ['start'])
   }
 
+  /** Load through the one loader (saved context, GPU offload and per-model load settings); progress feeds the state. */
   private async runLoadModel(modelId: string): Promise<void> {
-    // Read the user's persisted preferences and apply them.
-    // Falls back to lms / LM Studio defaults when no preference is saved.
-    let contextArgs: string[] = []
-    let gpuArgs: string[]     = []
-    try {
-      const { readSettings } = await import('../services/SettingsStore')
-      const { contextLength, gpuOffload } = readSettings()
-      if (contextLength && contextLength > 0) {
-        contextArgs = ['--context-length', String(contextLength)]
-        console.log(`[LMSDaemon] Applying saved context length: ${contextLength}`)
-      }
-      if (gpuOffload) {
-        gpuArgs = ['--gpu', 'max']
-        console.log('[LMSDaemon] GPU offload enabled — adding --gpu max')
-      }
-    } catch { /* non-fatal — proceed with lms defaults */ }
-
-    const loadArgs = [modelId, ...gpuArgs, ...contextArgs]
-
-    // DEV-mode debug log — shows the exact command that will be spawned
-    if (process.env.DEV_MODE === 'true') {
-      console.log(
-        `[DEBUG][LMSDaemon] lms load command: ${this.lmsBin} load ${loadArgs.join(' ')}`
-      )
+    const command = `load ${modelId} (LM Studio SDK)`
+    this.state = { ...this.state, command, progress: 0, log: appendOutput(this.state.log ?? [], `$ ${command}`) }
+    this.transition('loading-model')
+    const r = await lmsRuntime.load({ onProgress: (p) => { this.state = { ...this.state, progress: p }; this.emitOutput() } })
+    this.state = { ...this.state, progress: null }
+    if (!r.ok) {
+      this.onOutput(`Error: ${r.error}`)
+      throw new Error(`Model load failed: ${r.error}`)
     }
-
-    return this.runCommand('loading-model', 'load', loadArgs, LOAD_TIMEOUT_MS)
   }
 
   /**

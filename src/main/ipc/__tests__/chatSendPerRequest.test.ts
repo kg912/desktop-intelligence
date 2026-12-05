@@ -27,6 +27,14 @@ vi.mock('../../services/SettingsStore', () => ({
   readSettings: () => ({ ...h.store }),
   writeSettings: (patch: Record<string, unknown>) => { Object.assign(h.store, patch) },
 }))
+// The LM Studio readiness gate (specs/lms-load-controls.md 6): ready here; its own tests are in services/lms.
+vi.mock('../../services/lms', async () => {
+  const { EventEmitter } = await import('events')
+  return {
+    lmsRuntime: Object.assign(new EventEmitter(), { ensureReady: async () => ({ ok: true }), observe: () => {}, getState: () => ({}), load: async () => ({ ok: true }) }),
+    fetchLmsModels: async () => [], lmsModelInfo: async () => ({ format: null, tableBytes: null }), setLmsWarmUp: () => {},
+  }
+})
 vi.mock('../../services/ChatService', () => ({
   chatService: { send: async (payload: any, modelId: string) => { h.sends.push({ payload, modelId }) }, abort: vi.fn() },
 }))

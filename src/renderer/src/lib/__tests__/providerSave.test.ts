@@ -11,6 +11,7 @@ const api = {
   saveBackendSettings: vi.fn(async (_p: unknown) => { calls.push('backend') }),
   reloadModel: vi.fn(async (_p: unknown) => { calls.push('reload'); return { success: true, confirmedCtx: 4096 } }),
   restartApp: vi.fn(async () => { calls.push('restart') }),
+  saveLmsModelSettings: vi.fn(async (_k: string, _s: unknown) => { calls.push('lms') }),
 }
 
 const LMS = { ...GOLDEN_SETTINGS, backendProvider: 'lmstudio', contextLength: 262144, gpuOffload: true, modelId: 'qwen3.6-35b-a3b' }
@@ -86,5 +87,33 @@ describe('other paths', () => {
     await expect(runProviderSave(LMS, { ...LMS, backendProvider: 'mtplx', temperature: 1 }, api)).rejects.toThrow('disk full')
     expect(api.saveBackendSettings).not.toHaveBeenCalled()
     expect(api.restartApp).not.toHaveBeenCalled()
+  })
+})
+
+// specs/lms-load-controls.md 5: load settings are saved for the selected model, then one reload; warm-up alone saves.
+describe('LM Studio load settings', () => {
+  it.each([
+    ['lmsKeepInMemory', false],
+    ['lmsMmap', true],
+    ['lmsLazyMode', 'on'],
+    ['lmsTtlSeconds', 900],
+  ] as const)('%s: saved for the selected model, then one reload with the usual three arguments', async (f, v) => {
+    const r = await runProviderSave(LMS, { ...LMS, [f]: v }, api)
+    expect(calls).toEqual(['lms', 'reload'])
+    expect(api.saveLmsModelSettings.mock.calls[0][0]).toBe('qwen3.6-35b-a3b')
+    expect(api.reloadModel.mock.calls).toEqual([[{ modelId: LMS.modelId, contextLength: LMS.contextLength, gpuOffload: LMS.gpuOffload }]])
+    expect(api.saveBackendSettings).not.toHaveBeenCalled()
+    expect(r.reloaded).toBe(true)
+  })
+
+  it('the saved object is the whole model entry, Default = absent', async () => {
+    await runProviderSave(LMS, { ...LMS, lmsKeepInMemory: false, lmsMmap: true, lmsWarmUp: false }, api)
+    expect(api.saveLmsModelSettings.mock.calls).toEqual([['qwen3.6-35b-a3b', { keepInMemory: false, mmap: true, warmUp: false }]])
+  })
+
+  it('warm-up alone: saved, no reload, nothing sent to the backend', async () => {
+    const r = await runProviderSave(LMS, { ...LMS, lmsWarmUp: false }, api)
+    expect(calls).toEqual(['lms'])
+    expect(r.reloaded).toBe(false)
   })
 })

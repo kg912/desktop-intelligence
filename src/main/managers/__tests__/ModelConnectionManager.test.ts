@@ -348,31 +348,48 @@ describe('isBackendBooting gate', () => {
 
 // ─── The two exported singletons ──────────────────────────────────────────────
 
-describe('modelConnectionManager singleton (LM Studio)', () => {
-  it('polls LM Studio on the fixed 1234 endpoint', async () => {
-    mockAxiosGet.mockResolvedValue(okResponse(['m1']))
-
-    await modelConnectionManager.forcePoll()
-
-    expect(mockAxiosGet).toHaveBeenCalledWith(
-      'http://localhost:1234/v1/models',
-      expect.anything(),
-    )
+describe('modelConnectionManager singleton (LM Studio): ready means the SELECTED model is loaded (specs/lms-load-controls.md 6)', () => {
+  const lms = (models: Array<{ key: string; loaded: boolean }>) => ({
+    data: { models: models.map((m) => ({ key: m.key, format: 'gguf', publisher: 'qwen', loaded_instances: m.loaded ? [{ id: m.key, config: {} }] : [] })) },
   })
 
-  it('does not consult SettingsStore for its URL', async () => {
-    mockAxiosGet.mockResolvedValue(okResponse(['m1']))
-
+  it('polls LM Studio\'s native model list on 1234', async () => {
+    mockAxiosGet.mockResolvedValue(lms([]))
     await modelConnectionManager.forcePoll()
-
-    expect(mockReadSettings).not.toHaveBeenCalled()
+    expect(mockAxiosGet).toHaveBeenCalledWith('http://localhost:1234/api/v1/models', expect.anything())
   })
 
-  it('reports errors with the "LM Studio" label', async () => {
+  it('selected loaded: ready, with the selected model\'s info (never models[0])', async () => {
+    mockReadSettings.mockReturnValue({ modelId: 'sel' })
+    mockAxiosGet.mockResolvedValue(lms([{ key: 'first', loaded: true }, { key: 'sel', loaded: true }]))
+    await modelConnectionManager.forcePoll()
+    expect(modelConnectionManager.getState()).toMatchObject({ status: 'ready', modelInfo: { id: 'sel' }, error: null })
+  })
+
+  it.each([
+    ['only another model loaded', [{ key: 'other', loaded: true }, { key: 'sel', loaded: false }]],
+    ['none loaded', [{ key: 'sel', loaded: false }]],
+    ['nothing installed', []],
+  ])('%s: not-loaded (reachable, no offline overlay)', async (_n, models) => {
+    mockReadSettings.mockReturnValue({ modelId: 'sel' })
+    mockAxiosGet.mockResolvedValue(lms(models))
+    await modelConnectionManager.forcePoll()
+    expect(modelConnectionManager.getState()).toMatchObject({ status: 'not-loaded', modelInfo: null, error: null })
+  })
+
+  it('hands every model list to its listeners (the load runtime)', async () => {
+    mockReadSettings.mockReturnValue({ modelId: 'sel' })
+    const seen = vi.fn()
+    modelConnectionManager.on('models', seen)
+    mockAxiosGet.mockResolvedValue(lms([{ key: 'sel', loaded: true }]))
+    await modelConnectionManager.forcePoll()
+    modelConnectionManager.off('models', seen)
+    expect(seen).toHaveBeenCalledWith([expect.objectContaining({ key: 'sel' })])
+  })
+
+  it('unreachable: offline with the "LM Studio" label', async () => {
     mockAxiosGet.mockRejectedValue({ code: 'ECONNREFUSED' })
-
     await pollTwiceViaTimer(modelConnectionManager)
-
     expect(modelConnectionManager.getState().error).toBe('LM Studio server is not running.')
   })
 })

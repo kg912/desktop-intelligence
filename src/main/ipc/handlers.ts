@@ -71,10 +71,13 @@ import { foldSnippets } from '../../shared/snippets'
 import { withSkills, skillDrafts } from '../services/skills/skillServiceInstance'
 import type { SkillBlock } from '../../shared/skills'
 import { randomUUID } from 'crypto'
-import { cloudModelState, daemonReady, buildLmsLoadArgs, definedOnly, sanitizeGenerationPatch, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
+import { cloudModelState, daemonReady, definedOnly, sanitizeGenerationPatch, stripEosFromMessages, sanitizeWebSearchPatch, webSearchSettingsPayload } from './handlerHelpers'
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
 import { normalizeMtplxBaseUrl } from '../services/providerEndpoint'
+import { fetchLmsModels, lmsModelInfo, lmsRuntime, setLmsWarmUp } from '../services/lms'
+import type { ThinkingMode } from '../../shared/types'
+import { findModel, sanitizeLmsLoadSettings, sanitizeModelLoadSettings } from '../../shared/lmsLoad'
 import { mcpServerManager } from '../services/McpServerManager'
 
 // ── Settings helpers (module-level, used by the two Settings handlers) ──────
@@ -197,6 +200,9 @@ function editedSteps(steps: unknown): AgentStep[] | undefined {
   }))
 }
 
+/** The thinking mode of the last chat send, for the warm-up's template fields (the renderer starts in thinking). */
+let lastThinkingMode: ThinkingMode | undefined = 'thinking'
+
 export function registerIpcHandlers(webContents: () => WebContents | null): void {
   const send = (channel: string, payload: unknown): void => {
     const wc = webContents()
@@ -264,6 +270,30 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
   lmsDaemonManager.on('stateChange', (state: DaemonState) =>
     send(IPC_CHANNELS.DAEMON_STATE_CHANGE, state)
   )
+
+  // ── LM Studio load state, readiness, load settings (specs/lms-load-controls.md) ──
+  // The poller's model list drives the state between loads; a finished load re-polls so the status follows at once.
+  modelConnectionManager.on('models', (models) => lmsRuntime.observe(models))
+  setLmsWarmUp((signal, modelKey) => chatService.warmUp(modelKey, lastThinkingMode, signal))
+  lmsRuntime.on('state', (state) => {
+    send(IPC_CHANNELS.LMS_LOAD_STATE_CHANGE, state)
+    if (state.phase === 'loaded' || state.phase === 'failed') modelConnectionManager.pollNow().catch(() => { /* non-fatal */ })
+  })
+  ipcMain.handle(IPC_CHANNELS.LMS_LOAD_STATE_GET, async () => lmsRuntime.getState())
+  // Start or join the one load (a queued message, Retry). Resolves when ready or failed.
+  ipcMain.handle(IPC_CHANNELS.LMS_ENSURE_READY, async () => lmsRuntime.ensureReady())
+  // Persist only (trust boundary: key and settings sanitised). The reload that applies them is settings:reloadModel.
+  ipcMain.handle(IPC_CHANNELS.LMS_SAVE_MODEL_SETTINGS, async (_, modelKey: unknown, settings: unknown) => {
+    if (typeof modelKey !== 'string' || !modelKey.trim() || modelKey.length > 512) throw new Error('Invalid model key')
+    const map = { ...sanitizeLmsLoadSettings(readSettings().lmsLoadSettings) }
+    const one = sanitizeModelLoadSettings(settings)
+    if (Object.keys(one).length) map[modelKey] = one
+    else delete map[modelKey]
+    writeSettings({ lmsLoadSettings: map })
+    return map
+  })
+  ipcMain.handle(IPC_CHANNELS.LMS_MODEL_INFO, async (_, modelKey: unknown) =>
+    typeof modelKey === 'string' && modelKey ? lmsModelInfo(modelKey) : { format: null, tableBytes: null })
 
   // ── MTPLX daemon ────────────────────────────────────────────
   // Independent of the LM Studio daemon above — separate channels so both can
@@ -455,6 +485,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     // Old chart turns in history are already stubbed by ChatService.buildMessages().
     let enrichedPayload: ChatSendPayload = {
       ...payload,
+      warmUp:       undefined,   // main process only
       messages:     payload.messages,
       systemPrompt: systemParts.join('\n\n') || undefined,
       hasDocuments: chatHasDocuments,   // suppresses web search Step 1 when RAG docs are present
@@ -562,6 +593,12 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
     // and this strip lives here (not only in ChatService) because a Vite
     // recompilation quirk once left ChatService's own strip not firing.
     enrichedPayload = { ...enrichedPayload, messages: stripEosFromMessages(enrichedPayload.messages) }
+
+    // LM Studio (specs/lms-load-controls.md 6, 7): no chat request before the selected model is loaded and warmed up.
+    // Starts or joins the one load, so just-in-time loading (after an idle unload too) can never start a second one.
+    const ready = await lmsRuntime.ensureReady()
+    if (!ready.ok) throw new Error(`The model did not load: ${ready.error ?? 'unknown error'}`)
+    lastThinkingMode = payload.thinkingMode ?? lastThinkingMode
 
     try {
       await chatService.send(enrichedPayload, modelId, wc)
@@ -823,6 +860,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
           systemPrompt:           s.systemPrompt     ?? '',
           gpuOffload:             s.gpuOffload       ?? false,
           unlimitedOutputTokens:  s.unlimitedOutputTokens ?? false,
+          lmsLoadSettings:        sanitizeLmsLoadSettings(s.lmsLoadSettings),
         }
       }
 
@@ -897,64 +935,26 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         return { success: true, confirmedCtx: payload.contextLength }
       }
 
-      // ── LM Studio: use lms CLI ────────────────────────────────────
-      const lmsBin = findLmsBinary()
-      if (!lmsBin) {
-        return {
-          success: false,
-          error:   'lms CLI not found. Ensure LM Studio is installed with the lms command-line tool.',
-        }
-      }
-
+      // ── LM Studio: the one loader (specs/lms-load-controls.md 4) ───
+      // LmsRuntime.load → LMSModelLoader: an instance with a matching config is kept; otherwise the loaded models are
+      // unloaded and the model is loaded with the saved per-model load settings. Nothing is persisted on failure.
       try {
-        // ── Step 1: unload all running models ───────────────────
-        // CRITICAL: must confirm unload succeeded before proceeding to load.
-        // Silently swallowing unload errors was the root cause of double-load
-        // RAM spikes — if unload fails for any reason other than "nothing loaded",
-        // we abort rather than load a second model on top of the existing one.
-        console.log('[Settings] Running: lms unload --all')
-        try {
-          await runLmsArgs(lmsBin, ['unload', '--all'], 15_000)
-          console.log('[Settings] lms unload --all completed')
-        } catch (err) {
-          const msg = (err as Error).message
-          // The only safe-to-ignore failure is "nothing is loaded" — lms exits
-          // non-zero in that case with a message containing "no model" or similar.
-          // Any other failure means the old model may still be in memory: abort.
-          const isNothingLoaded = /no.*(model|loaded)|nothing.*load|not.*load/i.test(msg)
-          if (!isNothingLoaded) {
-            console.error('[Settings] lms unload --all failed — aborting reload to prevent double-load RAM spike:', msg)
-            return { success: false, error: `Failed to unload current model: ${msg}. Please unload manually in LM Studio before switching models.` }
-          }
-          console.warn('[Settings] lms unload --all: nothing was loaded (safe to continue):', msg)
+        const r = await lmsRuntime.load({ force: true, override: { modelId, contextLength, gpuOffload: gpuOffload ?? currentSettings.gpuOffload } })
+        if (!r.ok) {
+          console.error('[Settings] reload error:', r.error)
+          return { success: false, error: r.error ?? 'The model did not load.' }
         }
 
-        await new Promise((r) => setTimeout(r, 2_500))
-
-        // ── Step 2: load with requested context length (+ GPU offload flag) ─
-        // lms accepts both the full HuggingFace path and the short key.
-        // --gpu max offloads all layers to GPU for maximum throughput.
-        const loadArgs = buildLmsLoadArgs(modelId, gpuOffload, contextLength)
-        if (process.env.DEV_MODE === 'true') {
-          console.log(`[DEBUG][Settings] lms load command: ${lmsBin} load ${loadArgs.join(' ')}`)
-        }
-        console.log(`[Settings] Running: lms load ${loadArgs.join(' ')}`)
-        await runLmsArgs(lmsBin, ['load', ...loadArgs], 120_000)
-        console.log('[Settings] lms load completed')
-
-        // ── Step 3: verify with lms ps ──────────────────────────
-        await new Promise((r) => setTimeout(r, 1_000))
+        // ── Verify: the context the loaded instance reports ─────────
         let confirmedCtx: number | undefined
         try {
-          const psOut = await runLmsArgs(lmsBin, ['ps'], 5_000)
-          const { contextLength: confirmed } = parseLmsPs(psOut)
-          if (confirmed && confirmed > 0) confirmedCtx = confirmed
+          const ctx = findModel(await fetchLmsModels(), modelId)?.loaded_instances?.[0]?.config?.context_length
+          if (typeof ctx === 'number' && ctx > 0) confirmedCtx = ctx
         } catch (err) {
-          console.warn('[Settings] lms ps verification failed (non-fatal):', (err as Error).message)
+          console.warn('[Settings] model list check failed (non-fatal):', (err as Error).message)
         }
 
-        // ── Step 4: persist the preference for next app startup ────
-        // LMSDaemonManager reads this and passes the same flags on next `lms load`.
+        // ── Persist the preference for the next load ────────────────
         try {
           writeSettings({
             contextLength: confirmedCtx ?? contextLength,
@@ -971,7 +971,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
           })
         } catch { /* non-fatal */ }
 
-        modelConnectionManager.forcePoll().catch(() => { /* non-fatal */ })
+        modelConnectionManager.pollNow().catch(() => { /* non-fatal */ })
 
         console.log(
           `[Settings] ✅ Reload complete — requested=${contextLength} confirmed=${confirmedCtx ?? 'unknown'} gpuOffload=${gpuOffload ?? false}`
@@ -1028,7 +1028,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
 
   // ── app:initialize ───────────────────────────────────────────────
   // Called by FirstLaunchModal after the user picks a model.
-  // Saves settings and runs `lms load` to load the model.
+  // Saves settings and loads the model (LmsRuntime → LMSModelLoader).
   ipcMain.handle(
     IPC_CHANNELS.APP_INITIALIZE,
     async (_, payload: AppInitPayload): Promise<ReloadResult> => {
@@ -1045,29 +1045,15 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
         return { success: true, confirmedCtx: contextLength }
       }
 
-      // Read back gpuOffload from saved settings (set before first-launch in edge cases)
-      const { gpuOffload: initGpuOffload } = readSettings()
-
-      // ── LM Studio: run lms load ───────────────────────────────────
-      const lmsBin = findLmsBinary()
-      if (!lmsBin) {
-        return { success: false, error: 'lms CLI not found. Ensure LM Studio is installed with the lms command-line tool.' }
+      // ── LM Studio: the one loader (specs/lms-load-controls.md 4) ───
+      const r = await lmsRuntime.load({ force: true })
+      if (!r.ok) {
+        console.error('[App] initialize failed:', r.error)
+        return { success: false, error: r.error ?? 'The model did not load.' }
       }
-
-      try {
-        const initLoadArgs = buildLmsLoadArgs(modelId, initGpuOffload, contextLength)
-        if (process.env.DEV_MODE === 'true') {
-          console.log(`[DEBUG][App] lms load command: ${lmsBin} load ${initLoadArgs.join(' ')}`)
-        }
-        console.log(`[App] Running: lms load ${initLoadArgs.join(' ')}`)
-        await runLmsArgs(lmsBin, ['load', ...initLoadArgs], 120_000)
-        console.log('[App] ✅ Model loaded successfully')
-        return { success: true, confirmedCtx: contextLength }
-      } catch (err) {
-        const msg = (err as Error).message
-        console.error('[App] initialize failed:', msg)
-        return { success: false, error: msg }
-      }
+      console.log('[App] ✅ Model loaded successfully')
+      modelConnectionManager.pollNow().catch(() => { /* non-fatal */ })
+      return { success: true, confirmedCtx: contextLength }
     }
   )
 

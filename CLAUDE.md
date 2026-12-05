@@ -115,8 +115,17 @@ the skill screener. Do not hardcode a URL anywhere else.
 `normalizeMtplxBaseUrl` strips a trailing `/v1` — the MTPLX app tells users to paste
 one, and every caller appends `/v1` itself, so a saved `/v1` used to 404.
 
-Daemons: `LMSDaemonManager`, `MTPLXDaemonManager`, `ModelConnectionManager` (polls
-`/v1/models`, 8 s timeout, 2 consecutive failures before showing offline).
+Daemons: `LMSDaemonManager`, `MTPLXDaemonManager`, `ModelConnectionManager` (8 s timeout, 2 failures before
+offline). LM Studio is polled at `/api/v1/models` (`/v1/models` lists every download): selected model not loaded is
+`not-loaded`, not offline.
+
+### LM Studio loading (`specs/lms-load-controls.md`)
+
+`services/lms/`: every load goes through `LmsRuntime` → `LMSModelLoader` (`@lmstudio/sdk`, lazy import), never `lms`.
+One load at a time; a matching loaded model is not touched. Per-model `lmsLoadSettings` (keep in memory, mmap, lazy,
+TTL, warm-up; unset = LM Studio default). A send waits in `lms:ensureReady` (renderer: one queued message,
+`LmsLoadDock`). After a load a 1-token warm-up primes the KV cache (`ChatService.warmUp`); `/think`/`/no_think`
+prefixes every user message so the prefix stays stable. `ggufTable.ts` reads the n-gram table size from the GGUF header.
 
 **Never hardcode a model string.** Read from settings / `ModelStore`.
 
@@ -125,8 +134,8 @@ Daemons: `LMSDaemonManager`, `MTPLXDaemonManager`, `ModelConnectionManager` (pol
 One tab, `ProviderSettingsPanel`; old tab ids `model`/`backend` resolve to `provider`. Save takes one path per field
 class (`shared/restartRequirements.ts`, run by `renderer/lib/providerSave.ts`): **instant** — sampling, prompt, effort
 via `settings:saveGeneration`; keys, Ollama URL, slugs via `settings:saveBackend`, no restart (a slug also sets the
-selected model, which the request names). **reload** — context, GPU offload, LM Studio model via
-`settings:reloadModel` (`lms` only on LM Studio). **restart** — provider, `mtplxBaseUrl`, boot-read fields.
+selected model, which the request names). **reload** — context, GPU offload, LM Studio model and load settings via
+`settings:reloadModel`. **restart** — provider, `mtplxBaseUrl`, boot-read fields.
 
 `shared/providerParams.ts` `samplingPayload` builds every sampling field of the body and the Request preview.
 `repeat_penalty` is LM Studio only; OpenRouter caps `max_tokens` at 32768; `contextLength` is never sent. Pinned by
@@ -331,7 +340,6 @@ elsewhere). A test keeps those five modules off `fs`. Do not "tidy" this away.
 - **Sidecar reliability:** sandboxed to openrouter.ai + loopback, per-launch auth
   token, 10 s health check, restart with backoff, exits on stdin EOF so it cannot
   outlive Electron.
-- **Events:** `src/shared/agentEvents.ts`. UI: `AgentFocusView`, `AgentGraphCanvas`, `GanttView`, `ClaimsDrawer`, `PlanEditor`.
 
 ---
 
@@ -415,10 +423,8 @@ Rules:
 | `npm test` | `npm rebuild better-sqlite3 && vitest run` — also the husky pre-commit hook |
 | `npm run typecheck` | `tsc` on `tsconfig.json` + `tsconfig.node.json` |
 | `npm run test:faults` | fault harness + HITL chat faults |
-| `npm run test:geometry` | separate config |
 | `npm run smoke:packaged-vm` | packaged VM boot |
 | `npm run test:sidecar:setup` | create the Python venv |
-| `npm run replay` | replay a recorded multi-agent run |
 
 338 test files. Vitest 4, `isolate: true`, `.ts` → node, `.tsx` → jsdom.
 
@@ -440,10 +446,8 @@ Electron swallows stdout in the packaged app. To see logs, launch from Terminal:
 ```
 
 **The real debug path is `ObservabilityService`** (Settings → Debug, off by default).
-When on, every multi-agent run gets a folder with the exact request and raw response
-of each model call, every tool call with arguments and result, and `run.md` (plan,
-timeline, totals, anomalies). A single chat logs every request of a turn (messages added,
-tools, usage, end reason) and `compaction`, `no_progress`, `round_limit`, `model_retry`.
+When on, each multi-agent run gets a folder: every model request and raw response, every
+tool call, and `run.md`. A single chat logs every request of a turn and its loop events.
 Keys and MCP credentials are stripped; a test checks it.
 
 ---
@@ -452,8 +456,7 @@ Keys and MCP credentials are stripped; a test checks it.
 
 Recorded so the next session does not re-derive it or mistake it for a bug:
 
-- **No `run_python` tool.** A ```` ```python ```` block only runs when
-  `isPlottingPython()` is true (matplotlib); stdout is discarded.
+- A ```` ```python ```` block only runs when `isPlottingPython()` (matplotlib); stdout is discarded.
 - **No `apply_patch`, no `fs_outline`, no `update_plan`.** Multi-file edits are N
   sequential `fs_edit` calls, each a full model round.
 - **Agent shell v3 and agent reliability are in** (`specs/research/*-closeout.md`).
@@ -496,17 +499,14 @@ src/main/
     providerEndpoint.ts     every endpoint, base URL and header
     MultiAgentRunCoordinator.ts (716), MultiAgentSidecarManager.ts, ObservabilityService.ts
     fs/  shell/  sandbox/  rag/  skills/  search/  web/
-src/preload/index.ts   typed bridge
 src/shared/            types.ts (IPC_CHANNELS, BackendProvider), agentTools, agentEvents, fsAccess
 src/renderer/src/
   store/ signals/ hooks/ (useChat, useMultiAgentRun)
   components/chat|layout|settings/   gallery/ (shellGallery etc.: visual work without a run)
-resources/python/      multi_agent_sidecar.py + 40 pytest modules
 scripts/e2e/di.mjs     CDP driver for the real app
-.claude/skills/        e2e-smoke: in-repo example of the SKILL.md format
 specs/                 specs + specs/research (decisions live here)
 ```
 
 ---
 
-*Last updated: 2026-12-03 | Version: 3.4.164 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-06 | Version: 3.4.165 | Maintained by: the agent — update this on every session*

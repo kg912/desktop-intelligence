@@ -19,6 +19,7 @@ import { DISABLED_PROVIDERS, type BackendProvider, type MultiAgentConfig } from 
 import type { FsAccessSettings } from '../../shared/fsAccess'
 import type { AgentToolsSettings, ShellToolingSettings } from '../../shared/agentTools'
 import type { ExaContentMode, ExaFreshness, ExaSearchType, ExaStartingCredit, WebSearchProvider } from '../../shared/webSearch'
+import type { LmsLoadSettingsMap } from '../../shared/lmsLoad'
 
 export interface AppSettings {
   /** Context length (n_ctx) to use when loading the model. */
@@ -67,8 +68,10 @@ export interface AppSettings {
   repeatPenalty?: number
   /** Global system prompt prepended to every request. Default: '' */
   systemPrompt?: string
-  /** When true, `--gpu max` is passed to every `lms load` call. Default: false */
+  /** When true, the model is loaded with gpu ratio max. Default: false */
   gpuOffload?: boolean
+  /** LM Studio load settings per model key; absent = LM Studio default (specs/lms-load-controls.md D1, D2). */
+  lmsLoadSettings?: LmsLoadSettingsMap
   /** Active inference backend. Default: 'lmstudio' */
   backendProvider?: BackendProvider
   /** NVIDIA Build API key (nvapi-…). Only used when backendProvider === 'nvidia' */

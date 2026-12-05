@@ -34,6 +34,13 @@ export const FIELD_CLASS = {
   contextLength: 'reload',
   gpuOffload: 'reload',
   modelId: 'reload',
+  // specs/lms-load-controls.md 5: the selected model's load settings (lmsLoadSettings[modelId]). The four load
+  // arguments are sent by LMSModelLoader on a load; warm-up is read after each load, so saving it is enough.
+  lmsKeepInMemory: 'reload',
+  lmsMmap: 'reload',
+  lmsLazyMode: 'reload',
+  lmsTtlSeconds: 'reload',
+  lmsWarmUp: 'instant',
 } as const satisfies Record<string, FieldClass>
 
 export type ProviderField = keyof typeof FIELD_CLASS
@@ -59,7 +66,7 @@ export function requiresRestart(before: ProviderForm, after: ProviderForm): bool
   return changed(before, after).some((f) => FIELD_CLASS[f] === 'restart')
 }
 
-/** True when `lms load` must run again: LM Studio is running, it stays, and a load argument changed. */
+/** True when the model must be loaded again: LM Studio is running, it stays, and a load argument changed. */
 export function reloadRequired(before: ProviderForm, after: ProviderForm): boolean {
   if ((before.backendProvider ?? 'lmstudio') !== 'lmstudio' || requiresRestart(before, after)) return false
   return changed(before, after).some((f) => FIELD_CLASS[f] === 'reload')

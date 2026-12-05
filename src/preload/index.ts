@@ -21,6 +21,7 @@ import type {
   ChatMode,
   StoredMessage,
   ModelConfig,
+  LmsModelInfo,
   ReloadModelPayload,
   ReloadResult,
   AvailableModel,
@@ -47,6 +48,7 @@ import type {
   AgentStep,
 } from '../shared/types'
 import type { ShellCallView } from '../shared/shellView'
+import type { LmsLoadSettingsMap, LmsLoadState, LmsModelLoadSettings } from '../shared/lmsLoad'
 import type { DebugPrefs, SessionEntry, ObsEvent, MultiAgentTraceLogEntry } from '../main/services/ObservabilityService'
 import type { RunDetail, RunListRow } from '../main/services/MultiAgentRunLogger'
 
@@ -76,6 +78,25 @@ const api = {
     ipcRenderer.on(IPC_CHANNELS.DAEMON_STATE_CHANGE, h)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.DAEMON_STATE_CHANGE, h)
   },
+
+  // ── LM Studio load state (specs/lms-load-controls.md) ─────────
+  getLmsLoadState: (): Promise<LmsLoadState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LMS_LOAD_STATE_GET),
+
+  onLmsLoadStateChange: (cb: (s: LmsLoadState) => void): (() => void) => {
+    const h = (_: Electron.IpcRendererEvent, s: LmsLoadState): void => cb(s)
+    ipcRenderer.on(IPC_CHANNELS.LMS_LOAD_STATE_CHANGE, h)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.LMS_LOAD_STATE_CHANGE, h)
+  },
+
+  ensureLmsReady: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LMS_ENSURE_READY),
+
+  saveLmsModelSettings: (modelKey: string, settings: LmsModelLoadSettings): Promise<LmsLoadSettingsMap> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LMS_SAVE_MODEL_SETTINGS, modelKey, settings),
+
+  getLmsModelInfo: (modelKey: string): Promise<LmsModelInfo> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LMS_MODEL_INFO, modelKey),
 
   // ── MTPLX daemon ────────────────────────────────────────────
   // Separate from the LM Studio daemon above — the two are independent.

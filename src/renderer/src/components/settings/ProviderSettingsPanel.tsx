@@ -16,6 +16,8 @@ import { requiresRestart, savePlan, FIELD_CLASS, type ProviderField } from '../.
 import { runProviderSave } from '../../lib/providerSave'
 import { AGENT_ROUNDS_MAX, AGENT_ROUNDS_MIN, agentRoundLimit, agentSpendCap } from '../../../../shared/agentLimits'
 import { useProviderDaemon } from '../../hooks/useProviderDaemon'
+import { useLmsLoadState } from '../../hooks/useLmsLoad'
+import { LMS_FORM_KEYS, PILL_LABEL, TTL_CHOICES, fmtGiB, lmsFormFields, lmsSettingsFromForm, type LmsLoadSettingsMap, type LmsModelFormat } from '../../../../shared/lmsLoad'
 import { useModelStore } from '../../store/ModelStore'
 import './providerSettings.css'
 
@@ -32,7 +34,7 @@ const KIND: Record<BackendProvider, string> = { lmstudio: 'Local', ollama: 'Loca
 const SLUG: Partial<Record<BackendProvider, 'ollamaModel' | 'openrouterModel' | 'mtplxModel'>> = { ollama: 'ollamaModel', openrouter: 'openrouterModel', mtplx: 'mtplxModel' }
 
 const FOOTER_MSG: Record<BackendProvider, string> = {
-  lmstudio: 'Changing context length, model or GPU offload reloads the model (30–60 seconds). Everything else saves instantly.',
+  lmstudio: 'Changing context length, model, GPU offload or load settings reloads the model. Everything else saves instantly.',
   ollama: 'Changes apply on the next request.',
   mtplx: 'Changes apply on the next request.',
   openrouter: 'Model and reasoning changes apply instantly. No restart needed.',
@@ -115,6 +117,16 @@ function AgentLimitsCard({ provider, rounds: savedRounds, budget: savedBudget }:
       />
       <p className="ps-hint">OpenRouter only, from its reported cost. Empty means no cap. Both apply from the next turn, with no restart or model reload.</p>
     </section>
+  )
+}
+
+/** Default / On / Off: undefined = LM Studio default (the field is not sent; specs/lms-load-controls.md D2). */
+function TriSeg<T>({ label, value, on, off, disabled, onChange }: { label: string; value: T | undefined; on: T; off: T; disabled?: boolean; onChange: (v: T | undefined) => void }) {
+  const opts: Array<[string, T | undefined]> = [['Default', undefined], ['On', on], ['Off', off]]
+  return (
+    <span className="ps-seg" role="group" aria-label={label}>
+      {opts.map(([text, v]) => <button key={text} type="button" aria-pressed={value === v} disabled={disabled} onClick={() => onChange(v)}>{text}</button>)}
+    </span>
   )
 }
 
@@ -224,6 +236,10 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
   const [orCredits, setOrCredits] = useState<string | null>(null)
 
   const lms = useProviderDaemon(active, 'lmstudio')
+  const lmsLoad = useLmsLoadState()
+  /** Saved LM Studio load settings per model key; the form holds the selected model's (lms* fields). */
+  const [lmsMap, setLmsMap] = useState<LmsLoadSettingsMap>({})
+  const [lmsInfo, setLmsInfo] = useState<{ model: string; format: LmsModelFormat | null; tableBytes: number | null } | null>(null)
   const mtplx = useProviderDaemon(active, 'mtplx')
 
   // ── Load ────────────────────────────────────────────────────────────────
@@ -244,7 +260,9 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
           systemPrompt: cfg.systemPrompt ?? '',
           unlimitedOutputTokens: cfg.unlimitedOutputTokens ?? false,
           openrouterReasoningEffort: b.openrouterReasoningEffort ?? 'auto',
+          ...lmsFormFields(cfg.lmsLoadSettings?.[cfg.modelId]),
         }
+        setLmsMap(cfg.lmsLoadSettings ?? {})
         setActive(provider)
         setSaved(loaded)
         setForm(loaded)
@@ -264,6 +282,15 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
     if (!lms.ready) return
     window.api.getAvailableModels().then(setLmsModels).catch(() => { /* keep the list we have */ })
   }, [lms.ready])
+
+  // The selected LM Studio model's format and file-based recommendation (read in the main process, cached there).
+  const lmsModelId = form?.backendProvider === 'lmstudio' ? form.modelId : null
+  useEffect(() => {
+    if (!lmsModelId || !lms.ready || !window.api.getLmsModelInfo) return
+    let live = true
+    window.api.getLmsModelInfo(lmsModelId).then((i) => { if (live) setLmsInfo({ model: lmsModelId, ...i }) }).catch(() => { /* no recommendation */ })
+    return () => { live = false }
+  }, [lmsModelId, lms.ready])
 
   const fetchOllama = useCallback(async (url: string, key: string, current: string) => {
     setOllamaLoading(true)
@@ -343,6 +370,9 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
   const pending = !!form && form.backendProvider !== active
   const dirty = useMemo(() => !!form && !!saved && (Object.keys(FIELD_CLASS) as ProviderField[]).some((f) => form[f] !== saved[f]), [form, saved])
   const restart = !!form && !!saved && requiresRestart(saved, form)
+  // Unsaved load settings (mockup tab 2): Discard / Save and reload. Context, model and GPU offload keep Save settings.
+  const loadDirty = !!form && !!saved && !restart && form.backendProvider === 'lmstudio' && savePlan(saved, form).reloads
+    && (Object.keys(LMS_FORM_KEYS) as ProviderField[]).some((f) => FIELD_CLASS[f] === 'reload' && form[f] !== saved[f])
   // Restarting into a verified-empty MTPLX leaves nothing to answer; other saves (a prompt, sampling) are not blocked.
   const blockedEmptyMtplx = sel === 'mtplx' && mtplxEmpty && restart
   const runningModel = selectedModel || (saved ? (active === 'lmstudio' ? saved.modelId : saved[SLUG[active] ?? '']) : '') || '—'
@@ -358,8 +388,11 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
       const r = await runProviderSave(saved, form, window.api)
       if (r.plan.restart) return // the app is restarting
       const loadFailed = r.reload !== undefined && !r.reload.success
+      // Load settings were saved for form.modelId before the reload (whatever its outcome).
+      const map = Object.keys(LMS_FORM_KEYS).some((f) => saved[f] !== form[f]) ? { ...lmsMap, [form.modelId]: lmsSettingsFromForm(form) } : lmsMap
+      setLmsMap(map)
       const next: Form = loadFailed
-        ? { ...form, modelId: saved.modelId, contextLength: saved.contextLength, gpuOffload: saved.gpuOffload }
+        ? { ...form, modelId: saved.modelId, contextLength: saved.contextLength, gpuOffload: saved.gpuOffload, ...lmsFormFields(map[saved.modelId]) }
         : { ...form, ...(r.reloaded && r.reload?.confirmedCtx ? { contextLength: r.reload.confirmedCtx } : {}) }
       setSaved(next)
       setForm(next)
@@ -380,7 +413,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
       setBusy(null)
       if (plan.reloads) onReloadingChange?.(false)
     }
-  }, [form, saved, busy, active, onReloadingChange, setSelectedModel])
+  }, [form, saved, busy, active, onReloadingChange, setSelectedModel, lmsMap])
 
   const discard = () => { setForm(saved); setResult(null) }
 
@@ -476,12 +509,18 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
       const current = lmsModels.find((m) => m.id === form.modelId)
       return (
         <section>
-          <div className="ps-sechead"><h2>Active model</h2>{current?.state === 'loaded' && form.modelId === saved.modelId && <span className="ps-pill ok">Loaded</span>}</div>
+          <div className="ps-sechead"><h2>Active model</h2>{form.modelId === saved.modelId && (() => {
+            // The runtime's state for the saved model (spec 5, Status); before it reports, the model list's.
+            const phase = lmsLoad.model === saved.modelId && lmsLoad.phase !== 'unknown' ? lmsLoad.phase : current?.state === 'loaded' ? 'loaded' : null
+            const label = phase ? PILL_LABEL[phase] : null
+            const tone = phase === 'loaded' ? ' ok' : phase === 'failed' ? ' err' : phase === 'loading' || phase === 'warming' ? ' pend' : ''
+            return label && <span className={`ps-pill${tone}`}>{label}</span>
+          })()}</div>
           {gate ?? (
             <div className="ps-card">
               {lmsModels.length > 0 ? (
                 <div className="ps-fieldwrap">
-                  <select aria-label="Active model" className="ps-field" value={form.modelId} disabled={!!busy} onChange={(e) => set({ modelId: e.target.value })}>
+                  <select aria-label="Active model" className="ps-field" value={form.modelId} disabled={!!busy} onChange={(e) => set({ modelId: e.target.value, ...lmsFormFields(lmsMap[e.target.value]) })}>
                     {lmsModels.map((m) => <option key={m.id} value={m.id}>{m.id}{m.state === 'loaded' ? ' (loaded)' : ''}</option>)}
                   </select>
                   <ChevronDown size={16} className="ps-icon" />
@@ -541,6 +580,48 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
               })}
             </div>
           )}
+        </div>
+      </section>
+    )
+  })()
+
+  // ── Memory and loading (LM Studio; specs/lms-load-controls.md 5, mockup tabs 1 to 3) ──
+  const memorySection = (() => {
+    if (p !== 'lmstudio' || pending || !lms.ready || !form.modelId) return null
+    const info = lmsInfo?.model === form.modelId ? lmsInfo : null
+    const mlx = info?.format === 'mlx'
+    const off = !!busy
+    const applied = form.lmsKeepInMemory === false && form.lmsMmap !== false
+    const ttlKnown = TTL_CHOICES.some((c) => c.seconds === form.lmsTtlSeconds)
+    const row = (title: string, hint: string, control: ReactNode) => (
+      <div className="ps-row ps-mrow"><div><div className="ps-t">{title}</div><p className="ps-hint">{hint}</p></div>{control}</div>
+    )
+    return (
+      <section aria-label="Memory and loading">
+        <div className="ps-sechead"><h2>Memory and loading</h2>{info?.format && <span className="ps-mono ps-hint">{info.format.toUpperCase()}</span>}</div>
+        <div className="ps-card">
+          {!mlx && info?.tableBytes && !applied && (
+            <div className="ps-rec ps-row">
+              <div><div className="ps-t">Recommended for this model</div><p className="ps-hint">Its file has a {fmtGiB(info.tableBytes)} lookup table that can stay on disk. Turn Keep model in memory off and leave Memory map on.</p></div>
+              <button type="button" className="ps-b" aria-label="Apply recommended" disabled={off} onClick={() => set({ lmsKeepInMemory: false, lmsMmap: true })}>Apply</button>
+            </div>
+          )}
+          {!mlx && row('Keep model in memory', 'Locks the model into RAM. Turn off for models with an on-disk table, such as one with an n-gram table. On can pull the whole file into RAM.',
+            <TriSeg label="Keep model in memory" value={form.lmsKeepInMemory} on={true} off={false} disabled={off} onChange={(v) => set({ lmsKeepInMemory: v })} />)}
+          {!mlx && row('Memory map', 'Reads the model file from disk as needed. Leave on for on-disk tables.',
+            <TriSeg label="Memory map" value={form.lmsMmap} on={true} off={false} disabled={off} onChange={(v) => set({ lmsMmap: v })} />)}
+          {!mlx && row('On-disk tables', 'On reads eligible lookup tables from disk. Off keeps them in RAM.',
+            <TriSeg label="On-disk tables" value={form.lmsLazyMode} on="on" off="off" disabled={off} onChange={(v) => set({ lmsLazyMode: v })} />)}
+          {row('Unload when idle', 'The model is loaded again the next time you need it.',
+            <select aria-label="Unload when idle" className="ps-field ps-sel" disabled={off} value={form.lmsTtlSeconds ?? ''}
+              onChange={(e) => set({ lmsTtlSeconds: e.target.value === '' ? undefined : Number(e.target.value) })}>
+              {TTL_CHOICES.map((c) => <option key={c.label} value={c.seconds ?? ''}>{c.label}</option>)}
+              {!ttlKnown && <option value={form.lmsTtlSeconds}>After {Math.round(form.lmsTtlSeconds / 60)} minutes</option>}
+            </select>)}
+          {row('Warm up after loading', 'Reads the system prompt and tools in advance, so your first message starts sooner.',
+            <Switch label="Warm up after loading" checked={form.lmsWarmUp !== false} disabled={off} onChange={() => set({ lmsWarmUp: form.lmsWarmUp === false ? undefined : false })} />)}
+          {mlx && <p className="ps-hint">Keep model in memory, Memory map and On-disk tables apply to GGUF models only. Where an MLX build keeps its n-gram table depends on how the build was made.</p>}
+          <p className="ps-hint">Saved for this model only. “Default” leaves LM Studio’s own setting in place.</p>
         </div>
       </section>
     )
@@ -635,6 +716,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
         ? `Switching from ${NAME[active]} to ${NAME[p]}. The app restarts to apply it.`
         : blockedEmptyMtplx ? 'MTPLX has no models installed. Open the MTPLX app and install a model first.'
         : restart ? 'This change takes effect after the app restarts.'
+        : loadDirty ? 'Unsaved load settings. Saving reloads the model.'
         : FOOTER_MSG[p]}</div>
 
   return (
@@ -676,6 +758,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
               </section>
               {connection}
               {modelSection}
+              {memorySection}
               <section>
                 <div className="ps-sechead"><h2>System prompt</h2><span className="ps-mono" style={{ fontSize: 11, color: form.systemPrompt.length >= PROMPT_MAX ? '#ff7571' : '#8b8b8b' }}>{form.systemPrompt.length} / {PROMPT_MAX}</span></div>
                 <textarea
@@ -702,6 +785,11 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
             <>
               <button type="button" className="ps-b" disabled={!!busy} onClick={discard}>Discard</button>
               <button type="button" className="ps-b pri" disabled={!!busy || blockedEmptyMtplx} onClick={save}><RotateCcw size={15} />Save &amp; Restart</button>
+            </>
+          ) : loadDirty ? (
+            <>
+              <button type="button" className="ps-b" disabled={!!busy} onClick={discard}>Discard</button>
+              <button type="button" className="ps-b pri" disabled={!!busy} onClick={save}>{busy === 'reloading' ? 'Reloading model…' : 'Save and reload'}</button>
             </>
           ) : (
             <button type="button" className="ps-b pri" disabled={!dirty || !!busy} onClick={save}>

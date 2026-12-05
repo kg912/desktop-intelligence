@@ -29,10 +29,6 @@ export function cloudModelState(
 /** Synthetic 'ready' daemon state for backends whose daemon is not in use. */
 export const daemonReady = (): DaemonState => ({ phase: 'ready', error: null, stderr: null })
 
-/** Arguments after `lms load`. --gpu max offloads all layers to GPU. */
-export const buildLmsLoadArgs = (modelId: string, gpuOffload: boolean | undefined, ctx: number): string[] =>
-  [modelId, ...(gpuOffload ? ['--gpu', 'max'] : []), '--context-length', String(ctx)]
-
 /**
  * Drops keys whose value is undefined (keeps null, 0, '' and false).
  * writeSettings() erases a key given undefined, so settings patches go through this.

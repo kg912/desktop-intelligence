@@ -3,12 +3,16 @@
 // ============================================================
 
 import type { RunWebSearch, WorkerSearchInfo } from './webSearch'
+import type { LmsLoadSettingsMap, LmsModelFormat } from './lmsLoad'
 
 // --- Model / Daemon Status ---
 export type ModelStatus =
   | 'loading'
   | 'connecting'
   | 'ready'
+  /** LM Studio is reachable but the selected model has no loaded instance (specs/lms-load-controls.md 6). Not a
+   *  reason for the offline overlay: sending starts the load. */
+  | 'not-loaded'
   | 'offline'
   | 'error'
 
@@ -46,6 +50,8 @@ export interface DaemonState {
   command?: string | null
   /** Recent stdout+stderr lines (ANSI stripped, capped), shown on the offline / connecting screen. */
   log?:     string[]
+  /** 0..1 while an LM Studio model loads (the SDK's onProgress). */
+  progress?: number | null
 }
 
 // --- Chat ---
@@ -316,6 +322,9 @@ export interface ChatSendPayload {
   skillContext?:  string
   /** Builder "Test in chat": force this unpublished draft active for the turn (SKILLS §08). */
   testSkillDraftId?: string
+  /** Main process only (specs/lms-load-controls.md 7): the LM Studio warm-up request, max_tokens 1, one request,
+   *  sent nowhere and saved nowhere. Never set by the renderer (chat:send drops it). */
+  warmUp?: boolean
 }
 
 export interface GenerationStats {
@@ -427,6 +436,14 @@ export const IPC_CHANNELS = {
   DAEMON_GET_STATE:    'daemon:getState',
   DAEMON_STATE_CHANGE: 'daemon:stateChange',
   DAEMON_RETRY:        'daemon:retry',
+
+  // LM Studio load controls, readiness and warm-up (specs/lms-load-controls.md).
+  LMS_LOAD_STATE_GET:       'lms:getLoadState',
+  LMS_LOAD_STATE_CHANGE:    'lms:loadStateChange',
+  /** Start or join the one load (and its warm-up); resolves when the model is ready or the load failed. */
+  LMS_ENSURE_READY:         'lms:ensureReady',
+  LMS_SAVE_MODEL_SETTINGS:  'lms:saveModelSettings',
+  LMS_MODEL_INFO:           'lms:modelInfo',
 
   // MTPLX runs its own daemon, independent of the LM Studio one. Both may be
   // reporting state to the UI at the same time, so they get separate channels.
@@ -1415,6 +1432,15 @@ export interface ModelConfig {
   gpuOffload?:            boolean
   /** When true, max_tokens / num_predict is omitted from the API payload entirely. */
   unlimitedOutputTokens?: boolean
+  /** LM Studio load settings per model key (specs/lms-load-controls.md 5). */
+  lmsLoadSettings?:       LmsLoadSettingsMap
+}
+
+/** lms:modelInfo — the selected model's format and the file-based recommendation (specs/lms-load-controls.md 5). */
+export interface LmsModelInfo {
+  format:     LmsModelFormat | null
+  /** Size of the on-disk lookup table when it is above the recommendation threshold, else null. */
+  tableBytes: number | null
 }
 
 export interface ReloadModelPayload {

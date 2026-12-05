@@ -1,6 +1,7 @@
 /**
- * LMSDaemonManager — what the offline screen shows for LM Studio: the model the app asked `lms load` for, the command
- * it ran, and the output of every command in one log.
+ * LMSDaemonManager — what the offline screen shows for LM Studio: the model the app asked to load, the command it ran,
+ * and the output of every command in one log. The load itself goes through LMSModelLoader (specs/lms-load-controls.md
+ * 4), whose progress feeds the daemon state.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { EventEmitter } from 'events'
@@ -12,6 +13,8 @@ vi.mock('axios', () => ({ default: { get: (...a: unknown[]) => mockAxiosGet(...a
 vi.mock('child_process', () => ({ spawn: (...a: unknown[]) => mockSpawn(...a), execFileSync: vi.fn() }))
 vi.mock('fs', () => ({ existsSync: (p: string) => p === '/usr/local/bin/lms' }))
 vi.mock('../../services/SettingsStore', () => ({ readSettings: () => ({}) }))
+const mockLoad = vi.fn()
+vi.mock('../../services/lms', () => ({ lmsRuntime: { load: (...a: unknown[]) => mockLoad(...a) } }))
 
 import { LMSDaemonManager } from '../LMSDaemonManager'
 
@@ -25,14 +28,16 @@ function child(out: string, code: number) {
   return c
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockLoad.mockImplementation(async (o: { onProgress?: (p: number) => void }) => { o.onProgress?.(0.5); return { ok: true } })
+})
 
 describe('LMSDaemonManager — model, command and output', () => {
   it('a failed load: the model, the command, and both commands\' output in one log', async () => {
     mockAxiosGet.mockRejectedValueOnce(new Error('ECONNREFUSED')).mockResolvedValue({ status: 200 })
-    mockSpawn
-      .mockImplementationOnce(() => child('Starting server...\n', 0))
-      .mockImplementationOnce(() => child('Error: Model not found: bogus/model\n', 1))
+    mockSpawn.mockImplementationOnce(() => child('Starting server...\n', 0))
+    mockLoad.mockResolvedValueOnce({ ok: false, error: 'Model not found: bogus/model' })
 
     const mgr = new LMSDaemonManager()
     await mgr.start('bogus/model')
@@ -40,9 +45,9 @@ describe('LMSDaemonManager — model, command and output', () => {
 
     expect(s.phase).toBe('error')
     expect(s.model).toBe('bogus/model')
-    expect(s.command).toBe('lms load bogus/model')
-    expect(s.log).toEqual(['$ lms server start', 'Starting server...', '$ lms load bogus/model', 'Error: Model not found: bogus/model'])
-    expect(s.error).toBe('lms load exited with code 1: Model not found: bogus/model')
+    expect(s.command).toBe('load bogus/model (LM Studio SDK)')
+    expect(s.log).toEqual(['$ lms server start', 'Starting server...', '$ load bogus/model (LM Studio SDK)', 'Error: Model not found: bogus/model'])
+    expect(s.error).toBe('Model load failed: Model not found: bogus/model')
   })
 
   it('no model requested: model is null and the log is fresh on each start', async () => {
@@ -53,14 +58,25 @@ describe('LMSDaemonManager — model, command and output', () => {
   })
 
   it.each([
-    ['server already up', [{ status: 200 }], ['$ lms load good/model']],
-    ['server started first', [new Error('ECONNREFUSED'), { status: 200 }], ['$ lms server start', '$ lms load good/model']],
+    ['server already up', [{ status: 200 }], ['$ load good/model (LM Studio SDK)']],
+    ['server started first', [new Error('ECONNREFUSED'), { status: 200 }], ['$ lms server start', '$ load good/model (LM Studio SDK)']],
   ])('a successful load ends in ready (%s)', async (_n, pings, log) => {
     for (const p of pings) p instanceof Error ? mockAxiosGet.mockRejectedValueOnce(p) : mockAxiosGet.mockResolvedValueOnce(p)
     mockAxiosGet.mockResolvedValue({ status: 200 })
     mockSpawn.mockImplementation(() => child('', 0))
     const mgr = new LMSDaemonManager()
     await mgr.start('good/model')
-    expect(mgr.getState()).toMatchObject({ phase: 'ready', model: 'good/model', error: null, log })
+    expect(mgr.getState()).toMatchObject({ phase: 'ready', model: 'good/model', error: null, log, progress: null })
+    expect(mockSpawn.mock.calls.some((c) => (c[1] as string[])[0] === 'load')).toBe(false)
+  })
+
+  it('load progress feeds the daemon state', async () => {
+    mockAxiosGet.mockResolvedValue({ status: 200 })
+    const seen: Array<number | null | undefined> = []
+    const mgr = new LMSDaemonManager()
+    mgr.on('stateChange', (s) => seen.push(s.progress))
+    mockLoad.mockImplementationOnce(async (o: { onProgress?: (p: number) => void }) => { o.onProgress?.(0.62); await new Promise((r) => setTimeout(r, 300)); return { ok: true } })
+    await mgr.start('good/model')
+    expect(seen).toContain(0.62)
   })
 })

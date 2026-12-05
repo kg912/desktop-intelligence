@@ -145,7 +145,7 @@ describe('[C] golden fixture loads with no write', () => {
   it('LM Studio with no model list shows the saved model as text, not a select', async () => {
     api.getAvailableModels.mockResolvedValue([])
     await renderPanel('lmstudio')
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Active model' })).toBeNull()
     expect(screen.getByText('qwen3.6-35b-a3b')).toBeTruthy()
   })
 
@@ -355,7 +355,8 @@ describe('[M] LM Studio layout', () => {
     await renderPanel('lmstudio')
     expect(await screen.findByLabelText('Active model')).toBeTruthy()
     expect(screen.getByRole('switch', { name: 'GPU offload' })).toBeTruthy()
-    expect(screen.getByText(/30–60 seconds/)).toBeTruthy()
+    // specs/lms-load-controls.md mockup footer: load settings reload too.
+    expect(screen.getByText(/GPU offload or load settings reloads the model/)).toBeTruthy()
   })
 })
 
@@ -366,7 +367,7 @@ describe('[M] LM-Studio-specific sections are hidden for other providers', () =>
       expect(screen.queryByLabelText('Active model')).toBeNull()
       expect(screen.queryByText('—')).toBeNull()
       expect(screen.queryByRole('switch', { name: 'GPU offload' })).toBeNull()
-      expect(screen.queryByText(/30–60 seconds/)).toBeNull()
+      expect(screen.queryByText(/reloads the model/)).toBeNull()
       expect(saveSettings()).toBeTruthy()
     })
   }

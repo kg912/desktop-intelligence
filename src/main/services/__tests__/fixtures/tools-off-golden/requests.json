@@ -9,7 +9,7 @@
         },
         {
           "role": "user",
-          "content": "first question"
+          "content": "/think\nfirst question"
         },
         {
           "role": "assistant",
@@ -118,7 +118,7 @@
         },
         {
           "role": "user",
-          "content": "first question"
+          "content": "/think\nfirst question"
         },
         {
           "role": "assistant",

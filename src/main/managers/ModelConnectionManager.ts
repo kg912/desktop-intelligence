@@ -10,13 +10,35 @@ import type {
 // resolve in the packaged build, see progress.md row 89. SettingsStore imports only
 // electron/path/fs, so there is no import cycle back into this module.
 import { readSettings } from '../services/SettingsStore'
-import { normalizeMtplxBaseUrl } from '../services/providerEndpoint'
+import { LMS_MODELS_URL, normalizeMtplxBaseUrl } from '../services/providerEndpoint'
+import { findModel, type LmsApiModel } from '../../shared/lmsLoad'
 // Safe direction: MTPLXDaemonManager imports SettingsStore/axios/child_process
 // only — it never imports this module, so there is no cycle.
 import { mtplxDaemonManager } from './MTPLXDaemonManager'
 
-/** LM Studio health-check endpoint. */
-const LMS_HEALTH_URL = 'http://localhost:1234/v1/models'
+/** What one successful poll means. */
+interface PollReading { status: 'ready' | 'not-loaded' | 'offline'; modelInfo?: ModelInfo; error?: string; models?: LmsApiModel[] }
+type ReadBody = (body: unknown, label: string) => PollReading
+
+/** OpenAI-compatible /v1/models (MTPLX): any entry is ready, reported as data[0]. */
+const readOpenAiModels: ReadBody = (body, label) => {
+  const models = (body as LMStudioModelsResponse | undefined)?.data ?? []
+  return models.length === 0
+    ? { status: 'offline', error: `${label} is running but no model is loaded. Load a model in ${label} to continue.` }
+    : { status: 'ready', modelInfo: models[0] }
+}
+
+/**
+ * LM Studio's /api/v1/models (specs/lms-load-controls.md 6): ready only when the SELECTED model has a loaded
+ * instance, reported as that model. Reachable but not loaded is 'not-loaded' (the load runtime says why).
+ */
+const readLmsModels: ReadBody = (body) => {
+  const models = (body as { models?: LmsApiModel[] } | undefined)?.models ?? []
+  const m = findModel(models, readSettings().modelId)
+  return m && (m.loaded_instances ?? []).length > 0
+    ? { status: 'ready', models, modelInfo: { id: m.key, object: 'model', created: 0, owned_by: m.publisher ?? 'lmstudio' } }
+    : { status: 'not-loaded', models }
+}
 
 
 // Poll aggressively when offline, back off when connected
@@ -79,6 +101,7 @@ export class ModelConnectionManager extends EventEmitter {
     private readonly getHealthUrl: () => string,
     private readonly label: string,
     private readonly isBackendBooting?: () => boolean,
+    private readonly readBody: ReadBody = readOpenAiModels,
   ) {
     super()
   }
@@ -107,6 +130,13 @@ export class ModelConnectionManager extends EventEmitter {
     }
   }
 
+  /** Poll now without passing through 'connecting' (no overlay flash): after the app loads a model. */
+  async pollNow(): Promise<ConnectionState> {
+    if (this.pollTimer) { clearTimeout(this.pollTimer); this.pollTimer = null }
+    await this.poll()
+    return this.getState()
+  }
+
   /** Trigger an out-of-band poll (e.g. user clicked "Retry") */
   async forcePoll(): Promise<ConnectionState> {
     if (this.pollTimer) {
@@ -128,7 +158,7 @@ export class ModelConnectionManager extends EventEmitter {
 
   private async poll(): Promise<void> {
     try {
-      const response = await axios.get<LMStudioModelsResponse>(this.getHealthUrl(), {
+      const response = await axios.get<unknown>(this.getHealthUrl(), {
         timeout: HEALTH_CHECK_TIMEOUT_MS,
         headers: { Accept: 'application/json' }
       })
@@ -136,15 +166,9 @@ export class ModelConnectionManager extends EventEmitter {
       // Any successful response resets the failure streak
       this.consecutiveFailures = 0
 
-      const models = response.data?.data ?? []
-
-      if (models.length === 0) {
-        this.transitionTo('offline', null,
-          `${this.label} is running but no model is loaded. Load a model in ${this.label} to continue.`)
-      } else {
-        const modelInfo: ModelInfo = models[0]
-        this.transitionTo('ready', modelInfo)
-      }
+      const r = this.readBody(response.data, this.label)
+      if (r.models) this.emit('models', r.models)
+      this.transitionTo(r.status, r.modelInfo ?? null, r.error ?? null)
     } catch (err) {
       const error = err as AxiosError
       let message = `Cannot reach ${this.label}.`
@@ -180,6 +204,7 @@ export class ModelConnectionManager extends EventEmitter {
       }
 
       if (this.consecutiveFailures >= FAILURES_BEFORE_OFFLINE) {
+        if (this.readBody === readLmsModels) this.emit('models', null)
         this.transitionTo('offline', null, message)
       }
     } finally {
@@ -236,8 +261,10 @@ export class ModelConnectionManager extends EventEmitter {
 // The two backends are independent: whichever provider is active at boot gets its
 // poller started in src/main/index.ts; the other one is never started.
 export const modelConnectionManager = new ModelConnectionManager(
-  () => LMS_HEALTH_URL,
+  () => LMS_MODELS_URL,
   'LM Studio',
+  undefined,
+  readLmsModels,
 )
 
 export const mtplxConnectionManager = new ModelConnectionManager(

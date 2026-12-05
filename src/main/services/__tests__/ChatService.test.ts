@@ -97,14 +97,17 @@ describe('applyThinkingPrefix — fast mode', () => {
     expect(result[0].content).toBe('/no_think\nhello')
   })
 
-  it('only modifies the LAST user message, not earlier ones', () => {
+  // specs/lms-load-controls.md 7: every user message carries the current prefix, so earlier turns stay byte-identical
+  // from one turn to the next while the mode is unchanged (LM Studio reuses the cached prompt).
+  it('prefixes every user message, earlier turns included', () => {
     const msgs = [
       textMsg('user',      'first turn'),
       textMsg('assistant', 'reply'),
       textMsg('user',      'second turn'),
     ]
     const result = applyThinkingPrefix(msgs, 'fast')
-    expect(result[0].content).toBe('first turn')     // unchanged
+    expect(result[0].content).toBe('/no_think\nfirst turn')
+    expect(result[1].content).toBe('reply')
     expect(result[2].content).toBe('/no_think\nsecond turn')
   })
 
@@ -155,14 +158,14 @@ describe('applyThinkingPrefix — thinking mode', () => {
     expect(result[0].content).toBe('/think\nexplain SVMs')
   })
 
-  it('only modifies the LAST user message in a multi-turn conversation', () => {
+  it('prefixes every user message in a multi-turn conversation', () => {
     const msgs = [
       textMsg('user',      'first question'),
       textMsg('assistant', 'first answer'),
       textMsg('user',      'follow up'),
     ]
     const result = applyThinkingPrefix(msgs, 'thinking')
-    expect(result[0].content).toBe('first question')   // unchanged
+    expect(result[0].content).toBe('/think\nfirst question')
     expect(result[2].content).toBe('/think\nfollow up')
   })
 

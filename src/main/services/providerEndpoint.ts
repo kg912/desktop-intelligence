@@ -5,6 +5,10 @@ import type { BackendProvider } from '../../shared/types'
 
 /** LM Studio OpenAI-compatible completions endpoint. Single source of truth. */
 export const LMS_ENDPOINT = 'http://localhost:1234/v1/chat/completions'
+/** LM Studio's native model list: key, format, loaded instances (specs/lms-load-controls.md 5, 6). */
+export const LMS_MODELS_URL = 'http://localhost:1234/api/v1/models'
+/** LM Studio SDK (websocket) address, same server. */
+export const LMS_SDK_URL = 'ws://127.0.0.1:1234'
 /** NVIDIA Build OpenAI-compatible completions endpoint. */
 export const NVIDIA_ENDPOINT = 'https://integrate.api.nvidia.com/v1/chat/completions'
 /** OpenRouter chat completions endpoint. */

@@ -97,3 +97,21 @@ textarea.ps-field { padding: 12px 14px; min-height: 112px; line-height: 1.7; res
 .ps-msgcard { flex-direction: row; align-items: center; gap: 12px; padding: 14px 16px; color: rgba(255,255,255,.7); }
 .ps-err { color: #ff7571; font-size: 12px; }
 .ps-warn { color: #e2a93b; font-size: 12px; }
+
+/* LM Studio load controls (specs/lms-load-controls.md; mockup specs/designs/lms-load-controls-mockups.html). */
+.ps-t { font-weight: 500; }
+.ps-mrow > div:first-child { max-width: 440px; }
+.ps-mrow + .ps-mrow { border-top: .5px solid rgba(255,255,255,.06); padding-top: 12px; }
+.ps-mrow .ps-seg { flex: none; }
+.ps-mrow .ps-sel { width: 150px; flex: none; }
+.ps-rec { border-left: 2px solid #e53935; background: rgba(229,57,53,.06); padding: 10px 12px; border-radius: 4px; }
+.ps-rec > div { max-width: 440px; }
+.ps-bar { height: 3px; background: #262626; margin: 2px 0; border-radius: 2px; overflow: hidden; }
+.ps-bar i { display: block; height: 3px; background: #e53935; transition: width 250ms ease; }
+.ps-bar-ind i { width: 35%; animation: ps-bar-ind 1.4s ease-in-out infinite; }
+@keyframes ps-bar-ind { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .ps-bar-ind i { animation: none; width: 100%; opacity: .5; } }
+.lms-dock { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 8px 16px 0; color: rgba(255,255,255,.9); font-size: 13px; line-height: 1.5; }
+.lms-dock .ps-card { gap: 8px; }
+.lms-queued { align-self: flex-end; width: 420px; max-width: 100%; }
+.lms-qtext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

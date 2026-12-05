@@ -1,14 +1,17 @@
 /**
  * Save-path characterization (specs/provider-settings.md unit U2), pinned on unmodified handlers.ts at 3.4.120.
  *
- * Covers handlers.ts: skipsLmsCli (~213), SETTINGS_RELOAD with its reloadInFlight lock (~867-986: the non-LM-Studio
- * persist-only branch, unload --all, load with buildLmsLoadArgs, lms ps, the persisted write), and
- * SETTINGS_SAVE_BACKEND (~1126-1148: providerToSave, definedOnly, normalizeMtplxBaseUrl).
+ * Covers handlers.ts: skipsLmsCli, SETTINGS_RELOAD with its reloadInFlight lock (the non-LM-Studio persist-only
+ * branch, the LM Studio load, the persisted write), and SETTINGS_SAVE_BACKEND (providerToSave, definedOnly,
+ * normalizeMtplxBaseUrl).
  *
  * Mocked: electron's ipcMain (handlers are captured and called directly), the settings file (an in-memory object
- * behind the real merge semantics of writeSettings), the lms binary lookup and child_process.spawn (the lms CLI).
- * NEVER edit these assertions to make a later unit pass (spec section 6.2): U8 changes what the renderer SENDS to
- * SETTINGS_RELOAD, not what the handler does with it.
+ * behind the real merge semantics of writeSettings), the lms binary lookup, child_process.spawn (the lms CLI) and the
+ * LM Studio load runtime. NEVER edit these assertions to make a later unit pass (spec section 6.2), with one
+ * exception the next spec made: specs/lms-load-controls.md 4 replaced `lms unload --all` / `lms load` / `lms ps` in
+ * this handler with LmsRuntime.load (LMSModelLoader, @lmstudio/sdk). The LM Studio tests below pin the same
+ * contract on the new mechanism: the requested arguments are loaded, nothing is persisted on failure, the persisted
+ * write is unchanged, and the lock holds.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -25,6 +28,25 @@ const h = vi.hoisted(() => ({
   lmsResult: {} as Record<string, { code: number; out?: string; err?: string }>,
   /** When set, `lms load` does not exit until this is called. */
   holdLoad: null as null | { release: () => void },
+  /** LmsRuntime.load calls and their result; the context LM Studio reports after the load. */
+  loads: [] as unknown[],
+  loadResult: { ok: true } as { ok: boolean; error?: string },
+  reportedCtx: 32768 as number | null,
+  holdRuntime: null as null | (() => void),
+}))
+
+vi.mock('../../services/lms', () => ({
+  lmsRuntime: Object.assign(new EventEmitter(), {
+    load: async (o: unknown) => {
+      h.loads.push(o)
+      if (h.holdRuntime !== null) await new Promise<void>((r) => { h.holdRuntime = r })
+      return h.loadResult
+    },
+    observe: () => {}, getState: () => ({}), ensureReady: async () => ({ ok: true }),
+  }),
+  fetchLmsModels: async () => [{ key: 'qwen3.6-35b-a3b', loaded_instances: h.reportedCtx === null ? [{ id: 'x', config: {} }] : [{ id: 'x', config: { context_length: h.reportedCtx } }] }],
+  lmsModelInfo: async () => ({ format: null, tableBytes: null }),
+  setLmsWarmUp: () => {},
 }))
 
 vi.mock('electron', () => ({
@@ -98,6 +120,10 @@ beforeEach(() => {
   h.spawned.length = 0
   h.lmsResult = { ps: { code: 0, out: 'qwen3.6-35b-a3b   Context: 32768\n' } }
   h.holdLoad = null
+  h.loads.length = 0
+  h.loadResult = { ok: true }
+  h.reportedCtx = 32768
+  h.holdRuntime = null
 })
 
 afterEach(() => { vi.useRealTimers() })
@@ -107,38 +133,29 @@ const FULL_PAYLOAD = {
   temperature: 0.4, topP: 0.9, maxOutputTokens: 4096, repeatPenalty: 1.2, systemPrompt: 'be brief', unlimitedOutputTokens: false,
 }
 
-describe('SETTINGS_RELOAD on LM Studio', () => {
-  it('runs unload --all, then load with buildLmsLoadArgs(modelId, gpuOffload, contextLength), then ps, in that order', async () => {
+describe('SETTINGS_RELOAD on LM Studio (LmsRuntime.load since specs/lms-load-controls.md 4)', () => {
+  it('loads the requested model, context and GPU offload through the runtime; never runs the lms CLI', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
     const r = await runReload(FULL_PAYLOAD)
-    expect(h.spawned).toEqual([
-      ['unload', '--all'],
-      ['load', 'qwen3.6-35b-a3b', '--gpu', 'max', '--context-length', '32768'],
-      ['ps'],
-    ])
+    expect(h.loads).toEqual([{ force: true, override: { modelId: 'qwen3.6-35b-a3b', contextLength: 32768, gpuOffload: true } }])
+    expect(h.spawned).toEqual([])
     expect(r).toEqual({ success: true, confirmedCtx: 32768 })
   })
 
-  it('without gpuOffload the load args carry no --gpu flag', async () => {
-    Object.assign(h.store, { backendProvider: 'lmstudio' })
-    await runReload({ ...FULL_PAYLOAD, gpuOffload: false })
-    expect(h.spawned[1]).toEqual(['load', 'qwen3.6-35b-a3b', '--context-length', '32768'])
+  it('without gpuOffload in the payload the saved value is used', async () => {
+    Object.assign(h.store, { backendProvider: 'lmstudio', gpuOffload: false })
+    await runReload({ ...FULL_PAYLOAD, gpuOffload: undefined })
+    expect(h.loads).toEqual([{ force: true, override: { modelId: 'qwen3.6-35b-a3b', contextLength: 32768, gpuOffload: false } }])
   })
 
   it('an unset provider is LM Studio', async () => {
     await runReload(FULL_PAYLOAD)
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load', 'ps'])
-  })
-
-  it('reloads even when only sampling fields differ (today: every save reloads; D1 changes the caller, not this)', async () => {
-    Object.assign(h.store, { backendProvider: 'lmstudio', modelId: 'qwen3.6-35b-a3b', contextLength: 32768, gpuOffload: true })
-    await runReload({ ...FULL_PAYLOAD, temperature: 1.5 })
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load', 'ps'])
+    expect(h.loads).toHaveLength(1)
   })
 
   it('persists modelId, the confirmed context length and every defined payload field', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.lmsResult.ps = { code: 0, out: 'qwen3.6-35b-a3b   Context: 65536\n' }
+    h.reportedCtx = 65536
     await runReload({ ...FULL_PAYLOAD, contextLength: 32768 })
     expect(h.writes).toEqual([{
       contextLength: 65536, modelId: 'qwen3.6-35b-a3b',
@@ -146,9 +163,9 @@ describe('SETTINGS_RELOAD on LM Studio', () => {
     }])
   })
 
-  it('without a confirmed context from lms ps, persists the requested context', async () => {
+  it('without a context reported by LM Studio, persists the requested context', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.lmsResult.ps = { code: 0, out: 'nothing useful' }
+    h.reportedCtx = null
     const r = await runReload(FULL_PAYLOAD)
     expect(r).toEqual({ success: true, confirmedCtx: undefined })
     expect(h.writes[0].contextLength).toBe(32768)
@@ -162,48 +179,39 @@ describe('SETTINGS_RELOAD on LM Studio', () => {
     expect(rest).toEqual(golden)
   })
 
-  it('a failed unload (other than nothing loaded) aborts before load', async () => {
+  it('a failed load returns LM Studio\'s error and persists nothing', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.lmsResult.unload = { code: 1, err: 'permission denied' }
+    h.loadResult = { ok: false, error: 'Insufficient system resources' }
     const r = await runReload(FULL_PAYLOAD)
-    expect(r.success).toBe(false)
-    expect(r.error).toMatch(/Failed to unload current model/)
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload'])
+    expect(r).toEqual({ success: false, error: 'Insufficient system resources' })
     expect(h.writes).toEqual([])
-  })
-
-  it('an unload that reports nothing loaded continues to load', async () => {
-    Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.lmsResult.unload = { code: 1, err: 'No models loaded' }
-    await runReload(FULL_PAYLOAD)
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load', 'ps'])
   })
 })
 
 describe('SETTINGS_RELOAD reloadInFlight lock', () => {
-  it('a second reload while one is in flight is refused without running lms; the lock clears after', async () => {
+  it('a second reload while one is in flight is refused without loading; the lock clears after', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.holdLoad = { release: () => {} }
+    h.holdRuntime = () => {}
     const first = reload(FULL_PAYLOAD)
-    await vi.advanceTimersByTimeAsync(3_000) // past unload and the 2.5 s wait: load is now running
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load'])
+    await vi.advanceTimersByTimeAsync(10)
+    expect(h.loads).toHaveLength(1)
     const second = await reload(FULL_PAYLOAD)
     expect(second).toEqual({ success: false, error: 'A model reload is already in progress. Please wait.' })
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load'])
-    h.holdLoad!.release()
-    h.holdLoad = null
+    expect(h.loads).toHaveLength(1)
+    const release = h.holdRuntime!
+    h.holdRuntime = null
+    release()
     await vi.runAllTimersAsync()
     expect((await first).success).toBe(true)
-    h.spawned.length = 0
     await runReload(FULL_PAYLOAD)
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load', 'ps'])
+    expect(h.loads).toHaveLength(2)
   })
 
   it('the lock clears after a failed reload', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.lmsResult.unload = { code: 1, err: 'permission denied' }
+    h.loadResult = { ok: false, error: 'boom' }
     expect((await runReload(FULL_PAYLOAD)).success).toBe(false)
-    h.lmsResult.unload = { code: 0 }
+    h.loadResult = { ok: true }
     expect((await runReload(FULL_PAYLOAD)).success).toBe(true)
   })
 })

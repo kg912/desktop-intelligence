@@ -17,7 +17,21 @@ const h = vi.hoisted(() => ({
   lmsResult: {} as Record<string, { code: number; out?: string; err?: string }>,
   /** When set, `lms load` does not exit until this is called. */
   holdLoad: null as null | { release: () => void },
+  /** LmsRuntime.load (specs/lms-load-controls.md 4): held until released. */
+  loads: 0,
+  releaseLoad: null as null | (() => void),
 }))
+
+vi.mock('../../services/lms', async () => {
+  const { EventEmitter } = await import('events')
+  return {
+    lmsRuntime: Object.assign(new EventEmitter(), {
+      load: async () => { h.loads++; await new Promise<void>((r) => { h.releaseLoad = r }); return { ok: true } },
+      ensureReady: async () => ({ ok: true }), observe: () => {}, getState: () => ({}),
+    }),
+    fetchLmsModels: async () => [], lmsModelInfo: async () => ({ format: null, tableBytes: null }), setLmsWarmUp: () => {},
+  }
+})
 
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: any) => h.handlers.set(ch, fn), on: vi.fn(), removeHandler: vi.fn() },
@@ -111,13 +125,11 @@ describe('settings:saveGeneration', () => {
 
   it('does not take the reload lock: it succeeds while a reload is in flight, and the reload still completes', async () => {
     Object.assign(h.store, { backendProvider: 'lmstudio' })
-    h.holdLoad = { release: () => {} }
     const reloading = reload({ modelId: 'm', contextLength: 4096 })
-    await vi.advanceTimersByTimeAsync(3_000)
-    expect(h.spawned.map((a) => a[0])).toEqual(['unload', 'load'])
+    await vi.advanceTimersByTimeAsync(10)
+    expect(h.loads).toBe(1)
     expect(await saveGeneration({ temperature: 1.1 })).toMatchObject({ temperature: 1.1 })
-    h.holdLoad!.release()
-    h.holdLoad = null
+    h.releaseLoad!()
     await vi.runAllTimersAsync()
     expect((await reloading).success).toBe(true)
   })

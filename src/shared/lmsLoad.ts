@@ -1,0 +1,151 @@
+/**
+ * LM Studio load controls, readiness and warm-up (specs/lms-load-controls.md): the per-model load settings, their
+ * sanitiser, the load config sent through @lmstudio/sdk, and what "ready" means for LM Studio.
+ * Pure: shared by the main process (loader, poller, IPC) and the renderer (Settings → Provider, chat dock).
+ */
+
+/** One model's load settings. Absent = "LM Studio default": the field is not sent (D2). */
+export interface LmsModelLoadSettings {
+  keepInMemory?: boolean
+  mmap?: boolean
+  lazyMode?: 'on' | 'off'
+  /** Unload when idle, in seconds. Absent = never. */
+  ttlSeconds?: number
+  /** Warm up after loading. Absent = on (D4). Not a load argument. */
+  warmUp?: boolean
+}
+
+/** Saved per model key (D1). */
+export type LmsLoadSettingsMap = Record<string, LmsModelLoadSettings>
+
+export const TTL_CHOICES = [
+  { seconds: undefined, label: 'Never' },
+  { seconds: 900, label: 'After 15 minutes' },
+  { seconds: 3600, label: 'After 1 hour' },
+] as const
+
+const MAX_TTL_SECONDS = 7 * 24 * 3600
+
+/** One model's settings from untrusted input: unknown keys and wrong types are dropped. */
+export function sanitizeModelLoadSettings(raw: unknown): LmsModelLoadSettings {
+  const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const out: LmsModelLoadSettings = {}
+  if (typeof p.keepInMemory === 'boolean') out.keepInMemory = p.keepInMemory
+  if (typeof p.mmap === 'boolean') out.mmap = p.mmap
+  if (p.lazyMode === 'on' || p.lazyMode === 'off') out.lazyMode = p.lazyMode
+  if (typeof p.ttlSeconds === 'number' && Number.isInteger(p.ttlSeconds) && p.ttlSeconds > 0 && p.ttlSeconds <= MAX_TTL_SECONDS) out.ttlSeconds = p.ttlSeconds
+  if (typeof p.warmUp === 'boolean') out.warmUp = p.warmUp
+  return out
+}
+
+/** The whole map from untrusted input: string keys only, each value sanitised, empty entries dropped. */
+export function sanitizeLmsLoadSettings(raw: unknown): LmsLoadSettingsMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: LmsLoadSettingsMap = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k.trim() || k.length > 512) continue
+    const s = sanitizeModelLoadSettings(v)
+    if (Object.keys(s).length) out[k] = s
+  }
+  return out
+}
+
+export type LmsModelFormat = 'gguf' | 'mlx'
+
+/** An entry of LM Studio's GET /api/v1/models (the fields the app reads). */
+export interface LmsApiModel {
+  type?: string
+  key: string
+  publisher?: string
+  format?: string
+  architecture?: string
+  loaded_instances?: Array<{ id: string; config?: Record<string, unknown> }>
+}
+
+export const formatOf = (m: LmsApiModel | undefined): LmsModelFormat | null =>
+  m?.format === 'gguf' ? 'gguf' : m?.format === 'mlx' ? 'mlx' : null
+
+/** The selected model's entry. The stored modelId is the key (P0); a loaded instance id or a variant also matches. */
+export function findModel(models: LmsApiModel[], selected: string | undefined): LmsApiModel | undefined {
+  if (!selected) return undefined
+  return models.find((m) => m.key === selected)
+    ?? models.find((m) => (m.loaded_instances ?? []).some((i) => i.id === selected))
+}
+
+/** Ready for LM Studio: the SELECTED model has a loaded instance (never "any model is listed"). */
+export const selectedIsLoaded = (models: LmsApiModel[], selected: string | undefined): boolean =>
+  (findModel(models, selected)?.loaded_instances ?? []).length > 0
+
+/**
+ * The `config` sent to client.llm.load (spec 4): contextLength always; gpu only with GPU offload on; the llama.cpp
+ * fields only when set and never for MLX. ttl is a load option, not config (see loadOptions).
+ */
+export function buildLoadConfig(a: { contextLength: number; gpuOffload: boolean; format: LmsModelFormat | null; settings: LmsModelLoadSettings }): Record<string, unknown> {
+  const cfg: Record<string, unknown> = { contextLength: a.contextLength }
+  if (a.gpuOffload) cfg.gpu = { ratio: 'max' }
+  if (a.format !== 'mlx') {
+    if (a.settings.keepInMemory !== undefined) cfg.keepModelInMemory = a.settings.keepInMemory
+    if (a.settings.mmap !== undefined) cfg.tryMmap = a.settings.mmap
+    if (a.settings.lazyMode !== undefined) cfg.lazyMode = a.settings.lazyMode
+  }
+  return cfg
+}
+
+/**
+ * True when a loaded instance already has what buildLoadConfig asks for. Fields not sent are not compared (LM Studio
+ * decides them). `loaded` is the instance's getLoadConfig() and its ttl in seconds (null = none).
+ */
+export function loadConfigMatches(wanted: Record<string, unknown>, ttlSeconds: number | undefined, loaded: { config: Record<string, unknown>; ttlSeconds: number | null }): boolean {
+  for (const [k, v] of Object.entries(wanted)) {
+    const have = loaded.config[k]
+    if (k === 'gpu') {
+      if ((have as { ratio?: unknown } | undefined)?.ratio !== 'max') return false
+    } else if (have !== v) return false
+  }
+  return (ttlSeconds ?? null) === loaded.ttlSeconds
+}
+
+/** The chat dock and the Active model pill (spec 5, Status). */
+export type LmsLoadPhase = 'unknown' | 'not-loaded' | 'loading' | 'warming' | 'loaded' | 'failed'
+
+export interface LmsLoadState {
+  phase: LmsLoadPhase
+  /** The model key the state is about. */
+  model: string | null
+  /** 0..1 while loading; null otherwise (the warm-up bar is indeterminate). */
+  progress: number | null
+  /** The load error, while failed. */
+  error: string | null
+  /** A warm-up follows this load (the dock's "Step 1 of 2"). */
+  warmUp?: boolean
+}
+
+export const PILL_LABEL: Record<LmsLoadPhase, string | null> = {
+  unknown: null, 'not-loaded': 'Not loaded', loading: 'Loading', warming: 'Warming up', loaded: 'Loaded', failed: 'Load failed',
+}
+
+/** A GGUF lookup table above this is read on demand by llama.cpp's `auto` lazy mode: recommend keeping it on disk. */
+export const TABLE_RECOMMEND_BYTES = 4 * 1024 ** 3
+
+/** "13.1 GiB" */
+export const fmtGiB = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GiB`
+
+/** Settings → Provider's flat form fields for the selected model's load settings, and the settings key of each. */
+export const LMS_FORM_KEYS = {
+  lmsKeepInMemory: 'keepInMemory',
+  lmsMmap: 'mmap',
+  lmsLazyMode: 'lazyMode',
+  lmsTtlSeconds: 'ttlSeconds',
+  lmsWarmUp: 'warmUp',
+} as const satisfies Record<string, keyof LmsModelLoadSettings>
+export type LmsFormField = keyof typeof LMS_FORM_KEYS
+
+/** One model's saved settings as form fields (absent stays undefined = Default). */
+export function lmsFormFields(s: LmsModelLoadSettings | undefined): Record<LmsFormField, unknown> {
+  return Object.fromEntries(Object.entries(LMS_FORM_KEYS).map(([f, k]) => [f, s?.[k]])) as Record<LmsFormField, unknown>
+}
+
+/** The form's fields back to one model's settings (sanitised; Default = absent). */
+export function lmsSettingsFromForm(form: Record<string, unknown>): LmsModelLoadSettings {
+  return sanitizeModelLoadSettings(Object.fromEntries(Object.entries(LMS_FORM_KEYS).map(([f, k]) => [k, form[f]])))
+}
