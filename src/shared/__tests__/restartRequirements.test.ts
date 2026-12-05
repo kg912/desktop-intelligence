@@ -50,6 +50,11 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
     ['lmsKeepInMemory', 'reload'],
     ['lmsMmap', 'reload'],
     ['lmsLazyMode', 'reload'],
+    // specs/lms-load-controls.md 5, "KV cache": buildLoadConfig sends them as the SDK's
+    // llama*CacheQuantizationType / flashAttention.
+    ['lmsCacheTypeK', 'reload'],
+    ['lmsCacheTypeV', 'reload'],
+    ['lmsFlashAttention', 'reload'],
     ['lmsTtlSeconds', 'reload'],
     ['lmsWarmUp', 'instant'],
   ] as const)('%s is %s', (field, cls) => {
@@ -57,7 +62,7 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
   })
 
   it('has no other rows, and RESTART_REQUIRED_FIELDS lists exactly the restart rows', () => {
-    expect(Object.keys(FIELD_CLASS)).toHaveLength(29)
+    expect(Object.keys(FIELD_CLASS)).toHaveLength(32)
     expect([...RESTART_REQUIRED_FIELDS].sort()).toEqual(['backendProvider', 'mtplxBaseUrl', 'mtplxBinaryPath', 'mtplxServeModel', 'nvidiaApiKey', 'nvidiaModel'])
   })
 

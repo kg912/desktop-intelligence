@@ -39,6 +39,12 @@ export const FIELD_CLASS = {
   lmsKeepInMemory: 'reload',
   lmsMmap: 'reload',
   lmsLazyMode: 'reload',
+  // specs/lms-load-controls.md 5, "KV cache": buildLoadConfig sends these as llamaKCacheQuantizationType /
+  // llamaVCacheQuantizationType / flashAttention, so a change is a load argument like the three above.
+  lmsCacheTypeK: 'reload',
+  lmsCacheTypeV: 'reload',
+  // A V cache type is ignored by llama.cpp unless Flash Attention is on, and it is a load argument of its own.
+  lmsFlashAttention: 'reload',
   lmsTtlSeconds: 'reload',
   lmsWarmUp: 'instant',
 } as const satisfies Record<string, FieldClass>

@@ -4,11 +4,42 @@
  * Pure: shared by the main process (loader, poller, IPC) and the renderer (Settings → Provider, chat dock).
  */
 
+/**
+ * A llama.cpp KV cache element type (LLMLoadModelConfig's LLMLlamaCacheQuantizationType). Only a subset is offered
+ * in the UI; all are accepted from saved settings so a value set elsewhere is never dropped.
+ */
+export const LMS_CACHE_TYPES = ['f32', 'f16', 'q8_0', 'q5_1', 'q5_0', 'q4_1', 'q4_0', 'iq4_nl'] as const
+export type LmsCacheType = (typeof LMS_CACHE_TYPES)[number]
+
+/** The cache types the Settings control offers: the runtime default, 8-bit, and 4-bit. */
+export const CACHE_TYPE_CHOICES = [
+  { type: 'f16', label: 'Default' },
+  { type: 'q8_0', label: '8-bit (q8_0)' },
+  { type: 'q4_0', label: '4-bit (q4_0)' },
+] as const satisfies ReadonlyArray<{ type: LmsCacheType; label: string }>
+
+/**
+ * Bytes stored per cache value, from ggml's own block sizes (the same table ggufTable.ts reads a file with):
+ * q8_0 is 34 bytes per 32 values, q4_0 and iq4_nl 18 per 32. Used only to show the saving a choice makes.
+ */
+const CACHE_TYPE_BYTES: Record<LmsCacheType, number> = {
+  f32: 4, f16: 2, q8_0: 34 / 32, q5_1: 24 / 32, q5_0: 22 / 32, q4_1: 20 / 32, q4_0: 18 / 32, iq4_nl: 18 / 32,
+}
+
+/** A cache type's size as a fraction of an f16 cache (1 = no saving). "Default" (undefined) counts as no saving. */
+export const cacheTypeRatio = (t: LmsCacheType | undefined): number =>
+  t === undefined || t === 'f16' ? 1 : CACHE_TYPE_BYTES[t] / CACHE_TYPE_BYTES.f16
+
 /** One model's load settings. Absent = "LM Studio default": the field is not sent (D2). */
 export interface LmsModelLoadSettings {
   keepInMemory?: boolean
   mmap?: boolean
   lazyMode?: 'on' | 'off'
+  /** KV cache element types. GGUF only; absent = LM Studio's own default. */
+  cacheTypeK?: LmsCacheType
+  cacheTypeV?: LmsCacheType
+  /** Flash Attention. Required for V cache quantisation to take effect. Absent = LM Studio's own default. */
+  flashAttention?: boolean
   /** Unload when idle, in seconds. Absent = never. */
   ttlSeconds?: number
   /** Warm up after loading. Absent = on (D4). Not a load argument. */
@@ -26,6 +57,8 @@ export const TTL_CHOICES = [
 
 const MAX_TTL_SECONDS = 7 * 24 * 3600
 
+const isCacheType = (v: unknown): v is LmsCacheType => typeof v === 'string' && (LMS_CACHE_TYPES as readonly string[]).includes(v)
+
 /** One model's settings from untrusted input: unknown keys and wrong types are dropped. */
 export function sanitizeModelLoadSettings(raw: unknown): LmsModelLoadSettings {
   const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -33,6 +66,9 @@ export function sanitizeModelLoadSettings(raw: unknown): LmsModelLoadSettings {
   if (typeof p.keepInMemory === 'boolean') out.keepInMemory = p.keepInMemory
   if (typeof p.mmap === 'boolean') out.mmap = p.mmap
   if (p.lazyMode === 'on' || p.lazyMode === 'off') out.lazyMode = p.lazyMode
+  if (isCacheType(p.cacheTypeK)) out.cacheTypeK = p.cacheTypeK
+  if (isCacheType(p.cacheTypeV)) out.cacheTypeV = p.cacheTypeV
+  if (typeof p.flashAttention === 'boolean') out.flashAttention = p.flashAttention
   if (typeof p.ttlSeconds === 'number' && Number.isInteger(p.ttlSeconds) && p.ttlSeconds > 0 && p.ttlSeconds <= MAX_TTL_SECONDS) out.ttlSeconds = p.ttlSeconds
   if (typeof p.warmUp === 'boolean') out.warmUp = p.warmUp
   return out
@@ -79,6 +115,8 @@ export const selectedIsLoaded = (models: LmsApiModel[], selected: string | undef
 /**
  * The `config` sent to client.llm.load (spec 4): contextLength always; gpu only with GPU offload on; the llama.cpp
  * fields only when set and never for MLX. ttl is a load option, not config (see loadOptions).
+ * The KV cache types are llama.cpp's own `-ctk` / `-ctv` (spec 5, "KV cache"): at a long context the cache is the
+ * largest thing on top of the weights, and an 8-bit cache stores the same window in a little over half the room.
  */
 export function buildLoadConfig(a: { contextLength: number; gpuOffload: boolean; format: LmsModelFormat | null; settings: LmsModelLoadSettings }): Record<string, unknown> {
   const cfg: Record<string, unknown> = { contextLength: a.contextLength }
@@ -87,6 +125,9 @@ export function buildLoadConfig(a: { contextLength: number; gpuOffload: boolean;
     if (a.settings.keepInMemory !== undefined) cfg.keepModelInMemory = a.settings.keepInMemory
     if (a.settings.mmap !== undefined) cfg.tryMmap = a.settings.mmap
     if (a.settings.lazyMode !== undefined) cfg.lazyMode = a.settings.lazyMode
+    if (a.settings.cacheTypeK !== undefined) cfg.llamaKCacheQuantizationType = a.settings.cacheTypeK
+    if (a.settings.cacheTypeV !== undefined) cfg.llamaVCacheQuantizationType = a.settings.cacheTypeV
+    if (a.settings.flashAttention !== undefined) cfg.flashAttention = a.settings.flashAttention
   }
   return cfg
 }
@@ -135,6 +176,9 @@ export const LMS_FORM_KEYS = {
   lmsKeepInMemory: 'keepInMemory',
   lmsMmap: 'mmap',
   lmsLazyMode: 'lazyMode',
+  lmsCacheTypeK: 'cacheTypeK',
+  lmsCacheTypeV: 'cacheTypeV',
+  lmsFlashAttention: 'flashAttention',
   lmsTtlSeconds: 'ttlSeconds',
   lmsWarmUp: 'warmUp',
 } as const satisfies Record<string, keyof LmsModelLoadSettings>

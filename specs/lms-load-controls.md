@@ -42,7 +42,9 @@ Expected: about 14 GB less wired or resident memory with the lock off. If there 
 
 ## 5. Settings
 
-`lmsLoadSettings: Record<modelKey, { keepInMemory?: boolean; mmap?: boolean; lazyMode?: 'on'|'off'; ttlSeconds?: number }>` (absent = default). All four are `reload` fields in `restartRequirements.ts`. Values are sanitised at the IPC boundary.
+`lmsLoadSettings: Record<modelKey, { keepInMemory?: boolean; mmap?: boolean; lazyMode?: 'on'|'off'; cacheTypeK?: LmsCacheType; cacheTypeV?: LmsCacheType; flashAttention?: boolean; ttlSeconds?: number }>` (absent = default). All of them but `warmUp` are `reload` fields in `restartRequirements.ts`. Values are sanitised at the IPC boundary.
+
+**KV cache.** The two cache types are the SDK's own `llamaKCacheQuantizationType` / `llamaVCacheQuantizationType` (`-ctk` / `-ctv` in llama.cpp), sent in the load config like the fields above — not through `llamaCppArgumentsOverride`. At 262K the cache is about 5 GB, so it is the largest thing on top of the weights; an 8-bit cache stores the same window in 53% of that, a 4-bit cache in 28% (`cacheTypeRatio`, from ggml's block sizes: 34 bytes per 32 values for `q8_0`, 18 for `q4_0`). That is what makes a 1M window reachable at a 6-bit weight quant. Every type in `LMS_CACHE_TYPES` is accepted from saved settings even when the control does not offer it, so a value set elsewhere is never dropped; the control offers Default (f16), 8-bit and 4-bit. `flashAttention` is a load-config field of its own (the SDK schema has it beside the cache types), so the section carries a switch for it: a V cache type is ignored unless it is on, and making the user find that in LM Studio's engine settings would leave the control silently doing nothing.
 
 Format and architecture come from `GET /api/v1/models`.
 
@@ -51,6 +53,9 @@ Format and architecture come from `GET /api/v1/models`.
 | Keep model in memory: Default / On / Off | shown | hidden | Turn off for models with a large on-disk lookup table, such as one with an n-gram table. On can lock the whole file into RAM. |
 | Memory map: Default / On / Off | shown | hidden | Leave on so weights and tables can be read from disk. |
 | On-disk tables: Default / On / Off | shown | hidden | On reads eligible tables from disk as needed. Off keeps them in RAM. |
+| K cache type: Default / 8-bit / 4-bit | shown | hidden | Precision the attention keys are kept in. At a long context the cache is the largest thing after the weights. 8-bit stores the same window in 53% of the room, 4-bit in 28%. |
+| V cache type: Default / 8-bit / 4-bit | shown | hidden | The same for the attention values. Only takes effect with Flash Attention on. |
+| Flash Attention: Default / On / Off | shown | hidden | Required for a V cache type below Default. Leave on Default unless a load fails with it on. |
 | Unload when idle | shown | shown | The model is reloaded the next time you need it. |
 | N-gram table | covered above | information only | Placement depends on how this MLX build stores the table. There is no switch for it. |
 
@@ -74,10 +79,10 @@ Format and architecture come from `GET /api/v1/models`.
 
 ## 8. Tests (write first)
 
-- Loader: exact config object for GGUF default, GGUF all set, MLX with stale llama.cpp fields saved, GPU offload on and off; already loaded and matching; loaded with different config; failure; abort; concurrent calls load once.
+- Loader: exact config object for GGUF default, GGUF all set, GGUF cache types, MLX with stale llama.cpp fields saved, GPU offload on and off; already loaded and matching; loaded with different config; failure; abort; concurrent calls load once.
 - Readiness: selected loaded; only another model loaded; none; load failed; unreachable.
-- Settings: sanitiser, per-model isolation, reload classification.
-- UI: controls by format, recommended button, queued message, Retry.
+- Settings: sanitiser, cache types (known type kept, unknown dropped), per-model isolation, reload classification.
+- UI: controls by format, cache types by format and a saved type the control does not offer, recommended button, queued message, Retry.
 - Recommendation: header fixtures with a table above 4 GiB, below it, absent, split across shards and corrupt; model names have no effect.
 - Warm-up: request equals a new chat's request except `max_tokens`; a send during it is queued; failure and timeout release the queue.
 - Prefix: turn N+1's history is byte-identical to what turn N sent.

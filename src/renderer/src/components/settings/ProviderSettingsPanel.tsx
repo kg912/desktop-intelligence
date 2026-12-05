@@ -17,7 +17,7 @@ import { runProviderSave } from '../../lib/providerSave'
 import { AGENT_ROUNDS_MAX, AGENT_ROUNDS_MIN, agentRoundLimit, agentSpendCap } from '../../../../shared/agentLimits'
 import { useProviderDaemon } from '../../hooks/useProviderDaemon'
 import { useLmsLoadState } from '../../hooks/useLmsLoad'
-import { LMS_FORM_KEYS, PILL_LABEL, TTL_CHOICES, fmtGiB, lmsFormFields, lmsSettingsFromForm, type LmsLoadSettingsMap, type LmsModelFormat } from '../../../../shared/lmsLoad'
+import { CACHE_TYPE_CHOICES, LMS_FORM_KEYS, PILL_LABEL, TTL_CHOICES, cacheTypeRatio, fmtGiB, lmsFormFields, lmsSettingsFromForm, type LmsLoadSettingsMap, type LmsModelFormat } from '../../../../shared/lmsLoad'
 import { useModelStore } from '../../store/ModelStore'
 import './providerSettings.css'
 
@@ -612,6 +612,20 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
             <TriSeg label="Memory map" value={form.lmsMmap} on={true} off={false} disabled={off} onChange={(v) => set({ lmsMmap: v })} />)}
           {!mlx && row('On-disk tables', 'On reads eligible lookup tables from disk. Off keeps them in RAM.',
             <TriSeg label="On-disk tables" value={form.lmsLazyMode} on="on" off="off" disabled={off} onChange={(v) => set({ lmsLazyMode: v })} />)}
+          {!mlx && row('K cache type', `Precision the attention keys are kept in. At a long context the cache is the largest thing after the weights. 8-bit stores the same window in ${Math.round(100 * cacheTypeRatio('q8_0'))}% of the room, 4-bit in ${Math.round(100 * cacheTypeRatio('q4_0'))}%.`,
+            <select aria-label="K cache type" className="ps-field ps-sel" disabled={off} value={form.lmsCacheTypeK ?? ''}
+              onChange={(e) => set({ lmsCacheTypeK: e.target.value === '' ? undefined : e.target.value })}>
+              {CACHE_TYPE_CHOICES.map((c) => <option key={c.type} value={c.type === 'f16' ? '' : c.type}>{c.label}</option>)}
+              {form.lmsCacheTypeK && !CACHE_TYPE_CHOICES.some((c) => c.type === form.lmsCacheTypeK) && <option value={form.lmsCacheTypeK}>{form.lmsCacheTypeK} (saved)</option>}
+            </select>)}
+          {!mlx && row('V cache type', 'The same for the attention values. Only takes effect with Flash Attention on.',
+            <select aria-label="V cache type" className="ps-field ps-sel" disabled={off} value={form.lmsCacheTypeV ?? ''}
+              onChange={(e) => set({ lmsCacheTypeV: e.target.value === '' ? undefined : e.target.value })}>
+              {CACHE_TYPE_CHOICES.map((c) => <option key={c.type} value={c.type === 'f16' ? '' : c.type}>{c.label}</option>)}
+              {form.lmsCacheTypeV && !CACHE_TYPE_CHOICES.some((c) => c.type === form.lmsCacheTypeV) && <option value={form.lmsCacheTypeV}>{form.lmsCacheTypeV} (saved)</option>}
+            </select>)}
+          {!mlx && row('Flash Attention', 'Required for a V cache type below Default. Leave on Default unless a load fails with it on.',
+            <TriSeg label="Flash Attention" value={form.lmsFlashAttention} on={true} off={false} disabled={off} onChange={(v) => set({ lmsFlashAttention: v })} />)}
           {row('Unload when idle', 'The model is loaded again the next time you need it.',
             <select aria-label="Unload when idle" className="ps-field ps-sel" disabled={off} value={form.lmsTtlSeconds ?? ''}
               onChange={(e) => set({ lmsTtlSeconds: e.target.value === '' ? undefined : Number(e.target.value) })}>
@@ -620,7 +634,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
             </select>)}
           {row('Warm up after loading', 'Reads the system prompt and tools in advance, so your first message starts sooner.',
             <Switch label="Warm up after loading" checked={form.lmsWarmUp !== false} disabled={off} onChange={() => set({ lmsWarmUp: form.lmsWarmUp === false ? undefined : false })} />)}
-          {mlx && <p className="ps-hint">Keep model in memory, Memory map and On-disk tables apply to GGUF models only. Where an MLX build keeps its n-gram table depends on how the build was made.</p>}
+          {mlx && <p className="ps-hint">Keep model in memory, Memory map, On-disk tables and the cache types apply to GGUF models only. Where an MLX build keeps its n-gram table depends on how the build was made.</p>}
           <p className="ps-hint">Saved for this model only. “Default” leaves LM Studio’s own setting in place.</p>
         </div>
       </section>

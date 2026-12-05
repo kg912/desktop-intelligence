@@ -96,6 +96,9 @@ describe('LM Studio load settings', () => {
     ['lmsKeepInMemory', false],
     ['lmsMmap', true],
     ['lmsLazyMode', 'on'],
+    ['lmsCacheTypeK', 'q8_0'],
+    ['lmsCacheTypeV', 'q4_0'],
+    ['lmsFlashAttention', true],
     ['lmsTtlSeconds', 900],
   ] as const)('%s: saved for the selected model, then one reload with the usual three arguments', async (f, v) => {
     const r = await runProviderSave(LMS, { ...LMS, [f]: v }, api)
@@ -107,8 +110,8 @@ describe('LM Studio load settings', () => {
   })
 
   it('the saved object is the whole model entry, Default = absent', async () => {
-    await runProviderSave(LMS, { ...LMS, lmsKeepInMemory: false, lmsMmap: true, lmsWarmUp: false }, api)
-    expect(api.saveLmsModelSettings.mock.calls).toEqual([['qwen3.6-35b-a3b', { keepInMemory: false, mmap: true, warmUp: false }]])
+    await runProviderSave(LMS, { ...LMS, lmsKeepInMemory: false, lmsMmap: true, lmsCacheTypeK: 'q8_0', lmsWarmUp: false }, api)
+    expect(api.saveLmsModelSettings.mock.calls).toEqual([['qwen3.6-35b-a3b', { keepInMemory: false, mmap: true, cacheTypeK: 'q8_0', warmUp: false }]])
   })
 
   it('warm-up alone: saved, no reload, nothing sent to the backend', async () => {

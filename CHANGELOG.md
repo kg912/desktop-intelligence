@@ -4,6 +4,29 @@ All notable changes to Desktop Intelligence are documented here.
 
 ---
 
+## [3.4.168] — 2026-12-06
+
+KV cache types in LM Studio's load settings (`specs/lms-load-controls.md` 5, "KV cache"), closing the gap left by
+3.4.167: at a long context the cache is the largest thing on top of the weights, and there was no control for it.
+
+- **K cache type / V cache type** in Settings → Provider → Memory and loading, saved per model like the other load
+  settings: Default, 8-bit (`q8_0`), 4-bit (`q4_0`). GGUF only; changing one shows **Save and reload**.
+- **Flash Attention** beside them, also GGUF only: a V cache type is ignored by llama.cpp unless it is on. The SDK's
+  load config carries `flashAttention` next to the cache types, so this is a switch in the same section rather than a
+  note pointing at LM Studio's engine settings.
+- Sent as the SDK's own `llamaKCacheQuantizationType` / `llamaVCacheQuantizationType` in the load config — no
+  experimental `llamaCppArgumentsOverride`. An 8-bit cache stores the same window in 53% of the room, a 4-bit cache in
+  28% (`cacheTypeRatio`, from ggml's block sizes). At 262K that is ~5 GB down to ~2.7 GB.
+- Every type llama.cpp knows (`f32`, `f16`, `q8_0`, `q5_1`, `q5_0`, `q4_1`, `q4_0`, `iq4_nl`) is accepted from saved
+  settings even where the control does not offer it, so a value set elsewhere shows as "`<type>` (saved)" and is never
+  dropped by a save.
+
+Not done: MLX cache quantisation (`mlxKvCacheQuantization`) — no MLX Qwen 4 build is in use here, so there is nothing
+to test it against. Not measured: the wired-memory saving through the app's own load path, and whether 1M context at a
+6-bit weight quant now fits — both need a 6-bit load, which the 3.4.167 numbers do not cover.
+
+---
+
 ## [3.4.166] — 2026-12-06
 
 LM Studio load controls, readiness and warm-up (`specs/lms-load-controls.md`, 3.4.165 → 3.4.166), with **Qwen 4 35B**

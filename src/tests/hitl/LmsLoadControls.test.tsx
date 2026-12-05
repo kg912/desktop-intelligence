@@ -64,12 +64,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Memory and loading: controls by format', () => {
-  it('GGUF: Keep model in memory, Memory map, On-disk tables (all Default), Unload when idle Never, Warm up on', async () => {
+  it('GGUF: Keep model in memory, Memory map, On-disk tables (all Default), cache types, Unload when idle Never, Warm up on', async () => {
     const sec = await renderPanel({ format: 'gguf', tableBytes: null })
     await within(sec).findByText('GGUF')
     expect(pressed('Keep model in memory')).toBe('Default')
     expect(pressed('Memory map')).toBe('Default')
     expect(pressed('On-disk tables')).toBe('Default')
+    expect((screen.getByLabelText('K cache type') as HTMLSelectElement).value).toBe('')
+    expect((screen.getByLabelText('V cache type') as HTMLSelectElement).value).toBe('')
+    expect(pressed('Flash Attention')).toBe('Default')
     expect((screen.getByLabelText('Unload when idle') as HTMLSelectElement).value).toBe('')
     expect(screen.getByRole('switch', { name: 'Warm up after loading' }).getAttribute('aria-checked')).toBe('true')
     expect(within(sec).queryByText('Recommended for this model')).toBeNull()
@@ -81,6 +84,9 @@ describe('Memory and loading: controls by format', () => {
     expect(screen.queryByRole('group', { name: 'Keep model in memory' })).toBeNull()
     expect(screen.queryByRole('group', { name: 'Memory map' })).toBeNull()
     expect(screen.queryByRole('group', { name: 'On-disk tables' })).toBeNull()
+    expect(screen.queryByLabelText('K cache type')).toBeNull()
+    expect(screen.queryByLabelText('V cache type')).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Flash Attention' })).toBeNull()
     expect(screen.getByLabelText('Unload when idle')).toBeTruthy()
     expect(within(sec).getByText(/apply to GGUF models only/)).toBeTruthy()
   })
@@ -90,6 +96,35 @@ describe('Memory and loading: controls by format', () => {
     await waitFor(() => expect(pressed('Keep model in memory')).toBe('Off'))
     expect(pressed('Memory map')).toBe('Default')
     expect((screen.getByLabelText('Unload when idle') as HTMLSelectElement).value).toBe('900')
+  })
+
+  // specs/lms-load-controls.md 5, "KV cache": an 8-bit cache at a long context is what keeps a 6-bit build inside
+  // 64 GB, so the control has to reach the load config and be saved per model.
+  it('cache types: a saved q8_0 shows, and choosing one saves it and reloads', async () => {
+    await renderPanel({ format: 'gguf', tableBytes: null }, { lmsLoadSettings: { [KEY]: { cacheTypeK: 'q8_0' } } })
+    await waitFor(() => expect((screen.getByLabelText('K cache type') as HTMLSelectElement).value).toBe('q8_0'))
+    expect((screen.getByLabelText('V cache type') as HTMLSelectElement).value).toBe('')
+    await act(async () => { fireEvent.change(screen.getByLabelText('V cache type'), { target: { value: 'q8_0' } }) })
+    expect(within(screen.getByRole('contentinfo')).getByText('Unsaved load settings. Saving reloads the model.')).toBeTruthy()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and reload' })) })
+    await waitFor(() => expect(api.saveLmsModelSettings).toHaveBeenCalledWith(KEY, { cacheTypeK: 'q8_0', cacheTypeV: 'q8_0' }))
+    expect(api.reloadModel).toHaveBeenCalled()
+  })
+
+  // Without Flash Attention llama.cpp ignores a V cache type, so the switch that makes it work has to be reachable.
+  it('Flash Attention is a three-way load setting saved with the cache types', async () => {
+    await renderPanel({ format: 'gguf', tableBytes: null })
+    await act(async () => { fireEvent.click(within(screen.getByRole('group', { name: 'Flash Attention' })).getAllByRole('button')[1]) })
+    expect(pressed('Flash Attention')).toBe('On')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and reload' })) })
+    await waitFor(() => expect(api.saveLmsModelSettings).toHaveBeenCalledWith(KEY, { flashAttention: true }))
+    expect(api.reloadModel).toHaveBeenCalled()
+  })
+
+  it('a cache type saved elsewhere and not offered here still shows, and is not dropped', async () => {
+    await renderPanel({ format: 'gguf', tableBytes: null }, { lmsLoadSettings: { [KEY]: { cacheTypeK: 'iq4_nl' } } })
+    await waitFor(() => expect((screen.getByLabelText('K cache type') as HTMLSelectElement).value).toBe('iq4_nl'))
+    expect(screen.getByRole('option', { name: 'iq4_nl (saved)' })).toBeTruthy()
   })
 })
 
