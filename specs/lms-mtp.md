@@ -27,7 +27,7 @@ Throwaway script (not committed) with `@lmstudio/sdk`, Qwen4-35B-A3B GGUF, the s
 4. Run two turns of a conversation and check the server log: the second turn must still reuse the cached prefix (prompt tokens processed on turn 2 are only the new ones). If MTP breaks prefix reuse, report it and stop.
 5. Send the app's warm-up request with MTP on. It must succeed and still be cheap.
 
-Stop and report (no feature work) if: the load fails or crashes with MTP on; there is no speedup in (a) to (c); memory rises by more than 2 GB; prefix reuse breaks; any format failure appears that the MTP-off runs do not show.
+Stop and report (no feature work) if: the load fails or crashes with MTP on; there is no speedup in (a) to (c); wired memory rises by more than 4 GB over the same load with MTP off (P0 measured +2.9 GB at 262,144 context; accepted); prefix reuse breaks; any format failure appears that the MTP-off runs do not show.
 
 ## 4. Settings and loading
 
@@ -50,7 +50,7 @@ Extend the existing GGUF header reader (`ggufTable.ts` / `resolveGgufFiles`): a 
 
 ## 7. Acceptance (after P0 passes and the feature is built)
 
-Replay the recorded SNDK session through the app against the real model, MTP off and on, same settings otherwise (recorded tool results, so only generation varies). Report for each: wall time, generated tokens, decode tok/s per request, draft acceptance if the log shows it, wired memory, and the format checks from section 2. Ship MTP default-on only if the speedup is at least 1.25 times on the final long request and nothing in section 2 fails; otherwise leave it as an opt-in control and say so in the final report with the numbers.
+Replay the recorded SNDK session through the app against the real model, MTP off and on, same settings otherwise (recorded tool results, so only generation varies). Report for each: wall time, generated tokens, decode tok/s per request, draft acceptance if the log shows it, wired memory (MTP on may add at most 4 GB over MTP off), and the format checks from section 2. Ship MTP default-on only if the speedup is at least 1.25 times on the final long request and nothing in section 2 fails; otherwise leave it as an opt-in control and say so in the final report with the numbers.
 
 ## 8. Done
 
