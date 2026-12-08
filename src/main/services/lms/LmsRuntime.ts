@@ -9,7 +9,8 @@
  *   any more), starts or joins the load, and waits for the warm-up, so no chat request reaches LM Studio before the
  *   load ends and just-in-time loading never starts a second load.
  * - observe(): the poller's model list. Ignored while loading or warming; a failed load stays failed until a load
- *   succeeds or the model shows up loaded.
+ *   succeeds or the model shows up loaded. An unreachable server (null) is "not loaded", never a failed model: the
+ *   next load starts the server first (deps.startServer) — LM Studio can be running with its API server stopped.
  * A warm-up that fails or runs past WARM_UP_TIMEOUT_MS releases the queue.
  */
 import { EventEmitter } from 'events'
@@ -25,6 +26,8 @@ export interface LmsRuntimeDeps {
   ensureLoaded(req: LoadRequest): Promise<{ loaded: boolean }>
   /** One request built like a new chat's first to this model, max_tokens 1; ends when the signal aborts. */
   warmUp(signal: AbortSignal, modelKey: string): Promise<void>
+  /** Start LM Studio's API server if it is down; throws with a clear error when it cannot. */
+  startServer(): Promise<void>
 }
 
 type Result = { ok: boolean; error?: string }
@@ -53,7 +56,7 @@ export class LmsRuntime extends EventEmitter {
   observe(models: LmsApiModel[] | null): void {
     if (this.cycle || !this.isLms()) return
     const sel = this.deps.settings().modelId ?? null
-    if (models === null) return this.set({ phase: 'unknown', model: sel, progress: null })
+    models ??= []
     if (selectedIsLoaded(models, sel ?? undefined)) return this.set({ phase: 'loaded', model: sel, progress: null, error: null })
     if (this.state.phase === 'failed' && this.state.model === sel) return
     this.set({ phase: 'not-loaded', model: sel, progress: null, error: null })
@@ -92,7 +95,10 @@ export class LmsRuntime extends EventEmitter {
     started(modelKey)
     this.set({ phase: 'loading', model: modelKey, progress: 0, error: null, warmUp: s.lmsLoadSettings?.[modelKey]?.warmUp !== false })
     try {
-      const models = await this.deps.fetchModels().catch(() => [] as LmsApiModel[])
+      const models = await this.deps.fetchModels().catch(async () => {
+        await this.deps.startServer()
+        return this.deps.fetchModels()
+      })
       await this.deps.ensureLoaded({
         modelKey,
         contextLength: s.contextLength && s.contextLength > 0 ? s.contextLength : DEFAULT_CTX,

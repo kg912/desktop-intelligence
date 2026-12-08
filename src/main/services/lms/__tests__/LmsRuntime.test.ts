@@ -13,6 +13,7 @@ function deps(over: Partial<LmsRuntimeDeps> = {}) {
     fetchModels: async () => [model('sel', loaded), model('other', false)],
     ensureLoaded: vi.fn(async (r) => { d.loads++; r.onProgress?.(0.62); await new Promise((res) => setTimeout(res, 5)); loaded = true; return { loaded: true } }),
     warmUp: vi.fn(async () => { d.warmUps++ }),
+    startServer: vi.fn(async () => {}),
     ...over,
   }
   return d
@@ -27,6 +28,31 @@ describe('LmsRuntime', () => {
     expect(await rt.ensureReady()).toEqual({ ok: true })
     expect(phases).toEqual(['loading:0', 'loading:0.62', 'warming', 'loaded'])
     expect(d.ensureLoaded).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'sel', contextLength: 8192, gpuOffload: true, format: 'gguf' }))
+    expect(d.startServer).not.toHaveBeenCalled()
+  })
+
+  it('server unreachable: the load starts LM Studio\'s server first, then loads', async () => {
+    let up = false
+    const d = deps({
+      fetchModels: async () => { if (!up) throw new Error('fetch failed'); return [model('sel', false)] },
+      startServer: vi.fn(async () => { up = true }),
+    })
+    const rt = new LmsRuntime(d)
+    expect(await rt.ensureReady()).toEqual({ ok: true })
+    expect(d.startServer).toHaveBeenCalledTimes(1)
+    expect(d.ensureLoaded).toHaveBeenCalledWith(expect.objectContaining({ modelKey: 'sel', format: 'gguf' }))
+    expect(rt.getState().phase).toBe('loaded')
+  })
+
+  it('server unreachable and cannot be started: failed with the start error, nothing loaded', async () => {
+    const d = deps({
+      fetchModels: async () => { throw new Error('fetch failed') },
+      startServer: vi.fn(async () => { throw new Error('LM Studio\'s server is not running.') }),
+    })
+    const rt = new LmsRuntime(d)
+    expect(await rt.ensureReady()).toEqual({ ok: false, error: 'LM Studio\'s server is not running.' })
+    expect(d.ensureLoaded).not.toHaveBeenCalled()
+    expect(rt.getState()).toMatchObject({ phase: 'failed', error: 'LM Studio\'s server is not running.' })
   })
 
   it('already loaded: ensureReady sends nothing and loads nothing', async () => {
@@ -100,12 +126,12 @@ describe('LmsRuntime', () => {
     expect(await rt.ensureReady()).toEqual({ ok: true })
   })
 
-  it('readiness from polls: selected loaded, only another loaded, none, unreachable', () => {
+  it('readiness from polls: selected loaded, only another loaded, none, unreachable (not loaded, not failed)', () => {
     const rt = new LmsRuntime(deps())
     rt.observe([model('sel', true)]); expect(rt.getState().phase).toBe('loaded')
     rt.observe([model('sel', false), model('other', true)]); expect(rt.getState().phase).toBe('not-loaded')
     rt.observe([]); expect(rt.getState().phase).toBe('not-loaded')
-    rt.observe(null); expect(rt.getState().phase).toBe('unknown')
+    rt.observe(null); expect(rt.getState().phase).toBe('not-loaded')
   })
 
   it('another provider: ensureReady is a no-op', async () => {

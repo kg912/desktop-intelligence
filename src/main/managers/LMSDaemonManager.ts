@@ -137,6 +137,24 @@ export class LMSDaemonManager extends EventEmitter {
     }
   }
 
+  /**
+   * A load found LM Studio's API server unreachable (LM Studio can keep running with the server stopped): start it and
+   * wait for it. Throws, with the daemon in 'error', when it cannot.
+   */
+  async ensureServer(): Promise<void> {
+    if (await this.pingServer()) return
+    this.lmsBin ??= findLmsBinary()
+    if (!this.lmsBin) throw new Error('LM Studio\'s server is not running and the lms command was not found. Start the server in LM Studio.')
+    try {
+      await this.runServerStart()
+      await this.waitForServerUp()
+      this.transition('ready')
+    } catch (err) {
+      this.transition('error', err instanceof Error ? err.message : String(err))
+      throw err
+    }
+  }
+
   // ----------------------------------------------------------------
   // Internal lifecycle
   // ----------------------------------------------------------------

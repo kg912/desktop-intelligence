@@ -46,7 +46,7 @@ vi.mock('../../services/lms', () => ({
   }),
   fetchLmsModels: async () => [{ key: 'qwen3.6-35b-a3b', loaded_instances: h.reportedCtx === null ? [{ id: 'x', config: {} }] : [{ id: 'x', config: { context_length: h.reportedCtx } }] }],
   lmsModelInfo: async () => ({ format: null, tableBytes: null }),
-  setLmsWarmUp: () => {},
+  setLmsWarmUp: () => {}, setLmsServerStart: () => {},
 }))
 
 vi.mock('electron', () => ({

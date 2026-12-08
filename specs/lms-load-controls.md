@@ -67,7 +67,7 @@ Format and architecture come from `GET /api/v1/models`.
 
 ## 6. Readiness
 
-- For LM Studio, ready means the **selected** model has a loaded instance in `/api/v1/models`. Reachable but not loaded is a separate state, `loading` while a load runs, otherwise `not loaded` or `load failed` (with the error).
+- For LM Studio, ready means the **selected** model has a loaded instance in `/api/v1/models`. Reachable but not loaded is a separate state, `loading` while a load runs, otherwise `not loaded` or `load failed` (with the error). An unreachable API server is `not loaded`, never a failed model: LM Studio can keep running with its server stopped, so a load first starts the server (`lms server start`, `LMSDaemonManager.ensureServer`), and only a server that cannot be started fails the load.
 - The model info shown is the selected model's, never `models[0]`.
 - Sending while not loaded starts (or joins) the one load; no chat request is sent before it finishes, so just-in-time loading cannot start a second one. This covers idle unload.
 - MTPLX polling is unchanged.

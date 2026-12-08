@@ -29,7 +29,7 @@ vi.mock('../../services/lms', async () => {
       load: async () => { h.loads++; await new Promise<void>((r) => { h.releaseLoad = r }); return { ok: true } },
       ensureReady: async () => ({ ok: true }), observe: () => {}, getState: () => ({}),
     }),
-    fetchLmsModels: async () => [], lmsModelInfo: async () => ({ format: null, tableBytes: null }), setLmsWarmUp: () => {},
+    fetchLmsModels: async () => [], lmsModelInfo: async () => ({ format: null, tableBytes: null }), setLmsWarmUp: () => {}, setLmsServerStart: () => {},
   }
 })
 

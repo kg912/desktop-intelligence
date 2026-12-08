@@ -75,7 +75,7 @@ import { cloudModelState, daemonReady, definedOnly, sanitizeGenerationPatch, str
 import type { WebSearchSettingsPayload } from '../../shared/webSearch'
 import { readSettings, writeSettings } from '../services/SettingsStore'
 import { normalizeMtplxBaseUrl } from '../services/providerEndpoint'
-import { fetchLmsModels, lmsModelInfo, lmsRuntime, setLmsWarmUp } from '../services/lms'
+import { fetchLmsModels, lmsModelInfo, lmsRuntime, setLmsServerStart, setLmsWarmUp } from '../services/lms'
 import type { ThinkingMode } from '../../shared/types'
 import { findModel, sanitizeLmsLoadSettings, sanitizeModelLoadSettings } from '../../shared/lmsLoad'
 import { mcpServerManager } from '../services/McpServerManager'
@@ -275,6 +275,7 @@ export function registerIpcHandlers(webContents: () => WebContents | null): void
   // The poller's model list drives the state between loads; a finished load re-polls so the status follows at once.
   modelConnectionManager.on('models', (models) => lmsRuntime.observe(models))
   setLmsWarmUp((signal, modelKey) => chatService.warmUp(modelKey, lastThinkingMode, signal))
+  setLmsServerStart(() => lmsDaemonManager.ensureServer())
   lmsRuntime.on('state', (state) => {
     send(IPC_CHANNELS.LMS_LOAD_STATE_CHANGE, state)
     if (state.phase === 'loaded' || state.phase === 'failed') modelConnectionManager.pollNow().catch(() => { /* non-fatal */ })

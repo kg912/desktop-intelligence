@@ -9,7 +9,7 @@
 ## 0. HOW TO START A SESSION
 
 1. **Read this file.** It is the map.
-2. **Do not read `progress.md` end to end.** It is 645 lines / ~1.1 MB. Read the last
+2. **Do not read `progress.md` end to end.** It is ~650 lines. Read the last
    15 rows for current context, then grep it for your area:
    `grep -n "shell\|journal\|sidecar" progress.md | tail -20`.
 3. **Read the spec for your area** under `specs/` before changing it. The specs carry
@@ -124,7 +124,7 @@ offline). LM Studio is polled at `/api/v1/models` (`/v1/models` lists every down
 `services/lms/`: every load goes through `LmsRuntime` → `LMSModelLoader` (`@lmstudio/sdk`, lazy import), never `lms`.
 One load at a time; a matching loaded model is not touched. Per-model `lmsLoadSettings` (keep in memory, mmap, lazy,
 TTL, warm-up, KV cache, MTP (draft max 1); unset = LM Studio default). A send waits in `lms:ensureReady` (renderer: one queued message,
-`LmsLoadDock`). After a load a 1-token warm-up primes the KV cache (`ChatService.warmUp`); `/think`/`/no_think`
+`LmsLoadDock`); a down server is started first. After a load a 1-token warm-up primes the KV cache (`ChatService.warmUp`); `/think`/`/no_think`
 prefixes every user message so the prefix stays stable. `ggufTable.ts` reads the n-gram table size and MTP head from the GGUF header.
 
 **Never hardcode a model string.** Read from settings / `ModelStore`.
@@ -509,4 +509,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-08 | Version: 3.4.170 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-08 | Version: 3.4.171 | Maintained by: the agent — update this on every session*

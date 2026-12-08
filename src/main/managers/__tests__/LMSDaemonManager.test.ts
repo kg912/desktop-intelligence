@@ -80,3 +80,28 @@ describe('LMSDaemonManager — model, command and output', () => {
     expect(seen).toContain(0.62)
   })
 })
+
+describe('LMSDaemonManager.ensureServer — a load found the server unreachable', () => {
+  it('server down: runs lms server start, waits for it, ends ready', async () => {
+    mockAxiosGet.mockRejectedValueOnce(new Error('ECONNREFUSED')).mockResolvedValue({ status: 200 })
+    mockSpawn.mockImplementationOnce(() => child('Success! Server is now running on port 1234\n', 0))
+    const mgr = new LMSDaemonManager()
+    await mgr.ensureServer()
+    expect(mockSpawn).toHaveBeenCalledWith('/usr/local/bin/lms', ['server', 'start'], expect.anything())
+    expect(mgr.getState().phase).toBe('ready')
+  })
+
+  it('server up: runs nothing', async () => {
+    mockAxiosGet.mockResolvedValue({ status: 200 })
+    await new LMSDaemonManager().ensureServer()
+    expect(mockSpawn).not.toHaveBeenCalled()
+  })
+
+  it('server start fails: throws, and the daemon shows the error', async () => {
+    mockAxiosGet.mockRejectedValue(new Error('ECONNREFUSED'))
+    mockSpawn.mockImplementationOnce(() => child('Error: cannot start\n', 1))
+    const mgr = new LMSDaemonManager()
+    await expect(mgr.ensureServer()).rejects.toThrow(/lms server exited with code 1/)
+    expect(mgr.getState().phase).toBe('error')
+  })
+})

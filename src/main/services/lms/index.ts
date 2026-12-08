@@ -74,9 +74,14 @@ export const lmsModelLoader = new LMSModelLoader(lmsClient)
 let warmUpImpl: ((signal: AbortSignal, modelKey: string) => Promise<void>) | null = null
 export function setLmsWarmUp(fn: (signal: AbortSignal, modelKey: string) => Promise<void>): void { warmUpImpl = fn }
 
+/** Set by handlers.ts: LMSDaemonManager.ensureServer (it imports lmsRuntime, so it cannot be imported here). */
+let serverStartImpl: (() => Promise<void>) | null = null
+export function setLmsServerStart(fn: () => Promise<void>): void { serverStartImpl = fn }
+
 export const lmsRuntime = new LmsRuntime({
   settings: readSettings,
   fetchModels: () => fetchLmsModels(),
   ensureLoaded: (req) => lmsModelLoader.ensureLoaded(req),
   warmUp: (signal, modelKey) => (warmUpImpl ? warmUpImpl(signal, modelKey) : Promise.resolve()),
+  startServer: () => (serverStartImpl ? serverStartImpl() : Promise.reject(new Error('LM Studio is not reachable.'))),
 })

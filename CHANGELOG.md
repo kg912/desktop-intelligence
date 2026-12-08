@@ -4,6 +4,17 @@ All notable changes to Desktop Intelligence are documented here.
 
 ---
 
+## [3.4.171] — 2026-12-08
+
+LM Studio's API server stopped while LM Studio kept running, and the app reported a failed model.
+
+- Cause: quitting the app runs `lms unload --all` and `lms server stop` (`LMSDaemonManager.shutdown`), even when the
+  server was already running before the app started. LM Studio's log shows the app's quit at 22:30:21 on 2026-12-07
+  ("Server stopped."). Unchanged here.
+- Readiness: an unreachable server is now "not loaded", not a failed model. A send waits, and the load starts the server
+  first (`LMSDaemonManager.ensureServer`: `lms server start`, then wait until it answers). Only a server that cannot
+  be started fails the load, with that error.
+
 ## [3.4.170] — 2026-12-08
 
 Speculative decoding with the model's own draft head (MTP) in LM Studio's load settings (`specs/lms-mtp.md`).

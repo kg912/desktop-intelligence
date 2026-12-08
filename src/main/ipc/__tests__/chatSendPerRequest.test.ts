@@ -32,7 +32,7 @@ vi.mock('../../services/lms', async () => {
   const { EventEmitter } = await import('events')
   return {
     lmsRuntime: Object.assign(new EventEmitter(), { ensureReady: async () => ({ ok: true }), observe: () => {}, getState: () => ({}), load: async () => ({ ok: true }) }),
-    fetchLmsModels: async () => [], lmsModelInfo: async () => ({ format: null, tableBytes: null }), setLmsWarmUp: () => {},
+    fetchLmsModels: async () => [], lmsModelInfo: async () => ({ format: null, tableBytes: null }), setLmsWarmUp: () => {}, setLmsServerStart: () => {},
   }
 })
 vi.mock('../../services/ChatService', () => ({
