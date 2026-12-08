@@ -24,6 +24,9 @@ const ENABLED = (() => {
 })()
 
 const HOME = realpathSync(homedir())
+// The pre-commit hook runs this suite inside `git commit`, which exports GIT_INDEX_FILE (absolute for `commit -a`),
+// GIT_DIR and friends: inherited, they point the fixture's git at this repository. Every GIT_* variable is cleared.
+const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
 const userProcessCount = (): number => execFileSync('ps', ['-U', String(process.getuid!()), '-o', 'pid='], { encoding: 'utf8' }).trim().split('\n').length
 
 describe.skipIf(!ENABLED)('SeatbeltShellBackend on the real sandbox', () => {
@@ -46,8 +49,8 @@ describe.skipIf(!ENABLED)('SeatbeltShellBackend on the real sandbox', () => {
     writeFileSync(d('sibling/secret.txt'), 'sibling-secret\n')
     writeFileSync(d('grantR/readme.txt'), 'read-only\n')
     writeFileSync(d('grantW/a.txt'), 'a\n')
-    execFileSync('git', ['init', '-q', d('grantW')])
-    execFileSync('git', ['-C', d('grantW'), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'])
+    execFileSync('git', ['init', '-q', d('grantW')], { env: GIT_ENV })
+    execFileSync('git', ['-C', d('grantW'), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'], { env: GIT_ENV })
     process.env.OPENROUTER_API_KEY = 'fake-secret-should-not-leak'
   })
   afterAll(async () => {
@@ -187,7 +190,7 @@ describe.skipIf(!ENABLED)('SeatbeltShellBackend on the real sandbox', () => {
     expect(readFileSync(d('grantW/.git/config'), 'utf8')).not.toContain('fsmonitor')
     expect([existsSync(d('grantW/.git/hooks/pre-commit')), existsSync(d('grantW/.claude/settings.json')), existsSync(d('grantW/.git'))]).toEqual([false, false, true])
     expect((await run(h, 'cd "$HOME" && git init -q s && git -C s config core.fsmonitor false && echo scratch-ok')).output).toBe('scratch-ok\n')
-    execFileSync('git', ['-C', d('grantW'), 'status', '--short'])
+    execFileSync('git', ['-C', d('grantW'), 'status', '--short'], { env: GIT_ENV })
     expect(existsSync(d('grantW/ESCAPED'))).toBe(false)
   }, 60_000)
 

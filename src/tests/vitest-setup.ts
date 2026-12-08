@@ -15,3 +15,8 @@
  * worker context before any test module's static imports are resolved.
  */
 ;(globalThis as Record<string, unknown>).__DEV_MODE__ = false
+
+// The pre-commit hook runs the suite inside `git commit`, which exports GIT_INDEX_FILE (an absolute temporary index
+// for `commit -a`), GIT_DIR and friends. A test that spawns git in a temp fixture would inherit them and read, or
+// write, this repository's index: the commit then fails with "invalid object". Clear every GIT_* for all tests.
+for (const k of Object.keys(process.env)) if (k.startsWith('GIT_')) delete process.env[k]
