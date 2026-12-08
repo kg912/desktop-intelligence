@@ -225,19 +225,69 @@ Click ⚙️ in the sidebar to open the full-screen settings panel. Tabs: **Prov
 
 ![Settings → Provider with Qwen 4 35B loaded and the Memory and loading section](app_images/qwen_4_support.png)
 
-Load settings saved **per model** and applied every time the app loads that model. The app loads models through the LM Studio SDK (`@lmstudio/sdk`), one load at a time; a model already loaded with matching settings is left alone.
+Load settings are saved **per model** and applied every time the app loads that model. The app loads models through the LM Studio SDK (`@lmstudio/sdk`), one load at a time; a model already loaded with matching settings is left alone. *Default* on any row leaves LM Studio's own setting in place, so nothing changes for a model until you choose.
 
-- **Keep model in memory** (Default / On / Off) — locks the model into RAM. Turn it off for models with an on-disk lookup table.
-- **Memory map** (Default / On / Off) — reads the model file from disk as needed. Leave it on for on-disk tables.
-- **On-disk tables** (Default / On / Off) — reads eligible lookup tables from disk instead of RAM.
+These settings exist because of how Qwen 4 35B is built. The sections below explain the model first, then where each part lives in memory and on disk, then what each setting does and why it is there.
+
+##### What is inside a Qwen 4 35B file
+
+Qwen 4 35B-A3B (`qwen/qwen4-35b-a3b`) is three things in one GGUF file, and they behave very differently in memory.
+
+| Part | Size in a Q4_K_M file | What it does while generating |
+|---|---|---|
+| Main network: 40 layers, mostly mixture-of-experts | about 22 GB | Every token passes through it. Needed in memory at all times. |
+| N-gram lookup table | 13.1 GiB | Each token reads 16 small rows from it. Almost all of it sits unused at any moment. |
+| Draft head | about 0.56 GB | Idle unless Speculative decoding (MTP) is on. |
+
+Image input uses a separate projector file (`mmproj-…gguf`, about 0.9 GB) that sits next to the model; it is not part of these numbers. The whole GGUF is about 36 GB at Q4_K_M and about 52 GB at Q6_K. The table's size changes with the quantisation, so the app reads it from your file instead of assuming a number.
+
+**The main network (the "35B-A3B").** Each mixture-of-experts layer has 256 experts, and every token uses 8 of them plus one shared expert. That is why only about 3.8B of the 35B parameters do work for any one token, and why it generates quickly. But which experts are picked depends on the token, so over a few sentences nearly all of them get used. All of this part has to stay in memory. The layers are also a hybrid: 30 of the 40 are recurrent layers (Gated DeltaNet) that keep a fixed-size state, and only every fourth layer, 10 in all, is full attention with a sparse index. Only those 10 layers grow a KV cache as the conversation gets longer, which is what makes a 262K-token context affordable.
+
+**The n-gram lookup table.** On top of the network the model carries a table of about 20.5B parameters, made of 16 heads of about 10 million rows, each row 128 values. For every token the model looks at the previous two and three tokens, uses them to pick 16 rows, and mixes those rows into the second layer. It works as a memory of common phrases. The table is counted in the model's roughly 56B total parameters, but it is used very differently from the experts: 16 tiny rows per token, chosen by a lookup, instead of a large share of the weights being touched over a response. That is the property that lets it live on disk.
+
+**The draft head.** One extra block in the same file (`nextn_predict_layers` 1) that guesses the next token ahead of the main network, so the main network can check several tokens in one step. LM Studio loads it and ignores it unless Speculative decoding (MTP) is turned on.
+
+##### Where each part lives: memory and storage
+
+Apple Silicon has one pool of unified memory shared by the CPU and GPU. Two kinds of use matter here:
+
+- **Wired memory** is pinned. macOS cannot compress it, swap it or take it back, so it is what actually limits what else you can run.
+- **File-backed (memory-mapped) memory** is a view of the model file on the SSD. macOS reads in the pages that are touched and keeps recently used ones while memory is free. When memory is needed, it can drop them, because they can always be read again from the SSD.
+
+LM Studio's default *Keep model in memory* pins the model file into wired memory, and the table is inside that file. The result is that the whole 36 GB file is pinned, table included, even though the table is the one part that does not need to be there. With the lock off and memory map on, the weights are mapped from the file, and the table is read from the file as rows are needed.
+
+Why the default pulls the table in is our reading of llama.cpp's source, not something we have observed directly: the lock covers one continuous stretch of the file from its start up to the last weight it locks, and the table sits near the start of the file, so locking the weights that follow also locks the table. What we did measure is the effect, at a 262K context with full GPU offload:
+
+| Build | Keep model in memory | Wired memory after load |
+|---|---|---|
+| Q4_K_M | On | 49.5 GB |
+| Q4_K_M | Off, memory map On | 35.1 GB, about 14 GB less |
+| Q6_K | Off, memory map On | 41.3–42.1 GB |
+| Q6_K | Off, memory map On, MTP On | 43.7–44.1 GB |
+
+- **Disk.** The full file has to be on disk, and the table is read from it while the model generates, so keep it on the internal SSD. With the table on disk we measured about 55–60 tokens per second at a 262K context (Q6_K). We did not measure the same model with the table pinned in RAM, so we cannot say how much, if anything, the disk reads cost.
+- **KV cache.** It is not part of the file. It is set aside when the model loads, for the context length you chose, and it grows with that length. From the file's header (10 attention layers, 2 key-value heads, 256 values per head) we estimate about 5 GB at a 262K context at default precision. This is an estimate; the app does not measure it separately.
+- **Draft context.** Turning MTP on adds about 2.4 GB of wired memory in our runs. That is the working memory for the draft step, not a second model.
+
+##### The settings, and why each exists
+
+- **Keep model in memory** (Default / On / Off) — pins the model into RAM. *Off* is the setting that keeps an on-disk lookup table out of wired memory (see above). Leave it on for models without such a table if you want the whole model pinned.
+- **Memory map** (Default / On / Off) — reads the model file from disk as needed instead of copying it into memory first. Leave it on: it is what lets the table, and the weights, be read from the file.
+- **On-disk tables** (Default / On / Off) — llama.cpp can read certain large lookup tables a row at a time. Default reads a flagged table that is larger than 4 GiB this way. *On* applies it to any flagged table, and *Off* loads the table into RAM. Only tensors the model's own loader flags are eligible; Qwen 4's table is one.
+- **K cache type** and **V cache type** (Default / 8-bit / 4-bit) — the precision of the attention cache. With only 10 attention layers the saving is smaller than on a model that attends in every layer: from the estimate above, roughly 2.5 GB at 8-bit and 3.5 GB at 4-bit at a 262K context. We have not measured how they affect answer quality, so test them on your own work before keeping them.
+- **Flash Attention** (Default / On / Off) — needed for a V cache type below Default to take effect. Leave on Default unless a load fails with it on.
+- **Speculative decoding (MTP)** (Default / On / Off) and **Draft tokens** (1 to 3) — uses the model's own draft head to generate several tokens per step. The main network checks every drafted token, so it speeds up generation without changing what the model may say. Measured on Qwen 4 35B Q6_K by replaying a recorded 7-request session, three rounds each: 1.17× to 1.24× faster per request with 1 draft token, at about 2.4 GB more wired memory and about 8% slower prompt processing. More draft tokens ran slower (with 3, short and long-context outputs were slower than with MTP off). That is why the default is 1 and why the setting is off unless you choose it. These numbers are from one model on one machine.
 - **Unload when idle** — Never, after 15 minutes or after 1 hour. The model loads again the next time you send.
-- **Warm up after loading** — after each load, a one-token request reads the system prompt and tools in advance, so the first message starts sooner.
-- *Default* leaves LM Studio's own setting in place. The first three apply to GGUF models only; MLX models show just the last two.
-- **Recommended for this model** — the app reads the GGUF file's header. When a model carries a lookup table larger than 4 GiB, a card says so and **Apply** fills in Keep model in memory **Off** and Memory map **On** (nothing is saved until you press Save).
+- **Warm up after loading** — after each load, a one-token request reads the system prompt and tools in advance. Reading them took about 2 seconds with a short prompt and about 12 seconds with a large system prompt and tool list; the warm-up moves that work before your first message.
+- *Default* leaves LM Studio's own setting in place. Keep model in memory, Memory map, On-disk tables, the cache types, Flash Attention and MTP apply to GGUF models only; MLX models show just Unload when idle and Warm up.
 
-**Why Qwen 4 35B needs this.** Besides its ~35B-parameter MoE transformer, Qwen 4 35B-A3B carries a ~20.5B-parameter Per-Layer N-gram Embedding (PLE) table at layer 2 (GGUF tensor `per_layer_token_embd.weight`). Each token reads only 16 of its rows, looked up from the last two and three tokens, so the table does not need to sit in RAM: read from the memory-mapped file, only the rows in use are paged in. LM Studio's default *Keep model in memory* locks the whole file, table included, into RAM.
+<!-- Screenshot to add here: the Memory and loading section with the "Recommended for this model" card, showing the 13.1 GiB table. -->
 
-For **Qwen 4 35B** (`qwen/qwen4-35b-a3b`) the card reports a 13.1 GiB table. Measured through the app at a 262K context with full GPU offload: Keep model in memory **On** — 49.5 GB wired; **Off** — 35.1 GB wired, about 14 GB less.
+**Recommendations come from the file.** The app reads the GGUF header, never the model's name. When a file has a lookup table larger than 4 GiB, a card says so and **Apply** fills in Keep model in memory **Off** and Memory map **On**. When it has a draft head (`nextn_predict_layers` above 0 and at least one `nextn` tensor), a card suggests trying MTP with 1 draft token and does not claim a speedup. Apply only fills the form; nothing is saved until you press Save. A model without these, an MLX build, or a file the app cannot read shows no card.
+
+##### Qwen 4 35B as an MLX build
+
+We recommend the GGUF. The MLX 6-bit build we inspected (`lmstudio-community/Qwen4-35B-A3B-MLX-6bit`) is 46.0 GB, and its 16.6 GB lookup table is stored as 128 ordinary shards inside the weights, with no setting that keeps it on disk (`ple_storage` is not set). It has no draft head either. LM Studio's memory guardrail counted the whole 46 GB and refused to load it on a 64 GB Mac. The load settings above do not apply to MLX models, so the app cannot change that; whether an MLX build keeps its table on disk depends on how that build was made.
 
 Changing the model, context length, GPU offload or a load setting shows **Save and reload**; everything else saves instantly. All chat history is preserved.
 

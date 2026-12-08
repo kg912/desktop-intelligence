@@ -149,7 +149,7 @@ On first launch, choose any model you have downloaded in LM Studio and set an in
 
 ![Settings → Provider with Qwen 4 35B loaded and the Memory and loading section](app_images/qwen_4_support.png)
 
-Settings → Provider has a **Memory and loading** section for LM Studio models, saved per model: Keep model in memory, Memory map and On-disk tables (GGUF only), Unload when idle, and Warm up after loading. The app reads the model file and recommends settings: for Qwen 4 35B it finds a 13.1 GiB lookup table, and turning Keep model in memory off takes the model from 49.5 GB to 35.1 GB wired at a 262K context. A message sent while the model loads waits for it, and the status pill shows Loading, Warming up, Loaded, Not loaded or Load failed.
+Settings → Provider has a **Memory and loading** section for LM Studio models, saved per model. Qwen 4 35B is the reason: its GGUF file contains a lookup table of about 14 GB that is meant to be read from disk, and LM Studio's default settings pin it into RAM. With Keep model in memory off, the model took 35.1 GB of wired memory instead of 49.5 GB at a 262K context. The same section controls the attention cache, speculative decoding with the model's own draft head, and warm-up. A message sent while the model loads waits for it, and the status pill shows Loading, Warming up, Loaded, Not loaded or Load failed. [What is in the file, where it lives in memory, and why each setting exists](FEATURES.md#memory-and-loading-lm-studio).
 
 RAM note: models of 35B or larger require 48 GB of unified memory or more. Loading a 35B model at 128K context can use 40 to 55 GB of RAM, which will compress other applications. On 32 GB machines, stay with 7B to 14B parameter models.
 
