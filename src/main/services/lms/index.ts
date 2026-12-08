@@ -12,7 +12,7 @@ import { findModel, formatOf, type LmsApiModel } from '../../../shared/lmsLoad'
 import type { LmsModelInfo } from '../../../shared/types'
 import { LMSModelLoader, type LmsClientLike } from './LMSModelLoader'
 import { LmsRuntime } from './LmsRuntime'
-import { ggufTableBytes, recommendTableBytes, resolveGgufFiles } from './ggufTable'
+import { ggufHasMtpHead, ggufTableBytes, recommendTableBytes, resolveGgufFiles } from './ggufTable'
 
 type SdkClient = LmsClientLike & {
   system: { listDownloadedModels(): Promise<Array<{ modelKey: string; path: string; selectedVariant?: string }>> }
@@ -52,7 +52,8 @@ function lmsRoots(): { downloads: string; hub: string } {
   return { downloads, hub: join(home, 'hub') }
 }
 
-/** The model's format, and the recommendation: the on-disk table size when above the threshold (else null). */
+/** The model's format and the file-based recommendations: the on-disk table size when above the threshold (else null),
+ * and whether the file carries a draft (MTP) head. Both from the GGUF header, read once and cached. */
 export async function lmsModelInfo(modelKey: string): Promise<LmsModelInfo> {
   const m = findModel(await fetchLmsModels().catch(() => []), modelKey)
   const format = formatOf(m)
@@ -61,7 +62,7 @@ export async function lmsModelInfo(modelKey: string): Promise<LmsModelInfo> {
     const dl = (await (await lmsClient()).system.listDownloadedModels()).find((d) => d.modelKey === m.key)
     if (!dl) return { format, tableBytes: null }
     const files = await resolveGgufFiles({ path: dl.path, selectedVariant: dl.selectedVariant }, lmsRoots())
-    return { format, tableBytes: recommendTableBytes(await ggufTableBytes(files)) }
+    return { format, tableBytes: recommendTableBytes(await ggufTableBytes(files)), mtpHead: await ggufHasMtpHead(files) }
   } catch {
     return { format, tableBytes: null }
   }

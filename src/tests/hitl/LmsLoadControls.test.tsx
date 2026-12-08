@@ -42,7 +42,7 @@ const api = {
 
 const state = (phase: LmsLoadState['phase'], over: Partial<LmsLoadState> = {}): LmsLoadState => ({ phase, model: KEY, progress: null, error: null, ...over })
 
-async function renderPanel(info: { format: 'gguf' | 'mlx' | null; tableBytes: number | null }, cfg: Record<string, unknown> = {}) {
+async function renderPanel(info: { format: 'gguf' | 'mlx' | null; tableBytes: number | null; mtpHead?: boolean }, cfg: Record<string, unknown> = {}) {
   api.getModelConfig.mockResolvedValue({ ...GOLDEN_MODEL_CONFIG, modelId: KEY, ...cfg })
   api.getLmsModelInfo.mockResolvedValue(info)
   render(<ModelStoreProvider><ProviderSettingsPanel /></ModelStoreProvider>)
@@ -159,6 +159,70 @@ describe('recommendation from the file', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save settings' })) })
     await waitFor(() => expect(api.saveLmsModelSettings).toHaveBeenCalledWith(KEY, { warmUp: false }))
     expect(api.reloadModel).not.toHaveBeenCalled()
+  })
+})
+
+// specs/lms-mtp.md 4 and 5: speculative decoding with the model's own draft head; off by default.
+describe('Speculative decoding (MTP)', () => {
+  const MTP_TEXT = 'This file includes a draft head. Try Speculative decoding (MTP) with 1 draft token and compare.'
+
+  it('GGUF: the row at Default, no Draft tokens row; MLX: no row at all', async () => {
+    await renderPanel({ format: 'gguf', tableBytes: null })
+    await waitFor(() => expect(pressed('Speculative decoding (MTP)')).toBe('Default'))
+    expect(screen.queryByLabelText('Draft tokens')).toBeNull()
+    cleanup()
+    const sec = await renderPanel({ format: 'mlx', tableBytes: null, mtpHead: true })
+    await within(sec).findByText('MLX')
+    expect(screen.queryByRole('group', { name: 'Speculative decoding (MTP)' })).toBeNull()
+    expect(screen.queryByLabelText('Draft tokens')).toBeNull()
+    expect(within(sec).queryByText(MTP_TEXT)).toBeNull()
+  })
+
+  it('On shows Draft tokens 1 to 3 at 1 with its note; Save and reload saves On and reloads', async () => {
+    await renderPanel({ format: 'gguf', tableBytes: null })
+    await act(async () => { fireEvent.click(within(await screen.findByRole('group', { name: 'Speculative decoding (MTP)' })).getAllByRole('button')[1]) })
+    const sel = screen.getByLabelText('Draft tokens') as HTMLSelectElement
+    expect(sel.value).toBe('1')
+    expect([...sel.options].map((o) => o.value)).toEqual(['1', '2', '3'])
+    expect(screen.getByText('More draft tokens ran slower in testing. 1 was measured on Qwen 4 35B only.')).toBeTruthy()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and reload' })) })
+    await waitFor(() => expect(api.saveLmsModelSettings).toHaveBeenCalledWith(KEY, { speculativeMtp: true }))
+    expect(api.reloadModel).toHaveBeenCalled()
+  })
+
+  it('a chosen draft count is saved; Off hides the row', async () => {
+    await renderPanel({ format: 'gguf', tableBytes: null }, { lmsLoadSettings: { [KEY]: { speculativeMtp: true, draftMaxTokens: 3 } } })
+    await waitFor(() => expect(pressed('Speculative decoding (MTP)')).toBe('On'))
+    expect((screen.getByLabelText('Draft tokens') as HTMLSelectElement).value).toBe('3')
+    await act(async () => { fireEvent.change(screen.getByLabelText('Draft tokens'), { target: { value: '2' } }) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and reload' })) })
+    await waitFor(() => expect(api.saveLmsModelSettings).toHaveBeenCalledWith(KEY, { speculativeMtp: true, draftMaxTokens: 2 }))
+    await act(async () => { fireEvent.click(within(screen.getByRole('group', { name: 'Speculative decoding (MTP)' })).getAllByRole('button')[2]) })
+    expect(screen.queryByLabelText('Draft tokens')).toBeNull()
+  })
+
+  it('a file with a draft head: the suggestion claims no speedup; Apply fills On and 1 draft token without saving', async () => {
+    const sec = await renderPanel({ format: 'gguf', tableBytes: null, mtpHead: true })
+    const text = await within(sec).findByText(MTP_TEXT)
+    expect(text.closest('.ps-rec')!.textContent).not.toMatch(/faster|speed|recommended/i)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Apply draft head suggestion' })) })
+    expect(pressed('Speculative decoding (MTP)')).toBe('On')
+    expect((screen.getByLabelText('Draft tokens') as HTMLSelectElement).value).toBe('1')
+    expect(within(sec).queryByText(MTP_TEXT)).toBeNull()
+    expect(api.saveLmsModelSettings).not.toHaveBeenCalled()
+    expect(within(screen.getByRole('contentinfo')).getByText('Unsaved load settings. Saving reloads the model.')).toBeTruthy()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and reload' })) })
+    await waitFor(() => expect(api.saveLmsModelSettings).toHaveBeenCalledWith(KEY, { speculativeMtp: true, draftMaxTokens: 1 }))
+  })
+
+  it('no draft head in the file, or already On with 1 draft token: no suggestion', async () => {
+    let sec = await renderPanel({ format: 'gguf', tableBytes: null, mtpHead: false })
+    await within(sec).findByText('GGUF')
+    expect(within(sec).queryByText(MTP_TEXT)).toBeNull()
+    cleanup()
+    sec = await renderPanel({ format: 'gguf', tableBytes: null, mtpHead: true }, { lmsLoadSettings: { [KEY]: { speculativeMtp: true } } })
+    await waitFor(() => expect(pressed('Speculative decoding (MTP)')).toBe('On'))
+    expect(within(sec).queryByText(MTP_TEXT)).toBeNull()
   })
 })
 

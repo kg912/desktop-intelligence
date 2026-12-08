@@ -17,7 +17,7 @@ import { runProviderSave } from '../../lib/providerSave'
 import { AGENT_ROUNDS_MAX, AGENT_ROUNDS_MIN, agentRoundLimit, agentSpendCap } from '../../../../shared/agentLimits'
 import { useProviderDaemon } from '../../hooks/useProviderDaemon'
 import { useLmsLoadState } from '../../hooks/useLmsLoad'
-import { CACHE_TYPE_CHOICES, LMS_FORM_KEYS, PILL_LABEL, TTL_CHOICES, cacheTypeRatio, fmtGiB, lmsFormFields, lmsSettingsFromForm, type LmsLoadSettingsMap, type LmsModelFormat } from '../../../../shared/lmsLoad'
+import { CACHE_TYPE_CHOICES, DEFAULT_DRAFT_TOKENS, DRAFT_TOKEN_CHOICES, LMS_FORM_KEYS, PILL_LABEL, TTL_CHOICES, cacheTypeRatio, fmtGiB, lmsFormFields, lmsSettingsFromForm, type LmsLoadSettingsMap, type LmsModelFormat } from '../../../../shared/lmsLoad'
 import { useModelStore } from '../../store/ModelStore'
 import './providerSettings.css'
 
@@ -239,7 +239,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
   const lmsLoad = useLmsLoadState()
   /** Saved LM Studio load settings per model key; the form holds the selected model's (lms* fields). */
   const [lmsMap, setLmsMap] = useState<LmsLoadSettingsMap>({})
-  const [lmsInfo, setLmsInfo] = useState<{ model: string; format: LmsModelFormat | null; tableBytes: number | null } | null>(null)
+  const [lmsInfo, setLmsInfo] = useState<{ model: string; format: LmsModelFormat | null; tableBytes: number | null; mtpHead?: boolean } | null>(null)
   const mtplx = useProviderDaemon(active, 'mtplx')
 
   // ── Load ────────────────────────────────────────────────────────────────
@@ -592,6 +592,8 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
     const mlx = info?.format === 'mlx'
     const off = !!busy
     const applied = form.lmsKeepInMemory === false && form.lmsMmap !== false
+    // specs/lms-mtp.md 5: a suggestion to try, from the file's header only; it never claims a speedup.
+    const mtpTried = form.lmsSpeculativeMtp === true && (form.lmsDraftMaxTokens ?? DEFAULT_DRAFT_TOKENS) === DEFAULT_DRAFT_TOKENS
     const ttlKnown = TTL_CHOICES.some((c) => c.seconds === form.lmsTtlSeconds)
     const row = (title: string, hint: string, control: ReactNode) => (
       <div className="ps-row ps-mrow"><div><div className="ps-t">{title}</div><p className="ps-hint">{hint}</p></div>{control}</div>
@@ -604,6 +606,12 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
             <div className="ps-rec ps-row">
               <div><div className="ps-t">Recommended for this model</div><p className="ps-hint">Its file has a {fmtGiB(info.tableBytes)} lookup table that can stay on disk. Turn Keep model in memory off and leave Memory map on.</p></div>
               <button type="button" className="ps-b" aria-label="Apply recommended" disabled={off} onClick={() => set({ lmsKeepInMemory: false, lmsMmap: true })}>Apply</button>
+            </div>
+          )}
+          {!mlx && info?.mtpHead && !mtpTried && (
+            <div className="ps-rec ps-row">
+              <div><div className="ps-t">Draft head</div><p className="ps-hint">This file includes a draft head. Try Speculative decoding (MTP) with 1 draft token and compare.</p></div>
+              <button type="button" className="ps-b" aria-label="Apply draft head suggestion" disabled={off} onClick={() => set({ lmsSpeculativeMtp: true, lmsDraftMaxTokens: DEFAULT_DRAFT_TOKENS })}>Apply</button>
             </div>
           )}
           {!mlx && row('Keep model in memory', 'Locks the model into RAM. Turn off for models with an on-disk table, such as one with an n-gram table. On can pull the whole file into RAM.',
@@ -626,6 +634,13 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
             </select>)}
           {!mlx && row('Flash Attention', 'Required for a V cache type below Default. Leave on Default unless a load fails with it on.',
             <TriSeg label="Flash Attention" value={form.lmsFlashAttention} on={true} off={false} disabled={off} onChange={(v) => set({ lmsFlashAttention: v })} />)}
+          {!mlx && row('Speculative decoding (MTP)', 'Uses the model\'s own draft head to generate several tokens per step. Faster when the guesses are right. Needs a model that includes the head. Applies when the model is reloaded.',
+            <TriSeg label="Speculative decoding (MTP)" value={form.lmsSpeculativeMtp} on={true} off={false} disabled={off} onChange={(v) => set({ lmsSpeculativeMtp: v })} />)}
+          {!mlx && form.lmsSpeculativeMtp === true && row('Draft tokens', 'More draft tokens ran slower in testing. 1 was measured on Qwen 4 35B only.',
+            <select aria-label="Draft tokens" className="ps-field ps-sel" disabled={off} value={String(form.lmsDraftMaxTokens ?? DEFAULT_DRAFT_TOKENS)}
+              onChange={(e) => set({ lmsDraftMaxTokens: Number(e.target.value) })}>
+              {DRAFT_TOKEN_CHOICES.map((n) => <option key={n} value={String(n)}>{n}</option>)}
+            </select>)}
           {row('Unload when idle', 'The model is loaded again the next time you need it.',
             <select aria-label="Unload when idle" className="ps-field ps-sel" disabled={off} value={form.lmsTtlSeconds ?? ''}
               onChange={(e) => set({ lmsTtlSeconds: e.target.value === '' ? undefined : Number(e.target.value) })}>
@@ -634,7 +649,7 @@ export function ProviderSettingsPanel({ onReloadingChange }: ProviderSettingsPan
             </select>)}
           {row('Warm up after loading', 'Reads the system prompt and tools in advance, so your first message starts sooner.',
             <Switch label="Warm up after loading" checked={form.lmsWarmUp !== false} disabled={off} onChange={() => set({ lmsWarmUp: form.lmsWarmUp === false ? undefined : false })} />)}
-          {mlx && <p className="ps-hint">Keep model in memory, Memory map, On-disk tables and the cache types apply to GGUF models only. Where an MLX build keeps its n-gram table depends on how the build was made.</p>}
+          {mlx && <p className="ps-hint">Keep model in memory, Memory map, On-disk tables, the cache types and speculative decoding apply to GGUF models only. Where an MLX build keeps its n-gram table depends on how the build was made.</p>}
           <p className="ps-hint">Saved for this model only. “Default” leaves LM Studio’s own setting in place.</p>
         </div>
       </section>

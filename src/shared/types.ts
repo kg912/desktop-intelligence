@@ -1441,6 +1441,8 @@ export interface LmsModelInfo {
   format:     LmsModelFormat | null
   /** Size of the on-disk lookup table when it is above the recommendation threshold, else null. */
   tableBytes: number | null
+  /** The file carries a draft (MTP) head (specs/lms-mtp.md 5). Absent or false: no suggestion. */
+  mtpHead?:   boolean
 }
 
 export interface ReloadModelPayload {

@@ -123,9 +123,9 @@ offline). LM Studio is polled at `/api/v1/models` (`/v1/models` lists every down
 
 `services/lms/`: every load goes through `LmsRuntime` → `LMSModelLoader` (`@lmstudio/sdk`, lazy import), never `lms`.
 One load at a time; a matching loaded model is not touched. Per-model `lmsLoadSettings` (keep in memory, mmap, lazy,
-TTL, warm-up; unset = LM Studio default). A send waits in `lms:ensureReady` (renderer: one queued message,
+TTL, warm-up, KV cache, MTP (draft max 1); unset = LM Studio default). A send waits in `lms:ensureReady` (renderer: one queued message,
 `LmsLoadDock`). After a load a 1-token warm-up primes the KV cache (`ChatService.warmUp`); `/think`/`/no_think`
-prefixes every user message so the prefix stays stable. `ggufTable.ts` reads the n-gram table size from the GGUF header.
+prefixes every user message so the prefix stays stable. `ggufTable.ts` reads the n-gram table size and MTP head from the GGUF header.
 
 **Never hardcode a model string.** Read from settings / `ModelStore`.
 
@@ -509,4 +509,4 @@ specs/                 specs + specs/research (decisions live here)
 
 ---
 
-*Last updated: 2026-12-06 | Version: 3.4.167 | Maintained by: the agent — update this on every session*
+*Last updated: 2026-12-08 | Version: 3.4.170 | Maintained by: the agent — update this on every session*

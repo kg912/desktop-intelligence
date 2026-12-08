@@ -45,6 +45,9 @@ export const FIELD_CLASS = {
   lmsCacheTypeV: 'reload',
   // A V cache type is ignored by llama.cpp unless Flash Attention is on, and it is a load argument of its own.
   lmsFlashAttention: 'reload',
+  // specs/lms-mtp.md 4: buildLoadConfig sends them as speculativeDraftMtp / speculativeDraftMaxTokens.
+  lmsSpeculativeMtp: 'reload',
+  lmsDraftMaxTokens: 'reload',
   lmsTtlSeconds: 'reload',
   lmsWarmUp: 'instant',
 } as const satisfies Record<string, FieldClass>

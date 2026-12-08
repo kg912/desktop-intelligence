@@ -91,3 +91,61 @@ describe('readiness: the selected model has a loaded instance', () => {
   })
   it('the model info is the selected one, never models[0]', () => expect(findModel([m('first', true), m('sel', true)], 'sel')?.key).toBe('sel'))
 })
+
+// specs/lms-mtp.md 4 and 6: speculative decoding with the model's own draft head.
+describe('MTP: buildLoadConfig', () => {
+  const cfg = (settings: Record<string, unknown>, format: 'gguf' | 'mlx' | null = 'gguf') =>
+    buildLoadConfig({ contextLength: 262144, gpuOffload: false, format, settings })
+
+  it('unset: no speculative field is sent', () => {
+    expect(cfg({})).toEqual({ contextLength: 262144 })
+  })
+  it('On with no draft tokens saved: max 1 is always sent (LM Studio default 3 measured slower)', () => {
+    expect(cfg({ speculativeMtp: true })).toEqual({ contextLength: 262144, speculativeDraftMtp: true, speculativeDraftMaxTokens: 1 })
+  })
+  it('On with draft tokens saved: that value', () => {
+    expect(cfg({ speculativeMtp: true, draftMaxTokens: 3 })).toEqual({ contextLength: 262144, speculativeDraftMtp: true, speculativeDraftMaxTokens: 3 })
+  })
+  it('Off: MTP false and no draft field, even with draft tokens saved', () => {
+    expect(cfg({ speculativeMtp: false, draftMaxTokens: 2 })).toEqual({ contextLength: 262144, speculativeDraftMtp: false })
+  })
+  it('draft tokens without MTP set: nothing sent', () => {
+    expect(cfg({ draftMaxTokens: 2 })).toEqual({ contextLength: 262144 })
+  })
+  it('MLX or an unknown format with stale MTP fields saved: none sent', () => {
+    expect(cfg({ speculativeMtp: true, draftMaxTokens: 2 }, 'mlx')).toEqual({ contextLength: 262144 })
+    expect(cfg({ speculativeMtp: true, draftMaxTokens: 2 }, null)).toEqual({ contextLength: 262144 })
+  })
+  it('min tokens and minimum continue probability are never sent, whatever is saved', () => {
+    const c = cfg({ speculativeMtp: true, speculativeDraftMinTokens: 2, speculativeDraftMinContinueProbability: 0.6, minTokens: 2 })
+    expect(Object.keys(c).filter((k) => /MinTokens|MinContinue/.test(k))).toEqual([])
+  })
+  it('loadConfigMatches compares the new fields', () => {
+    const wanted = cfg({ speculativeMtp: true })
+    const loaded = { contextLength: 262144, speculativeDraftMtp: true, speculativeDraftMaxTokens: 1, speculativeDraftMinTokens: 0 }
+    expect(loadConfigMatches(wanted, undefined, { config: loaded, ttlSeconds: null })).toBe(true)
+    expect(loadConfigMatches(wanted, undefined, { config: { ...loaded, speculativeDraftMaxTokens: 3 }, ttlSeconds: null })).toBe(false)
+    expect(loadConfigMatches(wanted, undefined, { config: { ...loaded, speculativeDraftMtp: false }, ttlSeconds: null })).toBe(false)
+    expect(loadConfigMatches(cfg({ speculativeMtp: false }), undefined, { config: loaded, ttlSeconds: null })).toBe(false)
+  })
+})
+
+describe('MTP: sanitizer (trust boundary)', () => {
+  it('speculativeMtp: a boolean only', () => {
+    expect(sanitizeModelLoadSettings({ speculativeMtp: true })).toEqual({ speculativeMtp: true })
+    expect(sanitizeModelLoadSettings({ speculativeMtp: false })).toEqual({ speculativeMtp: false })
+    expect(sanitizeModelLoadSettings({ speculativeMtp: 'true' })).toEqual({})
+    expect(sanitizeModelLoadSettings({ speculativeMtp: 1 })).toEqual({})
+  })
+  it('draftMaxTokens: an integer 1 to 3 only', () => {
+    for (const n of [1, 2, 3]) expect(sanitizeModelLoadSettings({ draftMaxTokens: n })).toEqual({ draftMaxTokens: n })
+    for (const bad of [0, 4, 8, -1, 1.5, '2', null, true, NaN, Infinity]) expect(sanitizeModelLoadSettings({ draftMaxTokens: bad })).toEqual({})
+  })
+  it('min tokens and minimum probability are dropped', () => {
+    expect(sanitizeModelLoadSettings({ speculativeDraftMinTokens: 1, speculativeDraftMinContinueProbability: 0.6, minTokens: 1, minContinueProbability: 0.6 })).toEqual({})
+  })
+  it('per-model isolation', () => {
+    expect(sanitizeLmsLoadSettings({ a: { speculativeMtp: true, draftMaxTokens: 2 }, b: { draftMaxTokens: 9 }, c: { speculativeMtp: false } }))
+      .toEqual({ a: { speculativeMtp: true, draftMaxTokens: 2 }, c: { speculativeMtp: false } })
+  })
+})

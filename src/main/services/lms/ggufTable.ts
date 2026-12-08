@@ -1,8 +1,11 @@
 /**
- * The file-based recommendation (specs/lms-load-controls.md 5, "When to recommend"): the size of the GGUF tensor
- * `per_layer_token_embd.weight`, read from the header of the model's files (all shards). Decided from the file
- * only: never from a model name, key or architecture string. Only the header is read (async, in chunks), and the
- * answer is cached by path, size and modified time.
+ * The file-based recommendations, read from the header of the model's files (all shards):
+ * - specs/lms-load-controls.md 5: the size of the GGUF tensor `per_layer_token_embd.weight`;
+ * - specs/lms-mtp.md 5: a draft (MTP) head, `<general.architecture>.nextn_predict_layers` above 0 and at least one
+ *   `blk.<n>.nextn.*` tensor.
+ * Decided from the file only: never from a model name, key or architecture string (the architecture is only the
+ * prefix of the key that is looked up). Only the header is read (async, in chunks), once for both answers, and the
+ * result is cached by path, size and modified time.
  */
 import { open, readdir, readFile, stat } from 'fs/promises'
 import { basename, join } from 'path'
@@ -38,6 +41,17 @@ class Reader {
       this.at = 0
     }
   }
+  /** An integer KV value of GGUF type 0..5, 10 or 11; null for any other type (the caller skips it). */
+  async int(type: number): Promise<number | null> {
+    const size = ({ 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 10: 8, 11: 8 } as Record<number, number>)[type]
+    if (!size) return null
+    await this.need(size)
+    const b = this.buf, o = this.at
+    const v = type === 0 ? b.readUInt8(o) : type === 1 ? b.readInt8(o) : type === 2 ? b.readUInt16LE(o) : type === 3 ? b.readInt16LE(o)
+      : type === 4 ? b.readUInt32LE(o) : type === 5 ? b.readInt32LE(o) : type === 10 ? Number(b.readBigUInt64LE(o)) : Number(b.readBigInt64LE(o))
+    this.at += size
+    return v
+  }
   async u32(): Promise<number> { await this.need(4); const v = this.buf.readUInt32LE(this.at); this.at += 4; return v }
   async u64(): Promise<bigint> { await this.need(8); const v = this.buf.readBigUInt64LE(this.at); this.at += 8; return v }
   async skip(n: bigint): Promise<void> {
@@ -72,8 +86,23 @@ async function skipValue(r: Reader, type: number): Promise<void> {
   throw new Error(`unknown GGUF value type ${type}`)
 }
 
-/** The tensor's size in bytes in one file, null when it is not there. Throws on a corrupt header. */
-async function tensorBytesInFile(file: string, name: string): Promise<number | null> {
+const NEXTN_KEY = '.nextn_predict_layers'
+const NEXTN_TENSOR = /^blk\.\d+\.nextn\./
+
+/** What one file's header says. */
+interface FileScan {
+  /** Size of TABLE_TENSOR in this file, null when it is not here. */
+  table: number | null
+  /** general.architecture, null when this file does not carry it (a later shard). */
+  arch: string | null
+  /** Every `<prefix>.nextn_predict_layers` integer, by prefix. */
+  nextn: Record<string, number>
+  /** At least one blk.<n>.nextn.* tensor. */
+  nextnTensor: boolean
+}
+
+/** One file's header, read once. Throws on a corrupt header. */
+async function scanFile(file: string): Promise<FileScan> {
   const fh = await open(file, 'r')
   try {
     const r = new Reader(fh)
@@ -83,8 +112,17 @@ async function tensorBytesInFile(file: string, name: string): Promise<number | n
     const tensors = await r.u64()
     const kvs = await r.u64()
     if (tensors > MAX_COUNT || kvs > MAX_COUNT) throw new Error('corrupt GGUF counts')
-    for (let i = 0n; i < kvs; i++) { await r.str(); await skipValue(r, await r.u32()) }
-    let found: number | null = null
+    const out: FileScan = { table: null, arch: null, nextn: {}, nextnTensor: false }
+    for (let i = 0n; i < kvs; i++) {
+      const key = await r.str()
+      const type = await r.u32()
+      if (key === 'general.architecture' && type === 8) out.arch = await r.str()
+      else if (key.endsWith(NEXTN_KEY)) {
+        const n = await r.int(type)
+        if (n === null) await skipValue(r, type)
+        else out.nextn[key.slice(0, -NEXTN_KEY.length)] = n
+      } else await skipValue(r, type)
+    }
     for (let i = 0n; i < tensors; i++) {
       const tname = await r.str()
       const nd = await r.u32()
@@ -93,38 +131,50 @@ async function tensorBytesInFile(file: string, name: string): Promise<number | n
       for (let d = 0; d < nd; d++) values *= await r.u64()
       const type = await r.u32()
       await r.u64() // offset
-      if (tname === name) {
+      if (tname === TABLE_TENSOR) {
         const t = GGML_TYPES[type]
         if (!t) throw new Error(`unknown ggml type ${type}`)
-        found = Number((values / BigInt(t[1])) * BigInt(t[0]))
+        out.table = Number((values / BigInt(t[1])) * BigInt(t[0]))
       }
+      if (NEXTN_TENSOR.test(tname)) out.nextnTensor = true
     }
-    return found
+    return out
   } finally {
     await fh.close()
   }
 }
 
-const cache = new Map<string, number | null>()
+interface HeaderInfo { tableBytes: number | null; mtpHead: boolean }
+const NOTHING: HeaderInfo = { tableBytes: null, mtpHead: false }
+const cache = new Map<string, HeaderInfo>()
 
-/** Size of the table across the files (all shards), or null: absent, unreadable or corrupt. Never throws. */
-export async function ggufTableBytes(files: string[]): Promise<number | null> {
-  if (!files.length) return null
+/** Both answers across the files (all shards). Absent, unreadable or corrupt: nothing. Never throws. */
+async function headerInfo(files: string[]): Promise<HeaderInfo> {
+  if (!files.length) return NOTHING
   try {
     const stats = await Promise.all(files.map((f) => stat(f)))
     const key = files.map((f, i) => `${f}|${stats[i].size}|${stats[i].mtimeMs}`).join('\n')
-    if (cache.has(key)) return cache.get(key)!
-    let total: number | null = null
-    for (const f of files) {
-      const b = await tensorBytesInFile(f, TABLE_TENSOR)
-      if (b !== null) total = (total ?? 0) + b
-    }
-    cache.set(key, total)
-    return total
+    const hit = cache.get(key)
+    if (hit) return hit
+    const scans: FileScan[] = []
+    for (const f of files) scans.push(await scanFile(f))
+    const tables = scans.map((s) => s.table).filter((b): b is number => b !== null)
+    // The key is read under the file's own architecture (split files keep the metadata in the first shard).
+    const arch = scans.find((s) => s.arch !== null)?.arch ?? null
+    const layers = arch === null ? 0 : Math.max(0, ...scans.map((s) => s.nextn[arch] ?? 0))
+    const info = { tableBytes: tables.length ? tables.reduce((a, b) => a + b, 0) : null, mtpHead: layers > 0 && scans.some((s) => s.nextnTensor) }
+    cache.set(key, info)
+    return info
   } catch {
-    return null
+    return NOTHING
   }
 }
+
+/** Size of the table across the files (all shards), or null: absent, unreadable or corrupt. Never throws. */
+export const ggufTableBytes = async (files: string[]): Promise<number | null> => (await headerInfo(files)).tableBytes
+
+/** The files carry a usable draft (MTP) head (specs/lms-mtp.md 5). False when unreadable. Never throws. */
+export const ggufHasMtpHead = async (files: string[]): Promise<boolean> => (await headerInfo(files)).mtpHead
 
 /** The recommendation shows only above llama.cpp's own on-demand threshold. */
 export const recommendTableBytes = (bytes: number | null): number | null =>

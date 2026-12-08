@@ -55,6 +55,9 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
     ['lmsCacheTypeK', 'reload'],
     ['lmsCacheTypeV', 'reload'],
     ['lmsFlashAttention', 'reload'],
+    // specs/lms-mtp.md 4: sent as speculativeDraftMtp / speculativeDraftMaxTokens on a load.
+    ['lmsSpeculativeMtp', 'reload'],
+    ['lmsDraftMaxTokens', 'reload'],
     ['lmsTtlSeconds', 'reload'],
     ['lmsWarmUp', 'instant'],
   ] as const)('%s is %s', (field, cls) => {
@@ -62,7 +65,7 @@ describe('FIELD_CLASS: one row per field, with its evidence', () => {
   })
 
   it('has no other rows, and RESTART_REQUIRED_FIELDS lists exactly the restart rows', () => {
-    expect(Object.keys(FIELD_CLASS)).toHaveLength(32)
+    expect(Object.keys(FIELD_CLASS)).toHaveLength(34)
     expect([...RESTART_REQUIRED_FIELDS].sort()).toEqual(['backendProvider', 'mtplxBaseUrl', 'mtplxBinaryPath', 'mtplxServeModel', 'nvidiaApiKey', 'nvidiaModel'])
   })
 

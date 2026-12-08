@@ -40,6 +40,10 @@ export interface LmsModelLoadSettings {
   cacheTypeV?: LmsCacheType
   /** Flash Attention. Required for V cache quantisation to take effect. Absent = LM Studio's own default. */
   flashAttention?: boolean
+  /** Speculative decoding with the model's own draft (MTP) head (specs/lms-mtp.md). GGUF only; absent = off. */
+  speculativeMtp?: boolean
+  /** Draft tokens per step with MTP on, 1 to 3. Absent = 1 (LM Studio's own 3 measured slower than MTP off). */
+  draftMaxTokens?: number
   /** Unload when idle, in seconds. Absent = never. */
   ttlSeconds?: number
   /** Warm up after loading. Absent = on (D4). Not a load argument. */
@@ -48,6 +52,10 @@ export interface LmsModelLoadSettings {
 
 /** Saved per model key (D1). */
 export type LmsLoadSettingsMap = Record<string, LmsModelLoadSettings>
+
+/** Draft tokens the control offers (specs/lms-mtp.md 4); 1 when none is saved. */
+export const DRAFT_TOKEN_CHOICES = [1, 2, 3] as const
+export const DEFAULT_DRAFT_TOKENS = 1
 
 export const TTL_CHOICES = [
   { seconds: undefined, label: 'Never' },
@@ -69,6 +77,8 @@ export function sanitizeModelLoadSettings(raw: unknown): LmsModelLoadSettings {
   if (isCacheType(p.cacheTypeK)) out.cacheTypeK = p.cacheTypeK
   if (isCacheType(p.cacheTypeV)) out.cacheTypeV = p.cacheTypeV
   if (typeof p.flashAttention === 'boolean') out.flashAttention = p.flashAttention
+  if (typeof p.speculativeMtp === 'boolean') out.speculativeMtp = p.speculativeMtp
+  if ((DRAFT_TOKEN_CHOICES as readonly unknown[]).includes(p.draftMaxTokens)) out.draftMaxTokens = p.draftMaxTokens as number
   if (typeof p.ttlSeconds === 'number' && Number.isInteger(p.ttlSeconds) && p.ttlSeconds > 0 && p.ttlSeconds <= MAX_TTL_SECONDS) out.ttlSeconds = p.ttlSeconds
   if (typeof p.warmUp === 'boolean') out.warmUp = p.warmUp
   return out
@@ -129,6 +139,12 @@ export function buildLoadConfig(a: { contextLength: number; gpuOffload: boolean;
     if (a.settings.cacheTypeV !== undefined) cfg.llamaVCacheQuantizationType = a.settings.cacheTypeV
     if (a.settings.flashAttention !== undefined) cfg.flashAttention = a.settings.flashAttention
   }
+  // specs/lms-mtp.md 4: GGUF only (an MLX build has no draft head; an unknown format is not assumed to be GGUF).
+  // On always names its draft count: LM Studio's own default of 3 measured slower than MTP off.
+  if (a.format === 'gguf' && a.settings.speculativeMtp !== undefined) {
+    cfg.speculativeDraftMtp = a.settings.speculativeMtp
+    if (a.settings.speculativeMtp) cfg.speculativeDraftMaxTokens = a.settings.draftMaxTokens ?? DEFAULT_DRAFT_TOKENS
+  }
   return cfg
 }
 
@@ -179,6 +195,8 @@ export const LMS_FORM_KEYS = {
   lmsCacheTypeK: 'cacheTypeK',
   lmsCacheTypeV: 'cacheTypeV',
   lmsFlashAttention: 'flashAttention',
+  lmsSpeculativeMtp: 'speculativeMtp',
+  lmsDraftMaxTokens: 'draftMaxTokens',
   lmsTtlSeconds: 'ttlSeconds',
   lmsWarmUp: 'warmUp',
 } as const satisfies Record<string, keyof LmsModelLoadSettings>

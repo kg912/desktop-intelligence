@@ -33,8 +33,8 @@ const respond = () => Promise.resolve({ ok: true, status: 200, statusText: 'OK',
 const wc: any = { isDestroyed: () => false, send: vi.fn() }
 const SETTINGS = { backendProvider: 'lmstudio', systemPrompt: '  Be brief.  ', maxOutputTokens: 4096 }
 
-async function bodiesOf(run: () => Promise<void>): Promise<any[]> {
-  mockReadSettings.mockReturnValue(SETTINGS)
+async function bodiesOf(run: () => Promise<void>, settings: Record<string, unknown> = SETTINGS): Promise<any[]> {
+  mockReadSettings.mockReturnValue(settings)
   mockFetch.mockImplementation(respond)
   const n = mockFetch.mock.calls.length
   await run()
@@ -52,6 +52,14 @@ describe('warm-up request', () => {
     const { max_tokens: _a, ...c } = chat[0]
     const { max_tokens: _b, ...w } = warm[0]
     expect(JSON.stringify(w)).toBe(JSON.stringify(c))
+  })
+
+  // specs/lms-mtp.md 6: speculative decoding is a load setting; it never reaches the request.
+  it('is unchanged by saved MTP load settings', async () => {
+    const plain = await bodiesOf(() => chatService.warmUp('qwen/q', 'thinking', new AbortController().signal))
+    const mtp = await bodiesOf(() => chatService.warmUp('qwen/q', 'thinking', new AbortController().signal),
+      { ...SETTINGS, lmsLoadSettings: { 'qwen/q': { speculativeMtp: true, draftMaxTokens: 2 } } })
+    expect(JSON.stringify(mtp)).toBe(JSON.stringify(plain))
   })
 
   it('streams nothing to the window', async () => {

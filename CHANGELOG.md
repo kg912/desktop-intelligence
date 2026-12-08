@@ -4,6 +4,19 @@ All notable changes to Desktop Intelligence are documented here.
 
 ---
 
+## [3.4.170] — 2026-12-08
+
+Speculative decoding with the model's own draft head (MTP) in LM Studio's load settings (`specs/lms-mtp.md`).
+
+- **Speculative decoding (MTP)** in Settings → Provider → Memory and loading, GGUF only, saved per model: Default, On,
+  Off. Off by default. When On the app always sends `speculativeDraftMaxTokens`, the saved **Draft tokens** (1 to 3),
+  else 1: LM Studio's own default of 3 measured slower than MTP off. Changing either shows **Save and reload**.
+- `ggufTable.ts` reads `<arch>.nextn_predict_layers` and the `blk.N.nextn.*` tensors from the GGUF header. A file with
+  both shows "This file includes a draft head. Try Speculative decoding (MTP) with 1 draft token and compare."; Apply
+  fills On with 1 draft token and does not save. Nothing branches on a model name, key or architecture string.
+- Replay of a recorded 7-request session (Qwen 4 35B Q6_K, three rounds each): decode 1.17× to 1.24× per request,
+  1.21× on the final long request; wired memory +2.4 GB; no format failures.
+
 ## [3.4.168] — 2026-12-06
 
 KV cache types in LM Studio's load settings (`specs/lms-load-controls.md` 5, "KV cache"), closing the gap left by

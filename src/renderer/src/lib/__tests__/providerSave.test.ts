@@ -99,6 +99,8 @@ describe('LM Studio load settings', () => {
     ['lmsCacheTypeK', 'q8_0'],
     ['lmsCacheTypeV', 'q4_0'],
     ['lmsFlashAttention', true],
+    ['lmsSpeculativeMtp', true],
+    ['lmsDraftMaxTokens', 2],
     ['lmsTtlSeconds', 900],
   ] as const)('%s: saved for the selected model, then one reload with the usual three arguments', async (f, v) => {
     const r = await runProviderSave(LMS, { ...LMS, [f]: v }, api)

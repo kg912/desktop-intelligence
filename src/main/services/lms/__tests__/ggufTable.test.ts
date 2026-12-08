@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { ggufTableBytes, resolveGgufFiles, recommendTableBytes, TABLE_TENSOR } from '../ggufTable'
+import { ggufTableBytes, ggufHasMtpHead, resolveGgufFiles, recommendTableBytes, TABLE_TENSOR } from '../ggufTable'
 
 type Tensor = { name: string; dims: number[]; type: number }
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b }
@@ -11,11 +11,12 @@ const u64 = (n: number | bigint) => { const b = Buffer.alloc(8); b.writeBigUInt6
 const str = (s: string) => Buffer.concat([u64(Buffer.byteLength(s)), Buffer.from(s)])
 
 /** A GGUF v3 header: a string KV, a string array (like a tokenizer), a u32 array, then the tensor infos. */
-function gguf(tensors: Tensor[]): Buffer {
+function gguf(tensors: Tensor[], opts: { arch?: string | null; kvs?: Buffer[] } = {}): Buffer {
   const kvs = [
-    Buffer.concat([str('general.architecture'), u32(8), str('qwen4exp')]),
+    ...(opts.arch === null ? [] : [Buffer.concat([str('general.architecture'), u32(8), str(opts.arch ?? 'qwen4exp')])]),
     Buffer.concat([str('tokenizer.ggml.tokens'), u32(9), u32(8), u64(3), str('a'), str('bb'), str('ccc')]),
     Buffer.concat([str('x.ints'), u32(9), u32(4), u64(2), u32(1), u32(2)]),
+    ...(opts.kvs ?? []),
   ]
   const infos = tensors.map((t, i) => Buffer.concat([str(t.name), u32(t.dims.length), ...t.dims.map(u64), u32(t.type), u64(i * 32)]))
   return Buffer.concat([Buffer.from('GGUF'), u32(3), u64(tensors.length), u64(kvs.length), ...kvs, ...infos, Buffer.alloc(64)])
@@ -82,5 +83,61 @@ describe('resolveGgufFiles: from the SDK path to the files on disk', () => {
     const q = file('names/qwen4-ngram-table-model.gguf', gguf([OTHER]))
     expect(recommendTableBytes(await ggufTableBytes([p]))).not.toBeNull()
     expect(recommendTableBytes(await ggufTableBytes([q]))).toBeNull()
+  })
+})
+
+// specs/lms-mtp.md 5: a usable draft head is <architecture>.nextn_predict_layers above 0 AND at least one
+// blk.<n>.nextn.* tensor, read from the header. Never from a model name, key or architecture string.
+describe('ggufHasMtpHead: a draft head from the header', () => {
+  const layers = (arch: string, n: number, type = 4) =>
+    Buffer.concat([str(`${arch}.nextn_predict_layers`), u32(type), type === 10 ? u64(n) : u32(n)])
+  const NEXTN: Tensor = { name: 'blk.40.nextn.eh_proj.weight', dims: [4096, 2048], type: 8 }
+  const NEXTN_NORM: Tensor = { name: 'blk.40.nextn.enorm.weight', dims: [2048], type: 0 }
+
+  it('the key above 0 and a nextn tensor: true', async () => {
+    expect(await ggufHasMtpHead([file('mtp/yes.gguf', gguf([OTHER, NEXTN, NEXTN_NORM], { kvs: [layers('qwen4exp', 1)] }))])).toBe(true)
+  })
+  it('the key as a u64: still read', async () => {
+    expect(await ggufHasMtpHead([file('mtp/u64.gguf', gguf([NEXTN], { kvs: [layers('qwen4exp', 2, 10)] }))])).toBe(true)
+  })
+  it('no head: no key and no tensor, or only one of them', async () => {
+    expect(await ggufHasMtpHead([file('mtp/none.gguf', gguf([OTHER]))])).toBe(false)
+    expect(await ggufHasMtpHead([file('mtp/keyonly.gguf', gguf([OTHER], { kvs: [layers('qwen4exp', 1)] }))])).toBe(false)
+    expect(await ggufHasMtpHead([file('mtp/tensoronly.gguf', gguf([OTHER, NEXTN]))])).toBe(false)
+  })
+  it('nextn_predict_layers 0: false, even with the tensors', async () => {
+    expect(await ggufHasMtpHead([file('mtp/zero.gguf', gguf([NEXTN], { kvs: [layers('qwen4exp', 0)] }))])).toBe(false)
+  })
+  it('a different architecture name: the key under that name counts, a key under another name does not', async () => {
+    expect(await ggufHasMtpHead([file('mtp/arch-a.gguf', gguf([NEXTN], { arch: 'someotherarch', kvs: [layers('someotherarch', 1)] }))])).toBe(true)
+    expect(await ggufHasMtpHead([file('mtp/arch-b.gguf', gguf([NEXTN], { arch: 'someotherarch', kvs: [layers('qwen4exp', 1)] }))])).toBe(false)
+    expect(await ggufHasMtpHead([file('mtp/arch-c.gguf', gguf([NEXTN], { arch: null, kvs: [layers('qwen4exp', 1)] }))])).toBe(false)
+  })
+  it('a tensor that only looks like one (not blk.<n>.nextn.*): false', async () => {
+    const fake: Tensor = { name: 'nextn.blk.weight', dims: [8], type: 0 }
+    const fake2: Tensor = { name: 'blk.x.nextn.weight', dims: [8], type: 0 }
+    expect(await ggufHasMtpHead([file('mtp/fake.gguf', gguf([fake, fake2], { kvs: [layers('qwen4exp', 1)] }))])).toBe(false)
+  })
+  it('split across shards: the key in the first shard, the tensors in the second', async () => {
+    const a = file('mtpshards/m-00001-of-00002.gguf', gguf([OTHER], { kvs: [layers('qwen4exp', 1)] }))
+    const b = file('mtpshards/m-00002-of-00002.gguf', gguf([NEXTN], { arch: null }))
+    expect(await ggufHasMtpHead([a, b])).toBe(true)
+  })
+  it('corrupt or missing: false, never a throw', async () => {
+    expect(await ggufHasMtpHead([file('mtpbad/a.gguf', Buffer.from('NOPE0000'))])).toBe(false)
+    expect(await ggufHasMtpHead([file('mtpbad/b.gguf', gguf([OTHER, NEXTN], { kvs: [layers('qwen4exp', 1)] }).subarray(0, 90))])).toBe(false)
+    expect(await ggufHasMtpHead([join(dir, 'missing-mtp.gguf')])).toBe(false)
+    expect(await ggufHasMtpHead([])).toBe(false)
+  })
+  it('model names have no effect: a name that says MTP without the head is false; a plain name with it is true', async () => {
+    const named = file('mtpnames/Qwen4-35B-A3B-MTP-nextn.gguf', gguf([OTHER]))
+    const plain = file('mtpnames/model.gguf', gguf([NEXTN], { arch: 'x', kvs: [layers('x', 1)] }))
+    expect(await ggufHasMtpHead([named])).toBe(false)
+    expect(await ggufHasMtpHead([plain])).toBe(true)
+  })
+  it('the same file answers the table and the head in one read (cached by path, size, mtime)', async () => {
+    const p = file('mtpboth/m.gguf', gguf([BIG, NEXTN], { kvs: [layers('qwen4exp', 1)] }))
+    expect(await ggufTableBytes([p])).toBe(256 * 262144 * 80 / 32 * 34)
+    expect(await ggufHasMtpHead([p])).toBe(true)
   })
 })
